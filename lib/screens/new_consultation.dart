@@ -341,6 +341,21 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   int _currentStep = 0;
   List<Map<String, dynamic>> _previousConsultations = [];
   int? _existingConsultationId;
+  Map<String, dynamic>? _activeAdmission;
+
+  Future<void> _checkActiveAdmission() async {
+    try {
+      final pid = _currentAppointment.patientId;
+      if (pid != null && pid > 0) {
+        final adm = await _ipdController.fetchActiveAdmissionForPatient(pid);
+        if (mounted) {
+          setState(() {
+            _activeAdmission = adm;
+          });
+        }
+      }
+    } catch (_) {}
+  }
 
   Future<void> _saveDraft() async {
     try {
@@ -565,6 +580,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     _loadReferralDropdowns();
     _fetchPatientProfile();
     _loadTemplates();
+    _checkActiveAdmission();
     _customDiagnosisNotesController.addListener(_syncDiagnosisController);
   }
 
@@ -1739,6 +1755,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       return const SizedBox.shrink();
     }
 
+    // If patient already has active IPD admission with assigned bed/ward
+    if (_activeAdmission != null) {
+      return _buildAlreadyAdmittedCard(_activeAdmission!);
+    }
+
     // If already admitted and no bed assigned yet → show orange allocation banner
     if (status == 'Admitted') {
       return _buildPendingAllocationBanner();
@@ -1746,6 +1767,119 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
     // Otherwise → show the Admit to IPD action card
     return _buildRecommendAdmitCard();
+  }
+
+  Widget _buildAlreadyAdmittedCard(Map<String, dynamic> adm) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.teal.shade400, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.teal.withOpacity(0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.teal.shade50,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.hotel_rounded, size: 18, color: Colors.teal.shade700),
+                const SizedBox(width: 8),
+                Text(
+                  'Patient Currently Admitted to IPD',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: Colors.teal.shade800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.shade100,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Bed ${adm['bed_number'] ?? '-'}',
+                        style: TextStyle(
+                          color: Colors.teal.shade900,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '${adm['ward_type'] ?? '-'} Ward',
+                        style: TextStyle(
+                          color: Colors.blue.shade800,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.green.shade300),
+                      ),
+                      child: Text(
+                        'Status: ${adm['status'] ?? 'Admitted'}',
+                        style: TextStyle(
+                          color: Colors.green.shade800,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Patient has active ward/bed allocation. Reallocation and duplicate IPD admission requests are restricted.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.grey.shade700,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildPendingAllocationBanner() {
@@ -1975,6 +2109,35 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
   // ─── Admit Dialog ─────────────────────────────────────────────────────────
   void _showAdmitDialog() {
+    if (_activeAdmission != null) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.hotel_rounded, color: Colors.teal.shade700),
+              const SizedBox(width: 8),
+              const Text('Patient Already Admitted'),
+            ],
+          ),
+          content: Text(
+            'This patient is already admitted under an active IPD admission in ${_activeAdmission!['ward_type']} Ward, Bed ${_activeAdmission!['bed_number']} (Status: ${_activeAdmission!['status']}).\n\nDuplicate admission requests and room reallocation are restricted to retain existing patient allocation.',
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () {
+                ModalHistoryHelper.skipNextHistoryBack();
+                Navigator.of(ctx).pop();
+              },
+              style: AppTheme.primaryButton,
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (_currentAppointment.status == 'Admission Requested' ||
         _currentAppointment.status == 'Admitted') {
       showDialog(
