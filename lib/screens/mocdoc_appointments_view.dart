@@ -194,8 +194,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     List<String> slots = [];
 
     // 1. Primary: Doctor's Consultation Hours (slotStartTime to slotEndTime)
-    if (doctor.slotStartTime != null && doctor.slotStartTime!.trim().isNotEmpty &&
-        doctor.slotEndTime != null && doctor.slotEndTime!.trim().isNotEmpty) {
+    if (doctor.slotStartTime != null &&
+        doctor.slotStartTime!.trim().isNotEmpty &&
+        doctor.slotEndTime != null &&
+        doctor.slotEndTime!.trim().isNotEmpty) {
       try {
         DateTime start = _parseTime(doctor.slotStartTime!.trim());
         DateTime end = _parseTime(doctor.slotEndTime!.trim());
@@ -213,8 +215,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     // 2. Secondary: If doctor only configured morning or evening shifts
     final mStartStr = doctor.morningStartTime;
     final mEndStr = doctor.morningEndTime;
-    if (mStartStr != null && mStartStr.trim().isNotEmpty &&
-        mEndStr != null && mEndStr.trim().isNotEmpty) {
+    if (mStartStr != null &&
+        mStartStr.trim().isNotEmpty &&
+        mEndStr != null &&
+        mEndStr.trim().isNotEmpty) {
       try {
         DateTime mStart = _parseTime(mStartStr.trim());
         DateTime mEnd = _parseTime(mEndStr.trim());
@@ -230,8 +234,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
 
     final eStartStr = doctor.eveningStartTime;
     final eEndStr = doctor.eveningEndTime;
-    if (eStartStr != null && eStartStr.trim().isNotEmpty &&
-        eEndStr != null && eEndStr.trim().isNotEmpty) {
+    if (eStartStr != null &&
+        eStartStr.trim().isNotEmpty &&
+        eEndStr != null &&
+        eEndStr.trim().isNotEmpty) {
       try {
         DateTime eStart = _parseTime(eStartStr.trim());
         DateTime eEnd = _parseTime(eEndStr.trim());
@@ -251,7 +257,9 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
   bool _isMorningSlot(String slotTime, [UserModel? doctor]) {
     try {
       final dt = _parseTime(slotTime);
-      if (doctor != null && doctor.morningEndTime != null && doctor.morningEndTime!.trim().isNotEmpty) {
+      if (doctor != null &&
+          doctor.morningEndTime != null &&
+          doctor.morningEndTime!.trim().isNotEmpty) {
         final mEnd = _parseTime(doctor.morningEndTime!.trim());
         return dt.isBefore(mEnd);
       }
@@ -301,11 +309,13 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
   ) {
     final dateStr = DateFormat('dd/MM/yyyy').format(date);
     final match = _appointments.where((a) {
+      final s = a.status.trim().toLowerCase();
       return a.doctorName == doctor.fullname &&
           a.appointmentDate == dateStr &&
           a.appointmentTime == slotTime &&
           a.status != 'Cancelled' &&
-          a.status.toLowerCase() != 'admitted';
+          s != 'admitted' &&
+          s != 'admission requested';
     }).toList();
     return match.isNotEmpty ? match.first : null;
   }
@@ -315,7 +325,9 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     if (_isSlotInPast(slotTime, _filterDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Cannot book an appointment for an expired or past-time slot.'),
+          content: Text(
+            'Cannot book an appointment for an expired or past-time slot.',
+          ),
           backgroundColor: AppTheme.dangerColor,
         ),
       );
@@ -343,7 +355,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
           void fetchFee(PatientModel? patient, String? apptType) async {
-            if (patient == null || patient.id == null || apptType == null || apptType.trim().isEmpty) {
+            if (patient == null ||
+                patient.id == null ||
+                apptType == null ||
+                apptType.trim().isEmpty) {
               setDialogState(() {
                 feePreview = null;
                 isLoadingFee = false;
@@ -354,13 +369,16 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
               isLoadingFee = true;
             });
             try {
-              final preview = await _appointmentController.previewConsultationFee(
-                patientId: patient.id!,
-                doctorId: doctor.id,
-                doctorName: doctor.fullname,
-                appointmentDate: DateFormat('yyyy-MM-dd').format(_filterDate),
-                appointmentType: apptType,
-              );
+              final preview = await _appointmentController
+                  .previewConsultationFee(
+                    patientId: patient.id!,
+                    doctorId: doctor.id,
+                    doctorName: doctor.fullname,
+                    appointmentDate: DateFormat(
+                      'yyyy-MM-dd',
+                    ).format(_filterDate),
+                    appointmentType: apptType,
+                  );
               setDialogState(() {
                 feePreview = preview;
                 isLoadingFee = false;
@@ -432,7 +450,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                       items: _apptTypes,
                       itemLabel: (s) => s,
                       validator: (val) {
-                        if (val == null || val.trim().isEmpty || _bookingApptType == null || _bookingApptType!.trim().isEmpty) {
+                        if (val == null ||
+                            val.trim().isEmpty ||
+                            _bookingApptType == null ||
+                            _bookingApptType!.trim().isEmpty) {
                           return 'Appointment Type is required';
                         }
                         return null;
@@ -449,7 +470,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                     if (isLoadingFee) ...[
                       const SizedBox(height: 12),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(10),
@@ -514,7 +538,8 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
                                         (feePreview!['is_followup'] == true)
@@ -524,7 +549,9 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
                                           letterSpacing: 0.5,
-                                          color: (feePreview!['is_followup'] == true)
+                                          color:
+                                              (feePreview!['is_followup'] ==
+                                                  true)
                                               ? const Color(0xFF15803D)
                                               : AppTheme.primaryColor,
                                         ),
@@ -534,7 +561,9 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                                         style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w800,
-                                          color: (feePreview!['is_followup'] == true)
+                                          color:
+                                              (feePreview!['is_followup'] ==
+                                                  true)
                                               ? const Color(0xFF16A34A)
                                               : AppTheme.primaryColor,
                                         ),
@@ -725,8 +754,11 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                             ).format(_filterDate),
                             appointmentTime: _bookingTime!,
                             appointmentType: _bookingApptType!,
-                            consultationFee: (feePreview != null && feePreview!['applicable_fee'] != null)
-                                ? ((feePreview!['applicable_fee'] as num).toDouble())
+                            consultationFee:
+                                (feePreview != null &&
+                                    feePreview!['applicable_fee'] != null)
+                                ? ((feePreview!['applicable_fee'] as num)
+                                      .toDouble())
                                 : null,
                             isFollowup: feePreview?['is_followup'] == true,
                             bloodPressureSystolic: int.tryParse(
@@ -751,13 +783,18 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                           );
                           _fetchData();
                         } catch (e) {
-                          final cleanMsg = e.toString()
+                          final cleanMsg = e
+                              .toString()
                               .replaceAll('Exception: ', '')
                               .replaceAll('Error: ', '')
                               .trim();
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(cleanMsg.isNotEmpty ? cleanMsg : 'Unable to book appointment. Please try again.'),
+                              content: Text(
+                                cleanMsg.isNotEmpty
+                                    ? cleanMsg
+                                    : 'Unable to book appointment. Please try again.',
+                              ),
                               backgroundColor: AppTheme.dangerColor,
                             ),
                           );
@@ -1069,7 +1106,9 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
       if (apptMidnight.isAfter(todayMidnight)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Vitals collection is disabled for future-dated appointments.'),
+            content: Text(
+              'Vitals collection is disabled for future-dated appointments.',
+            ),
             backgroundColor: Color(0xFFB45309),
           ),
         );
@@ -1310,15 +1349,14 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
 
     await showDialog(
       context: context,
-      builder: (ctx) => CheckInVitalsDialog(
-        appointment: appt,
-        onCompleted: _fetchData,
-      ),
+      builder: (ctx) =>
+          CheckInVitalsDialog(appointment: appt, onCompleted: _fetchData),
     );
   }
 
   Future<void> _startConsultation(AppointmentModel appt) async {
-    final userRole = Provider.of<AuthProvider>(context, listen: false).user?.role ?? '';
+    final userRole =
+        Provider.of<AuthProvider>(context, listen: false).user?.role ?? '';
     if (userRole.toLowerCase() == 'nurse') return;
     try {
       await _appointmentController.updateStatus(appt.id!, 'In Consultation');
@@ -2255,10 +2293,12 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
 
           final dateStr = DateFormat('dd/MM/yyyy').format(cellDate);
           final dayAppts = _appointments.where((a) {
+            final s = a.status.trim().toLowerCase();
             return a.doctorName == doctor.fullname &&
                 a.appointmentDate == dateStr &&
                 a.status != 'Cancelled' &&
-                a.status.toLowerCase() != 'admitted';
+                s != 'admitted' &&
+                s != 'admission requested';
           }).toList();
 
           return InkWell(
@@ -2434,10 +2474,12 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
 
             final dateStr = DateFormat('dd/MM/yyyy').format(cellDate);
             final dayAppts = _appointments.where((a) {
+              final s = a.status.trim().toLowerCase();
               return a.doctorName == doctor.fullname &&
                   a.appointmentDate == dateStr &&
                   a.status != 'Cancelled' &&
-                  a.status.toLowerCase() != 'admitted';
+                  s != 'admitted' &&
+                  s != 'admission requested';
             }).toList();
 
             return InkWell(
@@ -2617,10 +2659,12 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
 
               final dateStr = DateFormat('dd/MM/yyyy').format(cellDate);
               final dayAppts = _appointments.where((a) {
+                final s = a.status.trim().toLowerCase();
                 return a.doctorName == doctor.fullname &&
                     a.appointmentDate == dateStr &&
                     a.status != 'Cancelled' &&
-                    a.status.toLowerCase() != 'admitted';
+                    s != 'admitted' &&
+                    s != 'admission requested';
               }).toList()..sort(_compareAppointmentTime);
 
               return InkWell(
@@ -2975,14 +3019,20 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
           if (doc == null) return const SizedBox.shrink();
 
           String hoursText = '';
-          if (doc.slotStartTime != null && doc.slotStartTime!.trim().isNotEmpty &&
-              doc.slotEndTime != null && doc.slotEndTime!.trim().isNotEmpty) {
+          if (doc.slotStartTime != null &&
+              doc.slotStartTime!.trim().isNotEmpty &&
+              doc.slotEndTime != null &&
+              doc.slotEndTime!.trim().isNotEmpty) {
             hoursText = '${doc.slotStartTime} - ${doc.slotEndTime}';
-          } else if (doc.morningStartTime != null && doc.morningStartTime!.trim().isNotEmpty &&
-                     doc.morningEndTime != null && doc.morningEndTime!.trim().isNotEmpty) {
+          } else if (doc.morningStartTime != null &&
+              doc.morningStartTime!.trim().isNotEmpty &&
+              doc.morningEndTime != null &&
+              doc.morningEndTime!.trim().isNotEmpty) {
             hoursText = '${doc.morningStartTime} - ${doc.morningEndTime}';
-            if (doc.eveningStartTime != null && doc.eveningStartTime!.trim().isNotEmpty &&
-                doc.eveningEndTime != null && doc.eveningEndTime!.trim().isNotEmpty) {
+            if (doc.eveningStartTime != null &&
+                doc.eveningStartTime!.trim().isNotEmpty &&
+                doc.eveningEndTime != null &&
+                doc.eveningEndTime!.trim().isNotEmpty) {
               hoursText += ' & ${doc.eveningStartTime} - ${doc.eveningEndTime}';
             }
           }
@@ -2999,12 +3049,19 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.info_outline, size: 16, color: Colors.amber.shade800),
+                  Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: Colors.amber.shade800,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Doctor has not configured consultation hours.',
-                      style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.amber.shade900,
+                      ),
                     ),
                   ),
                 ],
@@ -3014,7 +3071,9 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
 
           String durationText = '';
           if (doc.slotDuration != null && doc.slotDuration!.trim().isNotEmpty) {
-            final digits = RegExp(r'\d+').firstMatch(doc.slotDuration!)?.group(0);
+            final digits = RegExp(
+              r'\d+',
+            ).firstMatch(doc.slotDuration!)?.group(0);
             if (digits != null) {
               durationText = '$digits min slots';
             }
@@ -3033,7 +3092,11 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
               children: [
                 const Padding(
                   padding: EdgeInsets.only(top: 1),
-                  child: Icon(Icons.access_time_filled, size: 15, color: AppTheme.primaryColor),
+                  child: Icon(
+                    Icons.access_time_filled,
+                    size: 15,
+                    color: AppTheme.primaryColor,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -3052,7 +3115,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                       ),
                       if (durationText.isNotEmpty)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: AppTheme.primaryColor,
                             borderRadius: BorderRadius.circular(4),
@@ -3137,7 +3203,6 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     );
   }
 
-
   Widget _buildBookedSlotCard(AppointmentModel appt, {bool isMobile = false}) {
     final statusColor = AppTheme.getStatusTextColor(appt.status);
     final statusBg = AppTheme.getStatusBgColor(appt.status);
@@ -3145,9 +3210,15 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     final bool hasVitals =
         appt.bloodPressureSystolic != null && appt.temperature != null;
     final apptDt = DateFormatter.toDateTime(appt.appointmentDate);
-    final bool isFuture = apptDt != null &&
-        DateTime(apptDt.year, apptDt.month, apptDt.day)
-            .isAfter(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day));
+    final bool isFuture =
+        apptDt != null &&
+        DateTime(apptDt.year, apptDt.month, apptDt.day).isAfter(
+          DateTime(
+            DateTime.now().year,
+            DateTime.now().month,
+            DateTime.now().day,
+          ),
+        );
 
     final tokenBadge = appt.tokenNumber != null
         ? Container(
@@ -3363,7 +3434,10 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                       runSpacing: 4,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: appt.isFollowup
                                 ? const Color(0xFFE8F5E9)
@@ -3390,17 +3464,27 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color: (appt.billingPaymentStatus?.toLowerCase() == 'paid' ||
-                                    appt.billingPaymentStatus?.toLowerCase() == 'settled' ||
+                            color:
+                                (appt.billingPaymentStatus?.toLowerCase() ==
+                                        'paid' ||
+                                    appt.billingPaymentStatus?.toLowerCase() ==
+                                        'settled' ||
                                     appt.isFollowup)
                                 ? const Color(0xFFE8F5E9)
                                 : const Color(0xFFFFFBEB),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(
-                              color: (appt.billingPaymentStatus?.toLowerCase() == 'paid' ||
-                                      appt.billingPaymentStatus?.toLowerCase() == 'settled' ||
+                              color:
+                                  (appt.billingPaymentStatus?.toLowerCase() ==
+                                          'paid' ||
+                                      appt.billingPaymentStatus
+                                              ?.toLowerCase() ==
+                                          'settled' ||
                                       appt.isFollowup)
                                   ? const Color(0xFF81C784)
                                   : const Color(0xFFFDE68A),
@@ -3414,8 +3498,12 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                             style: TextStyle(
                               fontSize: 8.5,
                               fontWeight: FontWeight.w600,
-                              color: (appt.billingPaymentStatus?.toLowerCase() == 'paid' ||
-                                      appt.billingPaymentStatus?.toLowerCase() == 'settled' ||
+                              color:
+                                  (appt.billingPaymentStatus?.toLowerCase() ==
+                                          'paid' ||
+                                      appt.billingPaymentStatus
+                                              ?.toLowerCase() ==
+                                          'settled' ||
                                       appt.isFollowup)
                                   ? const Color(0xFF2E7D32)
                                   : const Color(0xFFD97706),
@@ -3452,7 +3540,8 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                     },
                   ),
                   const SizedBox(width: 4),
-                  if (appt.status == 'Confirmed' || appt.status == 'Scheduled') ...[
+                  if (appt.status == 'Confirmed' ||
+                      appt.status == 'Scheduled') ...[
                     _buildCardAction(
                       Icons.how_to_reg_outlined,
                       'Check In',
@@ -3463,7 +3552,8 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                     ),
                     const SizedBox(width: 4),
                   ],
-                  if (appt.status == 'Checked In' || appt.status == 'Checked-in') ...[
+                  if (appt.status == 'Checked In' ||
+                      appt.status == 'Checked-in') ...[
                     _buildCardAction(
                       Icons.monitor_heart_outlined,
                       'Vitals',
@@ -3474,7 +3564,11 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                     ),
                     const SizedBox(width: 4),
                   ],
-                  if (Provider.of<AuthProvider>(context, listen: false).user?.role.toLowerCase() != 'nurse' &&
+                  if (Provider.of<AuthProvider>(
+                            context,
+                            listen: false,
+                          ).user?.role.toLowerCase() !=
+                          'nurse' &&
                       appt.status == 'Waiting') ...[
                     _buildCardAction(
                       Icons.meeting_room_outlined,
@@ -3486,16 +3580,23 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
                     ),
                     const SizedBox(width: 4),
                   ],
-                  if (Provider.of<AuthProvider>(context, listen: false).user?.role.toLowerCase() != 'nurse' &&
+                  if (Provider.of<AuthProvider>(
+                            context,
+                            listen: false,
+                          ).user?.role.toLowerCase() !=
+                          'nurse' &&
                       appt.status != 'Cancelled') ...[
                     _buildCardAction(
-                      (appt.billingPaymentStatus == 'Paid' || appt.consultationFee == 0)
+                      (appt.billingPaymentStatus == 'Paid' ||
+                              appt.consultationFee == 0)
                           ? Icons.receipt_long_outlined
                           : Icons.payment_outlined,
-                      (appt.billingPaymentStatus == 'Paid' || appt.consultationFee == 0)
+                      (appt.billingPaymentStatus == 'Paid' ||
+                              appt.consultationFee == 0)
                           ? 'Receipt'
                           : 'Collect Fee',
-                      (appt.billingPaymentStatus == 'Paid' || appt.consultationFee == 0)
+                      (appt.billingPaymentStatus == 'Paid' ||
+                              appt.consultationFee == 0)
                           ? const Color(0xFF16A34A)
                           : const Color(0xFFD97706),
                       () {
@@ -4027,7 +4128,8 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     final dateStr2 = DateFormat('yyyy-MM-dd').format(_filterDate);
 
     final targetAppts = _appointments.where((a) {
-      if (a.status.toLowerCase() == 'admitted') return false;
+      final s = a.status.trim().toLowerCase();
+      if (s == 'admitted' || s == 'admission requested') return false;
       String apptDate = a.appointmentDate;
       if (apptDate.contains('T')) {
         apptDate = apptDate.split('T')[0];

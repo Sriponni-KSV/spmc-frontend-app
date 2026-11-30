@@ -30,6 +30,7 @@ class _NewPatientRegistrationViewState
     extends State<NewPatientRegistrationView> {
   int _currentStep = 1;
   bool _isSubmitting = false;
+  bool _isHandlingBack = false;
 
   // Controllers for form fields
   final TextEditingController _nameController = TextEditingController();
@@ -677,34 +678,62 @@ class _NewPatientRegistrationViewState
     UnsavedChangesHelper.setUnsavedChanges(dirty);
   }
 
-  void _showDiscardDialog() async {
-    if (!_hasFormChanges()) {
+  void _triggerOnBack() {
+    if (_isHandlingBack || !mounted) return;
+    _isHandlingBack = true;
+    try {
       UnsavedChangesHelper.clear();
-      widget.onBack();
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+      } else {
+        widget.onBack();
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isHandlingBack = false;
+      });
+    }
+  }
+
+  Future<void> _showDiscardDialog() async {
+    if (_isHandlingBack || !mounted) return;
+    if (!_hasFormChanges()) {
+      _triggerOnBack();
       return;
     }
 
-    final shouldDiscard = await DiscardDialogHelper.showDiscardWarningDialog(
-      context,
-      title: context.tr(
-        'discard_unsaved_changes',
-        fallback: 'Discard Unsaved Changes?',
-      ),
-      message: context.tr(
-        'discard_unsaved_body',
-        fallback:
-            'You have unsaved form entries. Are you sure you want to discard changes and go back?',
-      ),
-      confirmText: context.tr(
-        'discard_and_leave',
-        fallback: 'Discard & Leave',
-      ),
-      cancelText: context.tr('stay_on_form', fallback: 'Stay on Form'),
-    );
+    _isHandlingBack = true;
+    try {
+      final shouldDiscard = await DiscardDialogHelper.showDiscardWarningDialog(
+        context,
+        title: context.tr(
+          'discard_unsaved_changes',
+          fallback: 'Discard Unsaved Changes?',
+        ),
+        message: context.tr(
+          'discard_unsaved_body',
+          fallback:
+              'You have unsaved form entries. Are you sure you want to discard changes and go back?',
+        ),
+        confirmText: context.tr(
+          'discard_and_leave',
+          fallback: 'Discard & Leave',
+        ),
+        cancelText: context.tr('stay_on_form', fallback: 'Stay on Form'),
+      );
 
-    if (shouldDiscard && mounted) {
-      UnsavedChangesHelper.clear();
-      widget.onBack();
+      if (shouldDiscard && mounted) {
+        UnsavedChangesHelper.clear();
+        if (Navigator.maybeOf(context)?.canPop() ?? false) {
+          Navigator.of(context).pop();
+        } else {
+          widget.onBack();
+        }
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isHandlingBack = false;
+      });
     }
   }
 
@@ -714,7 +743,7 @@ class _NewPatientRegistrationViewState
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
         if (didPop) return;
         _showDiscardDialog();
       },
@@ -4220,7 +4249,7 @@ class _NewPatientRegistrationViewState
             ),
           ),
         );
-        widget.onBack();
+        _triggerOnBack();
       }
     } catch (e) {
       if (mounted) {

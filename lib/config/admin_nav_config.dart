@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/user_model.dart';
+
 // Test commit
 
 /// Navigation item definition for Admin Dashboard.
@@ -34,6 +35,38 @@ class AdminCatalogSubItem {
     required this.label,
     this.isVisible = true,
   });
+}
+
+/// Structured navigation entry supporting either a direct screen or an expandable module with submenus.
+class AdminNavEntry {
+  final int? index;
+  final String? groupKey;
+  final IconData icon;
+  final String label;
+  final List<AdminNavEntry> children;
+
+  const AdminNavEntry({
+    this.index,
+    this.groupKey,
+    required this.icon,
+    required this.label,
+    this.children = const [],
+  });
+
+  bool get isGroup => children.isNotEmpty && groupKey != null;
+
+  bool containsIndex(int selectedIndex) {
+    if (index == selectedIndex) return true;
+    return children.any((child) => child.index == selectedIndex);
+  }
+}
+
+/// Logical category section in the Admin navigation drawer/sidebar.
+class AdminNavSection {
+  final String title;
+  final List<AdminNavEntry> entries;
+
+  const AdminNavSection({required this.title, required this.entries});
 }
 
 /// Centralized Navigation Configuration for Admin Dashboard.
@@ -316,7 +349,292 @@ class AdminNavConfig {
 
     return subItems.where((item) => item.isVisible).toList();
   }
-}
 
+  /// Returns organized category sections with submenus nested under their respective modules.
+  static List<AdminNavSection> getCategorizedSections(UserModel? user) {
+    final bool isSuperAdmin = user?.role == 'Super Admin';
+    bool hasPerm(String perm) =>
+        isSuperAdmin || (user?.hasPermission(perm) ?? false);
+
+    final bool canOpd =
+        hasPerm('opd_assistance') || hasPerm('conduct_consultations');
+    final bool canIpd =
+        hasPerm('ipd_doctor_rounds') ||
+        hasPerm('ipd_nursing_care') ||
+        hasPerm('ipd_admission_counter');
+    final bool canOt =
+        hasPerm('ot_surgeries') ||
+        hasPerm('ot_anaesthesia_pac') ||
+        hasPerm('ot_who_checklist') ||
+        hasPerm('ot_nursing_consumables');
+    final bool canBilling =
+        hasPerm('op_billing') || hasPerm('ipd_billing_settlement');
+    final bool canCatalogs = showMasterCatalog && hasPerm('manage_catalogs');
+
+    final List<AdminNavSection> sections = [];
+
+    // 1. Dashboard
+    if (showDashboard) {
+      sections.add(
+        const AdminNavSection(
+          title: 'DASHBOARD',
+          entries: [
+            AdminNavEntry(
+              index: 0,
+              icon: Icons.dashboard_outlined,
+              label: 'Dashboard',
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 2. Patients
+    final List<AdminNavEntry> patientEntries = [
+      if (showPatients && hasPerm('view_patients'))
+        const AdminNavEntry(
+          index: 2,
+          icon: Icons.groups_outlined,
+          label: 'Patients',
+        ),
+      if (showAppointments && hasPerm('book_appointment'))
+        const AdminNavEntry(
+          index: 4,
+          icon: Icons.calendar_month_outlined,
+          label: 'Appointments',
+        ),
+      if (showOpdManagement && canOpd)
+        const AdminNavEntry(
+          index: 5,
+          icon: Icons.medical_services_outlined,
+          label: 'OPD Management',
+        ),
+      if (showHomeVisitCare && hasPerm('home_visit_care'))
+        const AdminNavEntry(
+          index: 12,
+          icon: Icons.home_work_outlined,
+          label: 'Home Visit Care',
+        ),
+    ];
+    if (patientEntries.isNotEmpty) {
+      sections.add(AdminNavSection(title: 'PATIENTS', entries: patientEntries));
+    }
+
+    // 3. IPD Management & OT Management
+    final List<AdminNavEntry> ipdSubItems = [
+      if (showIpdManagement && canIpd)
+        const AdminNavEntry(
+          index: 6,
+          icon: Icons.bedroom_parent_outlined,
+          label: 'IPD Admissions & Wards',
+        ),
+      if (canCatalogs && showIpdBeds)
+        const AdminNavEntry(
+          index: 16,
+          icon: Icons.king_bed_outlined,
+          label: 'IPD Beds Master',
+        ),
+      if (showIcuEmergency)
+        const AdminNavEntry(
+          index: 9,
+          icon: Icons.emergency_outlined,
+          label: 'ICU & Emergency',
+        ),
+    ];
+
+    final List<AdminNavEntry> otSubItems = [
+      if (showOtManagement && canOt)
+        const AdminNavEntry(
+          index: 7,
+          icon: Icons.healing_outlined,
+          label: 'OT Surgeries & Schedule',
+        ),
+      if (canCatalogs && showOperationTheatres)
+        const AdminNavEntry(
+          index: 22,
+          icon: Icons.meeting_room_rounded,
+          label: 'Operation Theatres',
+        ),
+    ];
+
+    final List<AdminNavEntry> clinicalOpsEntries = [];
+    if (ipdSubItems.length > 1) {
+      clinicalOpsEntries.add(
+        AdminNavEntry(
+          groupKey: 'ipd',
+          icon: Icons.hotel_outlined,
+          label: 'IPD Management',
+          children: ipdSubItems,
+        ),
+      );
+    } else if (ipdSubItems.length == 1) {
+      clinicalOpsEntries.add(
+        AdminNavEntry(
+          index: ipdSubItems.first.index,
+          icon: Icons.hotel_outlined,
+          label: 'IPD Management',
+        ),
+      );
+    }
+
+    if (otSubItems.length > 1) {
+      clinicalOpsEntries.add(
+        AdminNavEntry(
+          groupKey: 'ot',
+          icon: Icons.healing_outlined,
+          label: 'OT Management',
+          children: otSubItems,
+        ),
+      );
+    } else if (otSubItems.length == 1) {
+      clinicalOpsEntries.add(
+        AdminNavEntry(
+          index: otSubItems.first.index,
+          icon: Icons.healing_outlined,
+          label: 'OT Management',
+        ),
+      );
+    }
+
+    if (clinicalOpsEntries.isNotEmpty) {
+      sections.add(
+        AdminNavSection(title: 'CLINICAL MODULES', entries: clinicalOpsEntries),
+      );
+    }
+
+    // 4. Staff Management
+    final List<AdminNavEntry> staffSubItems = [
+      if (showStaffManagement && hasPerm('manage_users'))
+        const AdminNavEntry(
+          index: 1,
+          icon: Icons.people_outline,
+          label: 'Staff Directory',
+        ),
+      if (showShiftAllocation && hasPerm('manage_shifts'))
+        const AdminNavEntry(
+          index: 8,
+          icon: Icons.schedule_outlined,
+          label: 'Shift Allocation',
+        ),
+      if (canCatalogs && showNurseShifts)
+        const AdminNavEntry(
+          index: 23,
+          icon: Icons.access_time_rounded,
+          label: 'Nurse Shift Master',
+        ),
+    ];
+    if (staffSubItems.isNotEmpty) {
+      sections.add(
+        AdminNavSection(
+          title: 'STAFF MANAGEMENT',
+          entries: staffSubItems.length > 1
+              ? [
+                  AdminNavEntry(
+                    groupKey: 'staff',
+                    icon: Icons.badge_outlined,
+                    label: 'Staff Management',
+                    children: staffSubItems,
+                  ),
+                ]
+              : staffSubItems,
+        ),
+      );
+    }
+
+    // 5. Admin & Catalogs
+    final List<AdminNavEntry> catalogChildren = canCatalogs
+        ? [
+            if (showFoodStockManagement)
+              const AdminNavEntry(
+                index: 11,
+                icon: Icons.restaurant_menu_outlined,
+                label: 'Food Stock Management',
+              ),
+            if (showMedicineCatalog)
+              const AdminNavEntry(
+                index: 13,
+                icon: Icons.medication_outlined,
+                label: 'Medicine Catalog',
+              ),
+            if (showHomeVisitConsumables)
+              const AdminNavEntry(
+                index: 14,
+                icon: Icons.home_repair_service_outlined,
+                label: 'Home Visit Consumables',
+              ),
+            if (showCarriedKitItems)
+              const AdminNavEntry(
+                index: 15,
+                icon: Icons.inventory_2_outlined,
+                label: 'Carried Kit Items',
+              ),
+            if (showBillingServices)
+              const AdminNavEntry(
+                index: 17,
+                icon: Icons.payments_outlined,
+                label: 'Billing & Services',
+              ),
+            if (showLabTestsMaster)
+              const AdminNavEntry(
+                index: 18,
+                icon: Icons.biotech_outlined,
+                label: 'Lab Tests Catalog',
+              ),
+            if (showSpecializationsMaster)
+              const AdminNavEntry(
+                index: 19,
+                icon: Icons.medical_services_outlined,
+                label: 'Specializations Master',
+              ),
+            if (showDbInitialization)
+              const AdminNavEntry(
+                index: 20,
+                icon: Icons.storage_outlined,
+                label: 'Database Initialization',
+              ),
+            if (showRegionalAddress)
+              const AdminNavEntry(
+                index: 24,
+                icon: Icons.map_rounded,
+                label: 'Regional Address Master',
+              ),
+          ]
+        : [];
+
+    final List<AdminNavEntry> adminEntries = [
+      if (showAccessControl && hasPerm('manage_rbac'))
+        const AdminNavEntry(
+          index: 3,
+          icon: Icons.security_outlined,
+          label: 'Access Control (RBAC)',
+        ),
+      if (showBillingInvoices && canBilling)
+        const AdminNavEntry(
+          index: 10,
+          icon: Icons.receipt_long_outlined,
+          label: 'Billing & Invoices',
+        ),
+      if (canCatalogs && showDepartments)
+        const AdminNavEntry(
+          index: 21,
+          icon: Icons.apartment_rounded,
+          label: 'Department Master',
+        ),
+      if (catalogChildren.isNotEmpty)
+        AdminNavEntry(
+          groupKey: 'catalog',
+          icon: Icons.menu_book_outlined,
+          label: 'Master Catalog',
+          children: catalogChildren,
+        ),
+    ];
+
+    if (adminEntries.isNotEmpty) {
+      sections.add(AdminNavSection(title: 'ADMIN', entries: adminEntries));
+    }
+
+    return sections;
+  }
+}
 
 // Dummy commit

@@ -323,8 +323,8 @@ class _CustomSpeedDialState extends State<CustomSpeedDial>
     with SingleTickerProviderStateMixin {
   bool _isOpen = false;
   bool _isDragging = false;
-  static const double _right = 24.0;
-  double _bottom = 24.0;
+  static const double _right = 16.0;
+  double _bottom = 16.0;
   late AnimationController _controller;
   late Animation<double> _expandAnimation;
 
@@ -372,141 +372,153 @@ class _CustomSpeedDialState extends State<CustomSpeedDial>
     }
 
     final double screenHeight = MediaQuery.of(context).size.height;
-    // Limit vertical dragging to strictly half (50%) of the screen height
-    final double maxBottom = (screenHeight * 0.50).clamp(24.0, double.infinity);
-    final double clampedBottom = _bottom.clamp(24.0, maxBottom);
+    // Limit vertical dragging to bottom 35% of the screen so it stays out of main content
+    final double maxBottom = (screenHeight * 0.35).clamp(16.0, double.infinity);
+    final double clampedBottom = _bottom.clamp(16.0, maxBottom);
 
-    return Positioned(
-      right: _right,
-      bottom: clampedBottom,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (_isOpen)
-            ...widget.children.asMap().entries.map((entry) {
-              SpeedDialChild child = entry.value;
+    return Stack(
+      children: [
+        if (_isOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _toggle,
+            ),
+          ),
+        Positioned(
+          right: _right,
+          bottom: clampedBottom,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (_isOpen)
+                ...widget.children.asMap().entries.map((entry) {
+                  SpeedDialChild child = entry.value;
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: FadeTransition(
-                  opacity: _expandAnimation,
-                  child: ScaleTransition(
-                    alignment: Alignment.bottomRight,
-                    scale: _expandAnimation,
-                    child: InkWell(
-                      onTap: () {
-                        _toggle();
-                        child.onTap();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          color: child.color,
-                          borderRadius: BorderRadius.circular(32),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.2),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: FadeTransition(
+                      opacity: _expandAnimation,
+                      child: ScaleTransition(
+                        alignment: Alignment.bottomRight,
+                        scale: _expandAnimation,
+                        child: InkWell(
+                          onTap: () {
+                            _toggle();
+                            child.onTap();
+                          },
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
                             ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(child.icon, color: Colors.white, size: 24),
-                            const SizedBox(width: 12),
-                            Text(
-                              child.label,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                color: Colors.white,
-                                fontFamily: AppTheme.fontFamily,
-                              ),
+                            decoration: BoxDecoration(
+                              color: child.color,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.18),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(child.icon, color: Colors.white, size: 18),
+                                const SizedBox(width: 8),
+                                Text(
+                                  child.label,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13.5,
+                                    color: Colors.white,
+                                    fontFamily: AppTheme.fontFamily,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              const SizedBox(height: 6),
+              MouseRegion(
+                cursor: SystemMouseCursors.allScroll,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _toggle,
+                  onPanStart: (_) {
+                    setState(() {
+                      _isDragging = true;
+                    });
+                  },
+                  onPanUpdate: (details) {
+                    setState(() {
+                      // Only up and down: dragging up decreases dy -> increases bottom
+                      _bottom = (_bottom - details.delta.dy).clamp(16.0, maxBottom);
+                    });
+                  },
+                  onPanEnd: (_) {
+                    setState(() {
+                      _isDragging = false;
+                    });
+                  },
+                  onPanCancel: () {
+                    setState(() {
+                      _isDragging = false;
+                    });
+                  },
+                  child: AnimatedContainer(
+                    duration: _isDragging
+                        ? Duration.zero
+                        : const Duration(milliseconds: 250),
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: _isOpen
+                          ? const Color(0xFFE53E3E)
+                          : AppTheme.primaryColor,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.24),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        transitionBuilder: (Widget child, Animation<double> anim) {
+                          return RotationTransition(
+                            turns: _isOpen
+                                ? anim
+                                : Tween<double>(begin: 0.125, end: 0).animate(anim),
+                            child: FadeTransition(opacity: anim, child: child),
+                          );
+                        },
+                        child: Icon(
+                          _isOpen ? Icons.close : Icons.add,
+                          key: ValueKey<bool>(_isOpen),
+                          color: Colors.white,
+                          size: 26,
                         ),
                       ),
                     ),
                   ),
                 ),
-              );
-            }),
-          const SizedBox(height: 8),
-          MouseRegion(
-            cursor: SystemMouseCursors.allScroll,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggle,
-              onPanStart: (_) {
-                setState(() {
-                  _isDragging = true;
-                });
-              },
-              onPanUpdate: (details) {
-                setState(() {
-                  // Only up and down: dragging up decreases dy -> increases bottom
-                  _bottom = (_bottom - details.delta.dy).clamp(24.0, maxBottom);
-                });
-              },
-              onPanEnd: (_) {
-                setState(() {
-                  _isDragging = false;
-                });
-              },
-              onPanCancel: () {
-                setState(() {
-                  _isDragging = false;
-                });
-              },
-              child: AnimatedContainer(
-                duration: _isDragging
-                    ? Duration.zero
-                    : const Duration(milliseconds: 250),
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: _isOpen
-                      ? const Color(0xFFE53E3E)
-                      : AppTheme.primaryColor,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      blurRadius: 15,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    transitionBuilder: (Widget child, Animation<double> anim) {
-                      return RotationTransition(
-                        turns: _isOpen
-                            ? anim
-                            : Tween<double>(begin: 0.125, end: 0).animate(anim),
-                        child: FadeTransition(opacity: anim, child: child),
-                      );
-                    },
-                    child: Icon(
-                      _isOpen ? Icons.close : Icons.add,
-                      key: ValueKey<bool>(_isOpen),
-                      color: Colors.white,
-                      size: 32,
-                    ),
-                  ),
-                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1008,8 +1020,7 @@ class PatientInfoCard extends StatelessWidget {
     final avatarColors = AppTheme.getAvatarColors(name);
 
     return Container(
-      constraints: const BoxConstraints(minWidth: 200),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -1017,6 +1028,7 @@ class PatientInfoCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1027,14 +1039,14 @@ class PatientInfoCard extends StatelessWidget {
                   border: Border.all(color: AppTheme.borderColor),
                 ),
                 child: CircleAvatar(
-                  radius: 22,
+                  radius: 20,
                   backgroundColor: avatarColors['bg'],
                   child: Text(
                     initials,
                     style: TextStyle(
                       color: avatarColors['text'],
                       fontWeight: FontWeight.w600,
-                      fontSize: 16,
+                      fontSize: 15,
                     ),
                   ),
                 ),
@@ -1047,11 +1059,12 @@ class PatientInfoCard extends StatelessWidget {
                     Text(
                       displayName,
                       style: const TextStyle(
-                        fontWeight: FontWeight.w500,
-                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5,
                         color: Color(0xFF0F172A),
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
+                      softWrap: true,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
@@ -1059,28 +1072,30 @@ class PatientInfoCard extends StatelessWidget {
                       info,
                       style: const TextStyle(
                         color: Color(0xFF475569),
-                        fontSize: 13,
+                        fontSize: 12.5,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
+                      softWrap: true,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              if (hasQuickTag) 
+              if (hasQuickTag) ...[
+                const SizedBox(width: 8),
                 HealthTag(label: context.tr('quick_tag', fallback: 'Quick')),
+              ],
             ],
           ),
-          const SizedBox(height: 16),
           if (otherTags.isNotEmpty) ...[
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: otherTags.map((tag) => HealthTag(label: tag)).toList(),
             ),
-            const SizedBox(height: 16),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(

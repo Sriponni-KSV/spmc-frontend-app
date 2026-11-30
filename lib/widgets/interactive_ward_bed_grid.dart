@@ -107,6 +107,7 @@ enum BedStatus {
 class InteractiveWardBedGrid extends StatefulWidget {
   final List<Map<String, dynamic>> beds;
   final bool isMobile;
+  final bool compactMode;
   final Function(Map<String, dynamic> bed, String newStatus)? onStatusChanged;
   final Function(Map<String, dynamic> bed)? onOpenPatientDetail;
   final VoidCallback? onRefresh;
@@ -115,6 +116,7 @@ class InteractiveWardBedGrid extends StatefulWidget {
     super.key,
     required this.beds,
     this.isMobile = false,
+    this.compactMode = false,
     this.onStatusChanged,
     this.onOpenPatientDetail,
     this.onRefresh,
@@ -207,11 +209,11 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
           maintenance: maintenanceCount,
           occupancyRate: occupancyRate,
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: widget.compactMode ? 12 : 16),
 
         // ─── Filter & Search Bar ──────────────────────────────────────────
         _buildControlBar(),
-        const SizedBox(height: 20),
+        SizedBox(height: widget.compactMode ? 16 : 20),
 
         // ─── Ward Grid List ───────────────────────────────────────────────
         if (_filteredBeds.isEmpty)
@@ -236,10 +238,12 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
     required int occupancyRate,
   }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(
+        widget.compactMode ? (widget.isMobile ? 12 : 16) : 16,
+      ),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(widget.compactMode ? 12 : 16),
         boxShadow: AppTheme.cardShadow,
       ),
       child: Column(
@@ -248,12 +252,18 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: EdgeInsets.all(
+                  widget.compactMode && widget.isMobile ? 8 : 8,
+                ),
                 decoration: BoxDecoration(
                   color: AppTheme.primaryColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.grid_view_rounded, color: AppTheme.primaryColor, size: 20),
+                child: Icon(
+                  Icons.grid_view_rounded,
+                  color: AppTheme.primaryColor,
+                  size: widget.compactMode && widget.isMobile ? 18 : 20,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -262,8 +272,8 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
                   children: [
                     Text(
                       context.tr('ward_bed_occupancy_matrix', fallback: 'Ward & Bed Occupancy Matrix'),
-                      style: const TextStyle(
-                        fontSize: 16,
+                      style: TextStyle(
+                        fontSize: widget.compactMode && widget.isMobile ? 15 : 16,
                         fontWeight: FontWeight.bold,
                         color: AppTheme.textPrimaryColor,
                       ),
@@ -271,7 +281,10 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
                     const SizedBox(height: 2),
                     Text(
                       '$total Total Beds • $occupancyRate% Hospital Bed Occupancy',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                      style: TextStyle(
+                        fontSize: widget.compactMode && widget.isMobile ? 11 : 12,
+                        color: AppTheme.textSecondaryColor,
+                      ),
                     ),
                   ],
                 ),
@@ -284,12 +297,12 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
                 ),
             ],
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: widget.compactMode ? 12 : 14),
           // Occupancy Progress Meter
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: SizedBox(
-              height: 10,
+              height: widget.compactMode ? 8 : 10,
               child: Row(
                 children: [
                   if (total > 0 && occupied > 0)
@@ -323,11 +336,11 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: widget.compactMode ? 12 : 14),
           // Status Chips / Quick Status Filters
           Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: widget.compactMode ? 6 : 8,
             children: [
               _buildStatusPill('All', 'All Beds ($total)', Colors.grey.shade700, Colors.grey.shade100),
               _buildStatusPill('Available', 'Available ($available)', BedStatus.available.primaryColor, BedStatus.available.backgroundColor),
@@ -353,11 +366,17 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
       borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.compactMode ? 10 : 12,
+          vertical: widget.compactMode ? 5 : 6,
+        ),
         decoration: BoxDecoration(
           color: isSelected ? color : bg,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: isSelected ? 1.0 : 0.4), width: 1.5),
+          border: Border.all(
+            color: color.withValues(alpha: isSelected ? 1.0 : 0.4),
+            width: widget.compactMode ? 1.0 : 1.5,
+          ),
           boxShadow: isSelected
               ? [BoxShadow(color: color.withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 2))]
               : null,
@@ -366,8 +385,8 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 8,
-              height: 8,
+              width: widget.compactMode ? 7 : 8,
+              height: widget.compactMode ? 7 : 8,
               decoration: BoxDecoration(
                 color: isSelected ? Colors.white : color,
                 shape: BoxShape.circle,
@@ -377,7 +396,7 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: widget.compactMode ? 11 : 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                 color: isSelected ? Colors.white : color,
               ),
@@ -392,11 +411,15 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
 
   Widget _buildControlBar() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compactMode && widget.isMobile ? 12 : 16,
+        vertical: widget.compactMode ? 10 : 12,
+      ),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.borderColor),
+        borderRadius: BorderRadius.circular(widget.compactMode ? 12 : 14),
+        border: widget.compactMode ? null : Border.all(color: AppTheme.borderColor),
+        boxShadow: widget.compactMode ? AppTheme.cardShadow : null,
       ),
       child: widget.isMobile
           ? Column(
@@ -488,12 +511,12 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
     final occupied = wardBeds.where((b) => (b['status'] ?? '').toString().toLowerCase() == 'occupied').length;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 24),
+      margin: EdgeInsets.only(bottom: widget.compactMode ? 16 : 24),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(widget.compactMode ? 12 : 16),
         boxShadow: AppTheme.cardShadow,
-        border: Border.all(color: AppTheme.borderColor),
+        border: widget.compactMode ? null : Border.all(color: AppTheme.borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -501,12 +524,14 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
           // Section Header
           Container(
             padding: EdgeInsets.symmetric(
-              horizontal: widget.isMobile ? 16 : 20,
-              vertical: 14,
+              horizontal: widget.isMobile ? (widget.compactMode ? 12 : 16) : (widget.compactMode ? 16 : 20),
+              vertical: widget.compactMode ? 11 : 14,
             ),
             decoration: BoxDecoration(
               color: AppTheme.primaryColor.withValues(alpha: 0.04),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(widget.compactMode ? 12 : 16),
+              ),
               border: const Border(bottom: BorderSide(color: AppTheme.borderColor)),
             ),
             child: LayoutBuilder(
@@ -598,9 +623,28 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
 
           // Bed Grid
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(
+              widget.compactMode ? (widget.isMobile ? 12 : 16) : 16,
+            ),
             child: LayoutBuilder(
               builder: (context, constraints) {
+                if (widget.compactMode) {
+                  return GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: widget.isMobile ? 160 : 148,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.55,
+                    ),
+                    itemCount: wardBeds.length,
+                    itemBuilder: (context, index) {
+                      return _buildCompactBedCard(wardBeds[index]);
+                    },
+                  );
+                }
+
                 final double width = constraints.maxWidth;
                 final int crossAxisCount = width > 1100
                     ? 5
@@ -629,6 +673,87 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCompactBedCard(Map<String, dynamic> bed) {
+    final status = BedStatus.fromString(bed['status']?.toString());
+    final bedNumber = (bed['bed_number'] ?? '--').toString();
+    final patientName = (bed['patient_name'] ?? '').toString();
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _showBedDetailModal(bed),
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: status.primaryColor.withValues(alpha: 0.05),
+        child: Container(
+          decoration: BoxDecoration(
+            color: status.backgroundColor,
+            border: Border.all(color: status.borderColor, width: 1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      bedNumber,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: status.primaryColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    status == BedStatus.available
+                        ? Icons.king_bed_outlined
+                        : status.icon,
+                    color: status.primaryColor.withValues(alpha: 0.75),
+                    size: 16,
+                  ),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (status == BedStatus.occupied && patientName.isNotEmpty)
+                    Text(
+                      patientName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textPrimaryColor,
+                      ),
+                    ),
+                  Text(
+                    status.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: status.primaryColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

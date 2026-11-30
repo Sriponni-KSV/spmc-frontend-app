@@ -167,6 +167,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   // Document attachments list
   final List<Map<String, String>> _documents = [];
   final TextEditingController _docTitleController = TextEditingController();
+  String? _docTitleError;
 
   bool _isUploadingFile = false;
   String? _selectedFileName;
@@ -235,6 +236,12 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   ? file.name.substring(0, file.name.lastIndexOf('.'))
                   : file.name;
               _docTitleController.text = nameWithoutExt;
+              _docTitleError = _validateMedicalTextContent(
+                nameWithoutExt,
+                validateContent: true,
+                maxLen: 150,
+                allowUnderscore: true,
+              );
             }
           });
         }
@@ -246,14 +253,25 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
   Future<void> _uploadAndAddDocument() async {
     final title = _docTitleController.text.trim();
-    if (title.isEmpty) {
+    final titleErr = _validateMedicalTextContent(
+      title,
+      required: true,
+      validateContent: true,
+      maxLen: 150,
+      allowUnderscore: true,
+    );
+    if (titleErr != null) {
+      setState(() => _docTitleError = titleErr);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a document title.'),
+        SnackBar(
+          content: Text('Document Title: $titleErr'),
           backgroundColor: AppTheme.dangerColor,
         ),
       );
       return;
+    }
+    if (_docTitleError != null) {
+      setState(() => _docTitleError = null);
     }
 
     if (_selectedFileBytes == null || _selectedFileName == null) {
@@ -300,6 +318,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             'date': DateFormat('dd/MM/yyyy').format(DateTime.now()),
           });
           _docTitleController.clear();
+          _docTitleError = null;
           _selectedFileName = null;
           _selectedFileBytes = null;
           _selectedFileSizeStr = null;
@@ -341,6 +360,48 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   int _currentStep = 0;
   List<Map<String, dynamic>> _previousConsultations = [];
   int? _existingConsultationId;
+
+  String get _lastTabPrefsKey {
+    final apptId = widget.appointment.id;
+    if (apptId != null) {
+      return 'consultation_last_tab_$apptId';
+    }
+    if (_existingConsultationId != null) {
+      return 'consultation_last_tab_c_$_existingConsultationId';
+    }
+    return 'consultation_last_tab_p_${widget.appointment.patientId}';
+  }
+
+  Future<void> _saveLastVisitedTab(int step) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_lastTabPrefsKey, step.clamp(0, 6));
+    } catch (e) {
+      debugPrint('Error saving last visited tab: $e');
+    }
+  }
+
+  Future<void> _restoreLastVisitedTab() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedStep = prefs.getInt(_lastTabPrefsKey);
+      if (savedStep != null && mounted) {
+        setState(() {
+          _currentStep = savedStep.clamp(0, 6);
+        });
+      }
+    } catch (e) {
+      debugPrint('Error restoring last visited tab: $e');
+    }
+  }
+
+  void _setCurrentStep(int step) {
+    final clampedStep = step.clamp(0, 6);
+    setState(() {
+      _currentStep = clampedStep;
+    });
+    _saveLastVisitedTab(clampedStep);
+  }
 
   Future<void> _saveDraft() async {
     try {
@@ -561,6 +622,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     _fetchPreviousConsultations();
     _initializeData();
     _loadDraft();
+    _restoreLastVisitedTab();
     _loadMedicineCatalog();
     _loadReferralDropdowns();
     _fetchPatientProfile();
@@ -570,6 +632,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
   @override
   void dispose() {
+    _saveLastVisitedTab(_currentStep);
     try { ScaffoldMessenger.of(context).clearSnackBars(); } catch (_) {}
     UnsavedChangesHelper.setUnsavedChanges(false);
     _stopSpeech(disposing: true);
@@ -2007,6 +2070,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
     BedRoomRequestDialog.show(
       context,
+      appointmentId: _currentAppointment.id,
       patientId: _currentAppointment.patientId,
       patientName: _currentAppointment.patientName,
       onSuccess: () {
@@ -2042,6 +2106,12 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               ? _currentAppointment.temperature!.toInt().toString()
               : _currentAppointment.temperature!.toString())
           : '',
+    );
+    final pulseCtrl = TextEditingController(
+      text: _currentAppointment.pulse?.toString() ?? '',
+    );
+    final painScoreCtrl = TextEditingController(
+      text: _currentAppointment.painScore?.toString() ?? '',
     );
 
     bool isSaving = false;
@@ -2351,6 +2421,137 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             return null;
                           },
                         ),
+                        const SizedBox(height: 16),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Pulse Rate (bpm)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF334155),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextFormField(
+                                    controller: pulseCtrl,
+                                    keyboardType: TextInputType.number,
+                                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(3),
+                                    ],
+                                    decoration: InputDecoration(
+                                      labelText: 'Pulse (e.g. 72)',
+                                      hintText: '40 - 200',
+                                      suffixText: 'bpm',
+                                      filled: true,
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                      ),
+                                      errorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                      ),
+                                      focusedErrorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                      ),
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    ),
+                                    validator: (v) {
+                                      final val = v?.trim() ?? '';
+                                      if (val.isEmpty) return null;
+                                      final num = int.tryParse(val);
+                                      if (num == null || num < 40 || num > 200) {
+                                        return 'Enter 40 - 200 bpm';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Pain Score (0–10)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF334155),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextFormField(
+                                    controller: painScoreCtrl,
+                                    keyboardType: TextInputType.number,
+                                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(2),
+                                    ],
+                                    decoration: InputDecoration(
+                                      labelText: 'Pain Score (0 - 10)',
+                                      hintText: '0 - 10',
+                                      suffixText: '/ 10',
+                                      filled: true,
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                      ),
+                                      errorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                      ),
+                                      focusedErrorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                      ),
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    ),
+                                    validator: (v) {
+                                      final val = v?.trim() ?? '';
+                                      if (val.isEmpty) return null;
+                                      final num = int.tryParse(val);
+                                      if (num == null || num < 0 || num > 10) {
+                                        return 'Enter 0 - 10';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -2371,8 +2572,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           final diaText = diastolicCtrl.text.trim();
                           final sugarText = sugarCtrl.text.trim();
                           final tempText = tempCtrl.text.trim();
+                          final pulseText = pulseCtrl.text.trim();
+                          final painText = painScoreCtrl.text.trim();
 
-                          if (sysText.isEmpty && diaText.isEmpty && sugarText.isEmpty && tempText.isEmpty) {
+                          if (sysText.isEmpty &&
+                              diaText.isEmpty &&
+                              sugarText.isEmpty &&
+                              tempText.isEmpty &&
+                              pulseText.isEmpty &&
+                              painText.isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('Please enter at least one vital parameter to save.'),
@@ -2390,12 +2598,16 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           final diaVal = diaText.isNotEmpty ? int.tryParse(diaText) : null;
                           final sugarVal = sugarText.isNotEmpty ? double.tryParse(sugarText) : null;
                           final tempVal = tempText.isNotEmpty ? double.tryParse(tempText) : null;
+                          final pulseVal = pulseText.isNotEmpty ? int.tryParse(pulseText) : null;
+                          final painVal = painText.isNotEmpty ? int.tryParse(painText) : null;
 
                           final vitalsData = <String, dynamic>{
                             'blood_pressure_systolic': sysVal,
                             'blood_pressure_diastolic': diaVal,
                             'sugar_level': sugarVal,
                             'temperature': tempVal,
+                            'pulse': pulseVal,
+                            'pain_score': painVal,
                           };
 
                           try {
@@ -2411,6 +2623,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   bloodPressureDiastolic: diaVal ?? _currentAppointment.bloodPressureDiastolic,
                                   sugarLevel: sugarVal ?? _currentAppointment.sugarLevel,
                                   temperature: tempVal ?? _currentAppointment.temperature,
+                                  pulse: pulseVal ?? _currentAppointment.pulse,
+                                  painScore: painVal ?? _currentAppointment.painScore,
                                 );
                               });
                             }
@@ -3652,6 +3866,65 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       return;
     }
 
+    final textFieldChecks = <Map<String, dynamic>>[
+      {'step': 0, 'label': 'Subjective Symptoms', 'ctrl': _symptomsController, 'required': true},
+      {'step': 0, 'label': 'Leading questions', 'ctrl': _leadingQuestionsController, 'required': false},
+      {'step': 0, 'label': 'Clinical History', 'ctrl': _historyController, 'required': false},
+      {'step': 0, 'label': 'Family History', 'ctrl': _familyHistoryController, 'required': false},
+      {'step': 0, 'label': 'Social History', 'ctrl': _socialHistoryController, 'required': false},
+      {'step': 0, 'label': 'Patient Allergies', 'ctrl': _allergyController, 'required': false},
+      {'step': 1, 'label': 'Examination', 'ctrl': _examinationController, 'required': false},
+      {'step': 3, 'label': 'Referral Reason & Clinical Notes', 'ctrl': _referralNotesController, 'required': false},
+      {'step': 3, 'label': 'Comments / General Remarks', 'ctrl': _commentController, 'required': false},
+      {'step': 4, 'label': 'Clinical Notes', 'ctrl': _customDiagnosisNotesController, 'required': false},
+      {'step': 4, 'label': 'Procedure Details', 'ctrl': _procedureController, 'required': false},
+      {'step': 5, 'label': 'Treatment Plan', 'ctrl': _planController, 'required': false},
+      {'step': 5, 'label': 'Additional Follow-Up Advice', 'ctrl': _notesController, 'required': false},
+    ];
+    for (final check in textFieldChecks) {
+      final ctrl = check['ctrl'] as TextEditingController;
+      final err = _validateMedicalTextContent(
+        ctrl.text,
+        required: check['required'] as bool,
+      );
+      if (err != null) {
+        setState(() => _currentStep = check['step'] as int);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${check['label']}: $err'),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _formKey.currentState?.validate();
+        });
+        return;
+      }
+    }
+
+    if (_docTitleController.text.trim().isNotEmpty) {
+      final docTitleErr = _validateMedicalTextContent(
+        _docTitleController.text,
+        required: false,
+        validateContent: true,
+        maxLen: 150,
+        allowUnderscore: true,
+      );
+      if (docTitleErr != null) {
+        setState(() {
+          _currentStep = 3;
+          _docTitleError = docTitleErr;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Document Title: $docTitleErr'),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+        return;
+      }
+    }
+
     final referredDoc = _referredDoctorController.text.trim();
     final referredDept = _referredDeptController.text.trim();
     if (referredDoc.isNotEmpty) {
@@ -3931,7 +4204,33 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       return false;
     }
 
+    if (_currentStep == 3 && _docTitleController.text.trim().isNotEmpty) {
+      final docTitleErr = _validateMedicalTextContent(
+        _docTitleController.text,
+        required: false,
+        validateContent: true,
+        maxLen: 150,
+        allowUnderscore: true,
+      );
+      if (docTitleErr != null) {
+        setState(() => _docTitleError = docTitleErr);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Document Title: $docTitleErr'),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+        return false;
+      }
+    }
+
     if (_formKey.currentState != null && !_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please fix the highlighted validation errors before continuing.'),
+          backgroundColor: AppTheme.dangerColor,
+        ),
+      );
       return false;
     }
 
@@ -3988,9 +4287,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   if (index > _currentStep && !_validateCurrentTab()) {
                     return;
                   }
-                  setState(() {
-                    _currentStep = index;
-                  });
+                  _setCurrentStep(index);
                 },
                 child: Container(
                   margin: const EdgeInsets.only(right: 2, top: 4),
@@ -4325,6 +4622,19 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             _docTitleController,
                             'e.g. Chest X-Ray Report',
                             enableVoice: true,
+                            errorText: _docTitleError,
+                            maxLength: 150,
+                            onChanged: (val) {
+                              final err = _validateMedicalTextContent(
+                                val,
+                                validateContent: true,
+                                maxLen: 150,
+                                allowUnderscore: true,
+                              );
+                              if (_docTitleError != err) {
+                                setState(() => _docTitleError = err);
+                              }
+                            },
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -5629,7 +5939,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 if (_currentStep > 0) ...[
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => setState(() => _currentStep--),
+                      onPressed: () => _setCurrentStep(_currentStep - 1),
                       icon: const Icon(Icons.arrow_back, size: 16),
                       label: Text(
                         'Previous: ${tabTitles[_currentStep - 1]}',
@@ -5653,7 +5963,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     child: ElevatedButton.icon(
                       onPressed: () {
                         if (_validateCurrentTab()) {
-                          setState(() => _currentStep++);
+                          _setCurrentStep(_currentStep + 1);
                         }
                       },
                       icon: const Icon(
@@ -5757,7 +6067,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         children: [
           if (_currentStep > 0)
             OutlinedButton.icon(
-              onPressed: () => setState(() => _currentStep--),
+              onPressed: () => _setCurrentStep(_currentStep - 1),
               icon: const Icon(Icons.arrow_back, size: 16),
               label: Text('Previous: ${tabTitles[_currentStep - 1]}'),
               style: OutlinedButton.styleFrom(
@@ -5791,7 +6101,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 ElevatedButton.icon(
                   onPressed: () {
                     if (_validateCurrentTab()) {
-                      setState(() => _currentStep++);
+                      _setCurrentStep(_currentStep + 1);
                     }
                   },
                   icon: const Icon(
@@ -5902,40 +6212,59 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     );
   }
 
+  static final RegExp _medicalTextRegex =
+      RegExp(r"^[a-zA-Z0-9 .,/#\-\(\):;\n\r'%+&°]*$");
+  static final RegExp _medicalDocTitleRegex =
+      RegExp(r"^[a-zA-Z0-9 _.,/#\-\(\):;'%+&°]*$");
+  static final RegExp _hasAlphaRegex = RegExp(r'[a-zA-Z]');
+
+  String? _validateMedicalTextContent(
+    String? v, {
+    bool required = false,
+    bool validateContent = true,
+    int maxLen = 500,
+    bool allowUnderscore = false,
+  }) {
+    final trimmed = v?.trim() ?? '';
+    if (required && trimmed.isEmpty) {
+      return 'This field is required';
+    }
+    if (validateContent && trimmed.isNotEmpty) {
+      if (!_hasAlphaRegex.hasMatch(trimmed)) {
+        return 'Please enter valid text (cannot be only numbers or special characters)';
+      }
+      final allowedRegex =
+          allowUnderscore ? _medicalDocTitleRegex : _medicalTextRegex;
+      if (!allowedRegex.hasMatch(trimmed)) {
+        return allowUnderscore
+            ? 'Only letters, numbers, and . , / # - ( ) : ; _ % + & ° are allowed'
+            : 'Only letters, numbers, and . , / # - ( ) : ; % + & ° are allowed';
+      }
+    }
+    if (trimmed.length > maxLen) {
+      return 'Maximum $maxLen characters allowed';
+    }
+    return null;
+  }
+
   Widget _buildTextArea(
     String label,
     TextEditingController controller,
     String hint, {
     bool required = false,
-    bool validateContent = false,
+    bool validateContent = true,
     int maxLen = 500,
   }) {
     final isCurrentActive = _activeListeningController == controller;
     final isListening = isCurrentActive && !_isSpeechPaused;
     final isPaused = isCurrentActive && _isSpeechPaused;
 
-    // Regex for medical intake text fields
-    final medicalTextRegex = RegExp(r'^[a-zA-Z0-9 .,/#\-\(\):;\n\r]*$');
-    final hasAlphaRegex = RegExp(r'[a-zA-Z]');
-
-    String? fieldValidator(String? v) {
-      final trimmed = v?.trim() ?? '';
-      if (required && trimmed.isEmpty) {
-        return 'This field is required';
-      }
-      if (validateContent && trimmed.isNotEmpty) {
-        if (!medicalTextRegex.hasMatch(trimmed)) {
-          return 'Only letters, numbers and . , / # - ( ) : ; are allowed';
-        }
-        if (!hasAlphaRegex.hasMatch(trimmed)) {
-          return 'Must contain at least one letter';
-        }
-      }
-      if (trimmed.length > maxLen) {
-        return 'Maximum $maxLen characters allowed';
-      }
-      return null;
-    }
+    String? fieldValidator(String? v) => _validateMedicalTextContent(
+          v,
+          required: required,
+          validateContent: validateContent,
+          maxLen: maxLen,
+        );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5988,16 +6317,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 maxLines: 3,
                 maxLength: maxLen,
                 autovalidateMode: AutovalidateMode.onUserInteraction,
-                inputFormatters: validateContent
-                    ? [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'[a-zA-Z0-9 .,/#\-\(\):;\n\r]'),
-                        ),
-                        LengthLimitingTextInputFormatter(maxLen),
-                      ]
-                    : [
-                        LengthLimitingTextInputFormatter(maxLen),
-                      ],
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(maxLen),
+                ],
                 validator: fieldValidator,
                 decoration: InputDecoration(
                   hintText: hint,

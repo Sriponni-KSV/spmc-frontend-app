@@ -73,6 +73,10 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
   PatientModel? _selectedPatientForBooking;
   UserModel? _selectedDoctorForBooking;
   final FocusNode _mainFocusNode = FocusNode();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
   List<PatientModel> _dbPatients = [];
   String? _patientError;
   final PatientController _patientController = PatientController();
@@ -121,6 +125,13 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         widget.selectedHomeVisitId != oldWidget.selectedHomeVisitId ||
         widget.isReadOnlyHomeVisit != oldWidget.isReadOnlyHomeVisit) {
       setState(() {
+        if (!_isRestoringHistory && widget.initialIndex != oldWidget.initialIndex) {
+          if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
         _selectedHomeVisitId = widget.selectedHomeVisitId;
         _isReadOnlyHomeVisit = widget.isReadOnlyHomeVisit;
@@ -603,15 +614,88 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
     return false;
   }
 
+  void _handleNurseBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_isRegisteringPatient) {
+        final patientToReturn = _patientToComplete;
+        setState(() {
+          _isRegisteringPatient = false;
+          _patientToComplete = null;
+          if (patientToReturn != null && patientToReturn.id != null) {
+            _viewPatient = patientToReturn;
+          }
+        });
+        if (patientToReturn != null && patientToReturn.id != null) {
+          context.go(AppRoutes.nurseViewPatient, extra: patientToReturn);
+        } else {
+          context.go(AppRoutes.nursePatients);
+        }
+        return;
+      }
+      if (_viewPatient != null) {
+        setState(() => _viewPatient = null);
+        context.go(AppRoutes.nursePatients);
+        return;
+      }
+      if (_selectedHomeVisitId != null) {
+        setState(() => _selectedHomeVisitId = null);
+        context.go(AppRoutes.nurseHomeVisits);
+        return;
+      }
+      if (_forceBookingForm || widget.forceBooking) {
+        setState(() => _forceBookingForm = false);
+        context.go(AppRoutes.nurseAppointments);
+        return;
+      }
+      if (widget.isEditingProfile) {
+        context.go(AppRoutes.nurseProfile);
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _changePage(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _changePage(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     final bool isFormActive = _isFormActive();
+    final bool isAtRootDashboard = _selectedIndex == 0 &&
+        !isFormActive &&
+        _viewPatient == null;
 
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
+    return PopScope(
+      canPop: isAtRootDashboard,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleNurseBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
       floatingActionButton: null,
       body: SafeArea(
         child: Stack(
@@ -662,6 +746,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
               ],
             ),
         ],
+      ),
       ),
       ),
     );
