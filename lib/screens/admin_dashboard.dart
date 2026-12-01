@@ -58,6 +58,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../widgets/admin_global_search_overlay.dart';
 import '../utils/unsaved_changes_helper.dart';
 import '../utils/sidebar_state.dart';
+import '../utils/modal_history_observer.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -140,11 +141,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   DateTimeRange? _allocLogDateRangeFilter;
   DateTime? _allocLogWeekFilter;
   String _allocLogWeekPreset = 'All';
+  String _allocLogViewMode = 'table'; // 'table' or 'timetable'
+  DateTime _timetableCurrentWeekMonday = () {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+  }();
   String _allocLogSearchQuery = '';
   final TextEditingController _allocLogSearchCtrl = TextEditingController();
 
   List<Map<String, dynamic>> get _filteredAllocations {
+    final seenIds = <dynamic>{};
     return _allocations.where((alloc) {
+      // Defensive deduplication by allocation id
+      if (alloc['id'] != null && !seenIds.add(alloc['id'])) {
+        return false;
+      }
+
       // 1. Nurse filter
       if (_allocLogNurseFilter != 'All') {
         final nurseName = alloc['nurse_name']?.toString() ?? '';
@@ -330,15 +342,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     int shiftId,
     String wardType,
   ) async {
-    if (_isPastRosterWeek) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cannot allocate shifts for past weeks. Past rosters are locked in read-only mode.'),
-          backgroundColor: AppTheme.dangerColor,
-        ),
-      );
-      return;
-    }
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedRosterWeekStart);
 
     // Optimistic UI update: instantly reflect the assigned nurse in the slot (0ms delay)
@@ -388,16 +391,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _deleteRosterEntry(int id) async {
-    if (_isPastRosterWeek) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cannot remove shifts from past weeks. Past rosters are locked in read-only mode.'),
-          backgroundColor: AppTheme.dangerColor,
-        ),
-      );
-      return;
-    }
-
     // Optimistic removal: instantly remove from _rosters in UI (0ms delay)
     final target = _rosters.firstWhere((r) => r['id'] == id, orElse: () => {});
     final targetWard = target['ward_type'];
@@ -6528,6 +6521,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   'Substitute nurse or mark leave for a specific day only without resetting the full week',
                   style: TextStyle(fontSize: 11)),
               onTap: () {
+                ModalHistoryHelper.skipNextHistoryBack();
                 Navigator.pop(ctx);
                 _showSlotDaysManagementDialog(ward, shift, rosterId);
               },
@@ -6550,6 +6544,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   'Removes nurse assignment across all 7 days of this week',
                   style: TextStyle(fontSize: 11)),
               onTap: () {
+                ModalHistoryHelper.skipNextHistoryBack();
                 Navigator.pop(ctx);
                 _deleteRosterEntry(rosterId);
               },
@@ -6558,7 +6553,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx);
+            },
             child: const Text('Cancel'),
           ),
         ],
@@ -6620,6 +6618,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20, color: AppTheme.textSecondaryColor),
+                    tooltip: 'Close',
+                    onPressed: () {
+                      ModalHistoryHelper.skipNextHistoryBack();
+                      Navigator.pop(dialogCtx);
+                    },
                   ),
                 ],
               ),
@@ -6774,66 +6780,64 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         ],
                                       ),
                               ),
-                              if (!_isPastRosterWeek) ...[
-                                if (hasAlloc) ...[
-                                  IconButton(
-                                    icon: const Icon(Icons.swap_horiz_rounded,
-                                        size: 18, color: AppTheme.primaryColor),
-                                    tooltip:
-                                        'Substitute Nurse (Single-Day Leave)',
-                                    onPressed: () async {
-                                      final updated =
-                                          await _showSingleDaySubstitutionDialog(
-                                        ward,
-                                        shift,
-                                        dayDate,
-                                        currentAlloc: dayAlloc,
-                                      );
-                                      if (updated == true && dialogCtx.mounted) {
-                                        setStfState(() {});
-                                      }
-                                    },
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(
-                                        Icons.person_off_outlined,
-                                        size: 18,
-                                        color: Colors.redAccent),
-                                    tooltip:
-                                        'Mark Leave (Unassign Day Only)',
-                                    onPressed: () async {
-                                      final removed =
-                                          await _unassignSingleDayAllocation(
-                                        dayAlloc['id'],
-                                        '$dayName ($displayDate)',
-                                        nurseName,
-                                      );
-                                      if (removed == true && dialogCtx.mounted) {
-                                        setStfState(() {});
-                                      }
-                                    },
-                                  ),
-                                ] else ...[
-                                  TextButton.icon(
-                                    icon: const Icon(
-                                        Icons.person_add_alt_1_rounded,
-                                        size: 15),
-                                    label: const Text('Assign',
-                                        style: TextStyle(fontSize: 12)),
-                                    onPressed: () async {
-                                      final updated =
-                                          await _showSingleDaySubstitutionDialog(
-                                        ward,
-                                        shift,
-                                        dayDate,
-                                        currentAlloc: null,
-                                      );
-                                      if (updated == true && dialogCtx.mounted) {
-                                        setStfState(() {});
-                                      }
-                                    },
-                                  ),
-                                ],
+                              if (hasAlloc) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.swap_horiz_rounded,
+                                      size: 18, color: AppTheme.primaryColor),
+                                  tooltip:
+                                      'Substitute Nurse (Single-Day Leave)',
+                                  onPressed: () async {
+                                    final updated =
+                                        await _showSingleDaySubstitutionDialog(
+                                      ward,
+                                      shift,
+                                      dayDate,
+                                      currentAlloc: dayAlloc,
+                                    );
+                                    if (updated == true && dialogCtx.mounted) {
+                                      setStfState(() {});
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                      Icons.person_off_outlined,
+                                      size: 18,
+                                      color: Colors.redAccent),
+                                  tooltip:
+                                      'Mark Leave (Unassign Day Only)',
+                                  onPressed: () async {
+                                    final removed =
+                                        await _unassignSingleDayAllocation(
+                                      dayAlloc['id'],
+                                      '$dayName ($displayDate)',
+                                      nurseName,
+                                    );
+                                    if (removed == true && dialogCtx.mounted) {
+                                      setStfState(() {});
+                                    }
+                                  },
+                                ),
+                              ] else ...[
+                                TextButton.icon(
+                                  icon: const Icon(
+                                      Icons.person_add_alt_1_rounded,
+                                      size: 15),
+                                  label: const Text('Assign',
+                                      style: TextStyle(fontSize: 12)),
+                                  onPressed: () async {
+                                    final updated =
+                                        await _showSingleDaySubstitutionDialog(
+                                      ward,
+                                      shift,
+                                      dayDate,
+                                      currentAlloc: null,
+                                    );
+                                    if (updated == true && dialogCtx.mounted) {
+                                      setStfState(() {});
+                                    }
+                                  },
+                                ),
                               ],
                             ],
                           ),
@@ -6844,19 +6848,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               actions: [
-                if (!_isPastRosterWeek)
-                  TextButton.icon(
-                    icon: const Icon(Icons.delete_sweep_rounded,
-                        color: Colors.redAccent, size: 16),
-                    label: const Text('Clear Entire Week',
-                        style: TextStyle(color: Colors.redAccent)),
-                    onPressed: () {
-                      Navigator.pop(dialogCtx);
-                      _deleteRosterEntry(rosterId);
-                    },
-                  ),
+                TextButton.icon(
+                  icon: const Icon(Icons.delete_sweep_rounded,
+                      color: Colors.redAccent, size: 16),
+                  label: const Text('Clear Entire Week',
+                      style: TextStyle(color: Colors.redAccent)),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                    _deleteRosterEntry(rosterId);
+                  },
+                ),
                 ElevatedButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                  },
                   style: AppTheme.primaryButton,
                   child: const Text('Close'),
                 ),
@@ -7095,6 +7102,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                               ward,
                                               dateStr);
                                           if (dialogCtx.mounted) {
+                                            ModalHistoryHelper.skipNextHistoryBack();
                                             Navigator.pop(dialogCtx, true);
                                           }
                                           await _loadShiftData();
@@ -7211,7 +7219,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 TextButton(
                   onPressed: isSaving
                       ? null
-                      : () => Navigator.pop(dialogCtx, false),
+                      : () {
+                          ModalHistoryHelper.skipNextHistoryBack();
+                          Navigator.pop(dialogCtx, false);
+                        },
                   child: const Text('Cancel'),
                 ),
               ],
@@ -7239,11 +7250,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             style: AppTheme.dangerButton,
             child: const Text('Confirm Leave'),
           ),
@@ -7394,15 +7411,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _showNurseSelectionDialog(String ward, int shiftId) {
-    if (_isPastRosterWeek) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cannot assign shifts for past weeks. Past rosters are locked in read-only mode.'),
-          backgroundColor: AppTheme.dangerColor,
-        ),
-      );
-      return;
-    }
     showDialog(
       context: context,
       builder: (ctx) {
@@ -7574,6 +7582,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         try {
                                           await _saveRosterEntry(nurse.id, shiftId, ward);
                                           if (dialogCtx.mounted) {
+                                            ModalHistoryHelper.skipNextHistoryBack();
                                             Navigator.pop(dialogCtx);
                                           }
                                         } catch (e) {
@@ -7710,7 +7719,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(ctx),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(ctx);
+                  },
                   child: const Text('Cancel'),
                 ),
               ],
@@ -7789,7 +7801,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -7797,7 +7812,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               backgroundColor: AppTheme.primaryColor,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             child: const Text('Allocate Automatically'),
           ),
         ],
@@ -7936,7 +7954,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -7944,7 +7965,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               backgroundColor: AppTheme.primaryColor,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             child: Text(
               isEmptyRoster ? 'Allocate Automatically' : 'Shuffle & Assign',
             ),
@@ -8861,69 +8885,134 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: Colors.grey.shade200),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    child: () {
+                      final sName = (shift['name'] ?? shift['shift_name'] ?? '').toString().trim().toLowerCase();
+                      final sCode = (shift['code'] ?? '').toString().trim().toUpperCase();
+                      final isPredefined = ['morning', 'evening', 'night'].contains(sName) ||
+                          ['MOR', 'EVE', 'NIG'].contains(sCode) ||
+                          shift['is_predefined'] == true;
+
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        shift['name'] ?? '',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (isPredefined) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.blue.shade50,
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: Colors.blue.shade200),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.lock_outline, size: 11, color: Colors.blue.shade700),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              'Mandatory',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.blue.shade700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Timings: ${_formatTo12Hour(shift['start_time'])} - ${_formatTo12Hour(shift['end_time'])}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondaryColor,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                shift['name'] ?? '',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: AppTheme.primaryColor,
                                 ),
-                                overflow: TextOverflow.ellipsis,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Edit Shift',
+                                onPressed: () => _showShiftDialog(shift),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Timings: ${_formatTo12Hour(shift['start_time'])} - ${_formatTo12Hour(shift['end_time'])}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondaryColor,
+                              const SizedBox(width: 4),
+                              if (isPredefined)
+                                Tooltip(
+                                  message: 'Predefined mandatory shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.',
+                                  child: IconButton(
+                                    icon: Icon(
+                                      Icons.lock,
+                                      size: 16,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Predefined main shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.'),
+                                          backgroundColor: AppTheme.dangerColor,
+                                          duration: Duration(seconds: 3),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                )
+                              else
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
+                                    color: Colors.redAccent,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Delete Shift',
+                                  onPressed: () => _deleteShift(shift['id']),
                                 ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                size: 16,
-                                color: AppTheme.primaryColor,
-                              ),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Edit Shift',
-                              onPressed: () => _showShiftDialog(shift),
-                            ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                size: 16,
-                                color: Colors.redAccent,
-                              ),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Delete Shift',
-                              onPressed: () => _deleteShift(shift['id']),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                        ],
+                      );
+                    }(),
                   );
                 },
               ),
@@ -9250,7 +9339,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     minimumSize: const Size(130, 48),
                   ),
-                  onPressed: () => Navigator.pop(dialogCtx),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                  },
                   child: const Text(
                     'Cancel',
                     style: TextStyle(fontWeight: FontWeight.bold),
@@ -9316,6 +9408,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               dateStr,
                             );
                             if (mounted) {
+                              ModalHistoryHelper.skipNextHistoryBack();
                               Navigator.pop(dialogCtx);
                               setState(() {
                                 _selectedAllocNurse = null;
@@ -9423,7 +9516,81 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                   ),
                 ),
-                if (_allocations.isNotEmpty)
+                Container(
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () => setState(() => _allocLogViewMode = 'table'),
+                        borderRadius: BorderRadius.circular(7),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _allocLogViewMode == 'table' ? AppTheme.primaryColor : Colors.transparent,
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.table_chart_outlined,
+                                size: 14,
+                                color: _allocLogViewMode == 'table' ? Colors.white : AppTheme.textSecondaryColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Table View',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: _allocLogViewMode == 'table' ? Colors.white : AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => setState(() => _allocLogViewMode = 'timetable'),
+                        borderRadius: BorderRadius.circular(7),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _allocLogViewMode == 'timetable' ? AppTheme.primaryColor : Colors.transparent,
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.calendar_view_week,
+                                size: 14,
+                                color: _allocLogViewMode == 'timetable' ? Colors.white : AppTheme.textSecondaryColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Weekly Timetable',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: _allocLogViewMode == 'timetable' ? Colors.white : AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!isMobile && _allocations.isNotEmpty) ...[
+                  const SizedBox(width: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
@@ -9439,6 +9606,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
             const Divider(height: 24),
@@ -9693,7 +9861,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (filteredList.isEmpty)
+            if (_allocLogViewMode == 'timetable')
+              _buildWeeklyTimetableView(filteredList)
+            else if (filteredList.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Center(
@@ -9778,14 +9948,88 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text(dateStr)),
                                     DataCell(
-                                      Text(alloc['nurse_name'] ?? 'Unknown'),
+                                      Text(
+                                        dateStr,
+                                        style: const TextStyle(fontWeight: FontWeight.w500),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 12,
+                                            backgroundColor: AppTheme.primaryColor.withOpacity(0.12),
+                                            child: Text(
+                                              (alloc['nurse_name']?.toString().trim().isNotEmpty == true)
+                                                  ? alloc['nurse_name'].toString().trim().substring(0, 1).toUpperCase()
+                                                  : 'N',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.primaryColor,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            alloc['nurse_name'] ?? 'Unknown',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                     DataCell(
                                       Text('${alloc['ward_type'] ?? ''} Ward'),
                                     ),
-                                    DataCell(Text(alloc['shift_name'] ?? '')),
+                                    DataCell(
+                                      Builder(
+                                        builder: (context) {
+                                          final sName = (alloc['shift_name'] ?? '').toString();
+                                          final sLower = sName.toLowerCase();
+                                          final Color shiftColor = sLower.contains('morn')
+                                              ? Colors.orange.shade800
+                                              : sLower.contains('even')
+                                                  ? Colors.indigo.shade700
+                                                  : sLower.contains('night')
+                                                      ? Colors.blueGrey.shade800
+                                                      : AppTheme.primaryColor;
+                                          final IconData shiftIcon = sLower.contains('morn')
+                                              ? Icons.wb_sunny_outlined
+                                              : sLower.contains('even')
+                                                  ? Icons.nights_stay_outlined
+                                                  : sLower.contains('night')
+                                                      ? Icons.bedtime_outlined
+                                                      : Icons.schedule_outlined;
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: shiftColor.withOpacity(0.08),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(color: shiftColor.withOpacity(0.25)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(shiftIcon, size: 12, color: shiftColor),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  sName,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: shiftColor,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
                                     DataCell(Text(timings)),
                                     DataCell(
                                       Container(
@@ -9853,6 +10097,311 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildWeeklyTimetableView(List<Map<String, dynamic>> filteredList) {
+    final daysOfWeek = List.generate(7, (i) => _timetableCurrentWeekMonday.add(Duration(days: i)));
+    final weekStartStr = DateFormat('dd MMM').format(daysOfWeek.first);
+    final weekEndStr = DateFormat('dd MMM yyyy').format(daysOfWeek.last);
+
+    // Collect nurses for the timetable rows
+    final Set<String> nurseNames = {};
+    for (final a in filteredList) {
+      final name = a['nurse_name']?.toString().trim();
+      if (name != null && name.isNotEmpty) nurseNames.add(name);
+    }
+    for (final n in _nurses) {
+      if (_allocLogNurseFilter == 'All' || _allocLogNurseFilter == n.fullname.trim()) {
+        if (_allocLogSearchQuery.isEmpty || n.fullname.toLowerCase().contains(_allocLogSearchQuery.toLowerCase())) {
+          nurseNames.add(n.fullname.trim());
+        }
+      }
+    }
+    final sortedNurses = nurseNames.toList()..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Week Navigation Header
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _timetableCurrentWeekMonday = _timetableCurrentWeekMonday.subtract(const Duration(days: 7));
+                      });
+                    },
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Previous Week'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: () {
+                      final now = DateTime.now();
+                      setState(() {
+                        _timetableCurrentWeekMonday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+                      });
+                    },
+                    icon: const Icon(Icons.today, size: 16),
+                    label: const Text('This Week'),
+                    style: TextButton.styleFrom(
+                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _timetableCurrentWeekMonday = _timetableCurrentWeekMonday.add(const Duration(days: 7));
+                      });
+                    },
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    label: const Text('Next Week'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  const Icon(Icons.calendar_month, size: 16, color: AppTheme.primaryColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$weekStartStr – $weekEndStr',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryColor),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // School Timetable Grid
+        if (sortedNurses.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: Text(
+                'No nurses or shift records found for this week.',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              ),
+            ),
+          )
+        else
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  horizontalMargin: 12,
+                  columnSpacing: 8,
+                  headingRowHeight: 48,
+                  dataRowMinHeight: 70,
+                  dataRowMaxHeight: 100,
+                  headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                  columns: [
+                    const DataColumn(
+                      label: SizedBox(
+                        width: 150,
+                        child: Text(
+                          'Nurse Staff',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF334155)),
+                        ),
+                      ),
+                    ),
+                    ...daysOfWeek.map((day) {
+                      final dayName = DateFormat('EEE').format(day);
+                      final dayNum = DateFormat('dd/MM').format(day);
+                      final isToday = day.year == DateTime.now().year && day.month == DateTime.now().month && day.day == DateTime.now().day;
+                      return DataColumn(
+                        label: SizedBox(
+                          width: 130,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                dayName.toUpperCase(),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                  color: isToday ? AppTheme.primaryColor : const Color(0xFF475569),
+                                ),
+                              ),
+                              Text(
+                                dayNum,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: isToday ? AppTheme.primaryColor : const Color(0xFF64748B),
+                                  fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ],
+                  rows: sortedNurses.map((nurseName) {
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          SizedBox(
+                            width: 150,
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: AppTheme.primaryColor.withOpacity(0.12),
+                                  child: Text(
+                                    nurseName.isNotEmpty ? nurseName[0].toUpperCase() : 'N',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.primaryColor),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    nurseName,
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        ...daysOfWeek.map((day) {
+                          final dayIso = DateFormat('yyyy-MM-dd').format(day);
+                          // Find allocations for this nurse on this day
+                          final allocsForDay = _allocations.where((a) {
+                            final aName = a['nurse_name']?.toString().trim();
+                            if (aName != nurseName) return false;
+                            final aDate = a['allocation_date']?.toString();
+                            if (aDate == null) return false;
+                            return aDate.startsWith(dayIso);
+                          }).toList();
+
+                          if (allocsForDay.isEmpty) {
+                            return DataCell(
+                              SizedBox(
+                                width: 130,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: const Text(
+                                    'Off / Free',
+                                    style: TextStyle(fontSize: 10, color: Color(0xFF94A3B8), fontStyle: FontStyle.italic),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
+                          final alloc = allocsForDay.first;
+                          final shiftName = alloc['shift_name'] ?? 'Duty';
+                          final wardName = alloc['ward_name'] ?? 'Ward';
+                          final startTime = alloc['start_time'] ?? '';
+                          final endTime = alloc['end_time'] ?? '';
+                          final timeStr = startTime.isNotEmpty && endTime.isNotEmpty
+                              ? '${_formatTo12Hour(startTime)} - ${_formatTo12Hour(endTime)}'
+                              : '';
+
+                          final sLower = shiftName.toString().toLowerCase();
+                          Color badgeBg = const Color(0xFFEFF6FF);
+                          Color badgeText = const Color(0xFF1D4ED8);
+                          if (sLower.contains('morning')) {
+                            badgeBg = const Color(0xFFFEF3C7);
+                            badgeText = const Color(0xFFB45309);
+                          } else if (sLower.contains('evening')) {
+                            badgeBg = const Color(0xFFF3E8FF);
+                            badgeText = const Color(0xFF7E22CE);
+                          } else if (sLower.contains('night')) {
+                            badgeBg = const Color(0xFFE0E7FF);
+                            badgeText = const Color(0xFF3730A3);
+                          }
+
+                          return DataCell(
+                            SizedBox(
+                              width: 130,
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: badgeBg,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: badgeText.withOpacity(0.3)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            shiftName,
+                                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: badgeText),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      wardName,
+                                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 10, color: Colors.grey.shade800),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    if (timeStr.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        timeStr,
+                                        style: TextStyle(fontSize: 9, color: Colors.grey.shade600),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -10804,7 +11353,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     minimumSize: const Size(130, 48),
                   ),
-                  onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                  onPressed: isSaving ? null : () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                  },
                   child: const Text(
                     'Cancel',
                     style: TextStyle(fontWeight: FontWeight.bold),
@@ -10903,6 +11455,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 endStr,
                               );
                             }
+                            ModalHistoryHelper.skipNextHistoryBack();
                             Navigator.pop(dialogCtx);
                             // Partial async update of shifts without full page reload
                             _shiftCtrl.fetchShifts().then((shifts) {
@@ -10953,6 +11506,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _deleteShift(int id) async {
+    final shiftToDelete = _shifts.firstWhere((s) => s['id'] == id, orElse: () => {});
+    final delName = (shiftToDelete['name'] ?? shiftToDelete['shift_name'] ?? '').toString().trim().toLowerCase();
+    final delCode = (shiftToDelete['code'] ?? '').toString().trim().toUpperCase();
+    if (['morning', 'evening', 'night'].contains(delName) || ['MOR', 'EVE', 'NIG'].contains(delCode)) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Predefined main shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.'),
+          backgroundColor: AppTheme.dangerColor,
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -10972,12 +11539,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             style: AppTheme.cancelButton,
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             style: AppTheme.dangerButton,
             child: const Text('Delete'),
           ),
@@ -11071,12 +11644,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             style: AppTheme.cancelButton,
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             style: AppTheme.dangerButton,
             child: const Text('Delete'),
           ),

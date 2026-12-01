@@ -508,6 +508,35 @@ class _FrontDeskAdmissionCounterViewState
               ),
             ],
 
+            if (req['active_admission'] != null) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: const Color(0xFFF59E0B)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.hotel_rounded, size: 16, color: Color(0xFFD97706)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'ALREADY ADMITTED • Bed ${req['active_admission']['bed_number']} (${req['active_admission']['ward_type']} Ward)',
+                        style: const TextStyle(
+                          color: Color(0xFF92400E),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             // Row 1: Patient info + time
             Row(
               children: [
@@ -574,6 +603,10 @@ class _FrontDeskAdmissionCounterViewState
                       Icons.hotel_outlined,
                       'Req. Ward: $requiredWard',
                       isEmergency ? const Color(0xFFC0392B) : const Color(0xFF0F766E)),
+                _infoChip(
+                    Icons.single_bed_outlined,
+                    'Bed Type: ${req['bed_type'] ?? req['bed_type_requirement'] ?? 'Standard Bed'}',
+                    const Color(0xFF6366F1)),
                 if (isEmergency)
                   _infoChip(
                       Icons.emergency,
@@ -950,17 +983,83 @@ class _FrontDeskAdmissionCounterViewState
                                       'Dr. ${req['doctor_name'] ?? '-'}'),
                                   _summaryRow('Diagnosis',
                                       req['diagnosis']?.toString() ?? '-'),
+                                  _summaryRow('Requested Bed Type',
+                                      (req['bed_type'] ?? req['bed_type_requirement'] ?? 'Standard Bed').toString()),
                                 ],
                               ),
                             ),
                             const SizedBox(height: 20),
 
+                            if (req['active_admission'] != null) ...[
+                              Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 16),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: const Color(0xFFF59E0B)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: const [
+                                        Icon(Icons.hotel_rounded, size: 18, color: Color(0xFFD97706)),
+                                        SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Patient is Already Admitted',
+                                            style: TextStyle(
+                                              color: Color(0xFF92400E),
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Current Allocation: Bed ${req['active_admission']['bed_number']} in ${req['active_admission']['ward_type']} Ward (Status: ${req['active_admission']['status']}).\nDuplicate admission requests and room reallocation are restricted to retain existing patient allocation.',
+                                      style: const TextStyle(
+                                        color: Color(0xFF92400E),
+                                        fontSize: 12,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
                             // Bed Allocation
-                            const Text('Bed Allocation',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                    color: AppTheme.textPrimaryColor)),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Bed Allocation',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                        color: AppTheme.textPrimaryColor)),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF6366F1).withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.3)),
+                                  ),
+                                  child: Text(
+                                    'Doctor Selected: ${req['bed_type'] ?? req['bed_type_requirement'] ?? 'Standard Bed'}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF4F46E5),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                             const SizedBox(height: 10),
                              CustomDropdownSearch(
                                label: 'Ward Type',
@@ -1213,85 +1312,121 @@ class _FrontDeskAdmissionCounterViewState
                             ? Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  StatefulBuilder(
-                                    builder: (ctx2, setBtn) => ElevatedButton.icon(
-                                      onPressed: isSubmitting
-                                          ? null
-                                          : () async {
-                                              if (!formKey.currentState!.validate()) {
-                                                return;
-                                              }
-                                              setD(() => dialogError = null);
-                                              setBtn(() => isSubmitting = true);
-                                              // Capture context-dependent objects before async gap
-                                              final nav = Navigator.of(ctx);
-                                              try {
-                                                final insuranceDetails = {
-                                                  'provider': insuranceProviderController.text.trim(),
-                                                  'policy_no': insurancePolicyNoController.text.trim(),
-                                                };
-                                                await _ipdController.createAdmissionRecord({
-                                                  'patient_id': req['patient_id'],
-                                                  'appointment_id': req['appointment_id'],
-                                                  'doctor_name': req['doctor_name'],
-                                                  'diagnosis': req['diagnosis'],
-                                                  'bed_type_requirement': selectedWardType,
-                                                  'reason_for_admission': req['reason_for_admission'],
-                                                  'bed_number': selectedBedNumber,
-                                                  'insurance_details':
-                                                      (insuranceDetails['provider']?.isNotEmpty ?? false)
-                                                          ? insuranceDetails
-                                                          : null,
-                                                  'documents_verified': documentsVerified,
-                                                  'advance_payment': advancePaymentController
-                                                          .text
-                                                          .trim()
-                                                          .isNotEmpty
-                                                      ? double.tryParse(
-                                                          advancePaymentController.text.trim())
-                                                      : null,
-                                                });
-                                                nav.pop();
-                                                AppNotification.showSuccess(
-                                                  context,
-                                                  'Admission record created and bed allocated successfully!',
-                                                  atTop: true,
-                                                );
-                                                if (mounted) _fetchRequests();
-                                              } catch (e) {
-                                                setBtn(() => isSubmitting = false);
-                                                final cleanErr = _getFriendlyAdmissionErrorMessage(e);
-                                                setD(() => dialogError = cleanErr);
-                                                AppNotification.showError(
-                                                  ctx,
-                                                  cleanErr,
-                                                  atTop: true,
-                                                );
-                                              }
-                                            },
-                                      icon: isSubmitting
-                                          ? const SizedBox(
-                                              width: 14,
-                                              height: 14,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2, color: Colors.white))
-                                          : const Icon(Icons.check_outlined,
-                                              size: 16, color: Colors.white),
-                                      label: Text(
-                                        isSubmitting
-                                            ? 'Processing...'
-                                            : 'Confirm & Create Record',
-                                        style: const TextStyle(color: Colors.white),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppTheme.primaryColor,
-                                        minimumSize: const Size(double.infinity, 44),
-                                        shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(8)),
+                                  if (req['active_admission'] != null) ...[
+                                    StatefulBuilder(
+                                      builder: (ctx2, setBtn) => ElevatedButton.icon(
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () async {
+                                                setBtn(() => isSubmitting = true);
+                                                final nav = Navigator.of(ctx);
+                                                try {
+                                                  await _ipdController.dismissPendingRequest(req['appointment_id']);
+                                                  nav.pop();
+                                                  AppNotification.showSuccess(
+                                                    context,
+                                                    'Retained existing bed ${req['active_admission']['bed_number']}. Duplicate request dismissed.',
+                                                    atTop: true,
+                                                  );
+                                                  if (mounted) _fetchRequests();
+                                                } catch (e) {
+                                                  setBtn(() => isSubmitting = false);
+                                                  final cleanErr = _getFriendlyAdmissionErrorMessage(e);
+                                                  setD(() => dialogError = cleanErr);
+                                                }
+                                              },
+                                        icon: const Icon(Icons.check_circle_outline, size: 16, color: Colors.white),
+                                        label: const Text('Retain Current Bed & Dismiss Request',
+                                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF0F766E),
+                                          minimumSize: const Size(double.infinity, 44),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 12),
+                                    const SizedBox(height: 12),
+                                  ] else ...[
+                                    StatefulBuilder(
+                                      builder: (ctx2, setBtn) => ElevatedButton.icon(
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () async {
+                                                if (!formKey.currentState!.validate()) {
+                                                  return;
+                                                }
+                                                setD(() => dialogError = null);
+                                                setBtn(() => isSubmitting = true);
+                                                // Capture context-dependent objects before async gap
+                                                final nav = Navigator.of(ctx);
+                                                try {
+                                                  final insuranceDetails = {
+                                                    'provider': insuranceProviderController.text.trim(),
+                                                    'policy_no': insurancePolicyNoController.text.trim(),
+                                                  };
+                                                  await _ipdController.createAdmissionRecord({
+                                                    'patient_id': req['patient_id'],
+                                                    'appointment_id': req['appointment_id'],
+                                                    'doctor_name': req['doctor_name'],
+                                                    'diagnosis': req['diagnosis'],
+                                                    'bed_type_requirement': selectedWardType,
+                                                    'reason_for_admission': req['reason_for_admission'],
+                                                    'bed_number': selectedBedNumber,
+                                                    'insurance_details':
+                                                        (insuranceDetails['provider']?.isNotEmpty ?? false)
+                                                            ? insuranceDetails
+                                                            : null,
+                                                    'documents_verified': documentsVerified,
+                                                    'advance_payment': advancePaymentController
+                                                            .text
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? double.tryParse(
+                                                            advancePaymentController.text.trim())
+                                                        : null,
+                                                  });
+                                                  nav.pop();
+                                                  AppNotification.showSuccess(
+                                                    context,
+                                                    'Admission record created and bed allocated successfully!',
+                                                    atTop: true,
+                                                  );
+                                                  if (mounted) _fetchRequests();
+                                                } catch (e) {
+                                                  setBtn(() => isSubmitting = false);
+                                                  final cleanErr = _getFriendlyAdmissionErrorMessage(e);
+                                                  setD(() => dialogError = cleanErr);
+                                                  AppNotification.showError(
+                                                    ctx,
+                                                    cleanErr,
+                                                    atTop: true,
+                                                  );
+                                                }
+                                              },
+                                        icon: isSubmitting
+                                            ? const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child: CircularProgressIndicator(
+                                                    strokeWidth: 2, color: Colors.white))
+                                            : const Icon(Icons.check_outlined,
+                                                size: 16, color: Colors.white),
+                                        label: Text(
+                                          isSubmitting
+                                              ? 'Processing...'
+                                              : 'Confirm & Create Record',
+                                          style: const TextStyle(color: Colors.white),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppTheme.primaryColor,
+                                          minimumSize: const Size(double.infinity, 44),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(8)),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                  ],
                                   OutlinedButton(
                                     onPressed: () => Navigator.pop(ctx),
                                     style: AppTheme.cancelButton.copyWith(
@@ -1311,84 +1446,118 @@ class _FrontDeskAdmissionCounterViewState
                                     child: const Text('Cancel'),
                                   ),
                                   const SizedBox(width: 12),
-                                  StatefulBuilder(
-                                    builder: (ctx2, setBtn) => ElevatedButton.icon(
-                                      onPressed: isSubmitting
-                                          ? null
-                                          : () async {
-                                              if (!formKey.currentState!.validate()) {
-                                                return;
-                                              }
-                                              setD(() => dialogError = null);
-                                              setBtn(() => isSubmitting = true);
-                                              // Capture context-dependent objects before async gap
-                                              final nav = Navigator.of(ctx);
-                                              try {
-                                                final insuranceDetails = {
-                                                  'provider': insuranceProviderController.text.trim(),
-                                                  'policy_no': insurancePolicyNoController.text.trim(),
-                                                };
-                                                await _ipdController.createAdmissionRecord({
-                                                  'patient_id': req['patient_id'],
-                                                  'appointment_id': req['appointment_id'],
-                                                  'doctor_name': req['doctor_name'],
-                                                  'diagnosis': req['diagnosis'],
-                                                  'bed_type_requirement': selectedWardType,
-                                                  'reason_for_admission': req['reason_for_admission'],
-                                                  'bed_number': selectedBedNumber,
-                                                  'insurance_details':
-                                                      (insuranceDetails['provider']?.isNotEmpty ?? false)
-                                                          ? insuranceDetails
-                                                          : null,
-                                                  'documents_verified': documentsVerified,
-                                                  'advance_payment': advancePaymentController
-                                                          .text
-                                                          .trim()
-                                                          .isNotEmpty
-                                                      ? double.tryParse(
-                                                          advancePaymentController.text.trim())
-                                                      : null,
-                                                });
-                                                nav.pop();
-                                                AppNotification.showSuccess(
-                                                  context,
-                                                  'Admission record created and bed allocated successfully!',
-                                                  atTop: true,
-                                                );
-                                                if (mounted) _fetchRequests();
-                                              } catch (e) {
-                                                setBtn(() => isSubmitting = false);
-                                                final cleanErr = _getFriendlyAdmissionErrorMessage(e);
-                                                setD(() => dialogError = cleanErr);
-                                                AppNotification.showError(
-                                                  ctx,
-                                                  cleanErr,
-                                                  atTop: true,
-                                                );
-                                              }
-                                            },
-                                      icon: isSubmitting
-                                          ? const SizedBox(
-                                              width: 14,
-                                              height: 14,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2, color: Colors.white))
-                                          : const Icon(Icons.check_outlined,
-                                              size: 16, color: Colors.white),
-                                      label: Text(
-                                        isSubmitting
-                                            ? 'Processing...'
-                                            : 'Confirm & Create Record',
-                                        style: const TextStyle(color: Colors.white),
+                                  if (req['active_admission'] != null)
+                                    StatefulBuilder(
+                                      builder: (ctx2, setBtn) => ElevatedButton.icon(
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () async {
+                                                setBtn(() => isSubmitting = true);
+                                                final nav = Navigator.of(ctx);
+                                                try {
+                                                  await _ipdController.dismissPendingRequest(req['appointment_id']);
+                                                  nav.pop();
+                                                  AppNotification.showSuccess(
+                                                    context,
+                                                    'Retained existing bed ${req['active_admission']['bed_number']}. Duplicate request dismissed.',
+                                                    atTop: true,
+                                                  );
+                                                  if (mounted) _fetchRequests();
+                                                } catch (e) {
+                                                  setBtn(() => isSubmitting = false);
+                                                  final cleanErr = _getFriendlyAdmissionErrorMessage(e);
+                                                  setD(() => dialogError = cleanErr);
+                                                }
+                                              },
+                                        icon: const Icon(Icons.check_circle_outline, size: 16, color: Colors.white),
+                                        label: const Text('Retain Current Bed & Dismiss Request',
+                                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF0F766E),
+                                          minimumSize: const Size(0, 44),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
                                       ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppTheme.primaryColor,
-                                        minimumSize: const Size(0, 44),
-                                        shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(8)),
+                                    )
+                                  else
+                                    StatefulBuilder(
+                                      builder: (ctx2, setBtn) => ElevatedButton.icon(
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () async {
+                                                if (!formKey.currentState!.validate()) {
+                                                  return;
+                                                }
+                                                setD(() => dialogError = null);
+                                                setBtn(() => isSubmitting = true);
+                                                // Capture context-dependent objects before async gap
+                                                final nav = Navigator.of(ctx);
+                                                try {
+                                                  final insuranceDetails = {
+                                                    'provider': insuranceProviderController.text.trim(),
+                                                    'policy_no': insurancePolicyNoController.text.trim(),
+                                                  };
+                                                  await _ipdController.createAdmissionRecord({
+                                                    'patient_id': req['patient_id'],
+                                                    'appointment_id': req['appointment_id'],
+                                                    'doctor_name': req['doctor_name'],
+                                                    'diagnosis': req['diagnosis'],
+                                                    'bed_type_requirement': selectedWardType,
+                                                    'reason_for_admission': req['reason_for_admission'],
+                                                    'bed_number': selectedBedNumber,
+                                                    'insurance_details':
+                                                        (insuranceDetails['provider']?.isNotEmpty ?? false)
+                                                            ? insuranceDetails
+                                                            : null,
+                                                    'documents_verified': documentsVerified,
+                                                    'advance_payment': advancePaymentController
+                                                            .text
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? double.tryParse(
+                                                            advancePaymentController.text.trim())
+                                                        : null,
+                                                  });
+                                                  nav.pop();
+                                                  AppNotification.showSuccess(
+                                                    context,
+                                                    'Admission record created and bed allocated successfully!',
+                                                    atTop: true,
+                                                  );
+                                                  if (mounted) _fetchRequests();
+                                                } catch (e) {
+                                                  setBtn(() => isSubmitting = false);
+                                                  final cleanErr = _getFriendlyAdmissionErrorMessage(e);
+                                                  setD(() => dialogError = cleanErr);
+                                                  AppNotification.showError(
+                                                    ctx,
+                                                    cleanErr,
+                                                    atTop: true,
+                                                  );
+                                                }
+                                              },
+                                        icon: isSubmitting
+                                            ? const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child: CircularProgressIndicator(
+                                                    strokeWidth: 2, color: Colors.white))
+                                            : const Icon(Icons.check_outlined,
+                                                size: 16, color: Colors.white),
+                                        label: Text(
+                                          isSubmitting
+                                              ? 'Processing...'
+                                              : 'Confirm & Create Record',
+                                          style: const TextStyle(color: Colors.white),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppTheme.primaryColor,
+                                          minimumSize: const Size(0, 44),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(8)),
+                                        ),
                                       ),
                                     ),
-                                  ),
                                 ],
                               ),
                       ],
