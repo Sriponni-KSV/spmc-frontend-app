@@ -50,7 +50,70 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
     _searchController.clear();
     setState(() {
       _searchQuery = '';
+      if (widget.isFoodStockOnly) {
+        _foodStockFilter = 'All';
+      }
     });
+  }
+
+  int _toInt(dynamic val, [int fallback = 0]) {
+    if (val is int) return val;
+    if (val is num) return val.toInt();
+    return int.tryParse(val?.toString() ?? '') ?? fallback;
+  }
+
+  DateTime? _parseDateOnly(dynamic raw) {
+    if (raw == null) return null;
+    final parsed = DateTime.tryParse(raw.toString());
+    if (parsed == null) return null;
+    return DateTime(parsed.year, parsed.month, parsed.day);
+  }
+
+  bool _isItemExpired(dynamic item) {
+    final expDay = _parseDateOnly(item['expiry_date']);
+    if (expDay == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return expDay.isBefore(today);
+  }
+
+  bool _isItemExpiringSoon(dynamic item) {
+    final expDay = _parseDateOnly(item['expiry_date']);
+    if (expDay == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (expDay.isBefore(today)) return false;
+    return expDay.difference(today).inDays <= 30;
+  }
+
+  bool _isItemLowStock(dynamic item) {
+    final qty = _toInt(item['quantity']);
+    final thresh = _toInt(item['threshold'], 10);
+    return qty > 0 && qty <= thresh;
+  }
+
+  bool _isItemOutOfStock(dynamic item) {
+    return _toInt(item['quantity']) == 0;
+  }
+
+  bool _isItemInStock(dynamic item) {
+    return _toInt(item['quantity']) > _toInt(item['threshold'], 10);
+  }
+
+  ({String label, Color color, Color bgColor}) _getItemStatusBadge(dynamic item) {
+    if (_isItemExpired(item)) {
+      return (label: 'EXPIRED', color: AppTheme.dangerColor, bgColor: AppTheme.dangerBg);
+    }
+    if (_isItemOutOfStock(item)) {
+      return (label: 'OUT OF STOCK', color: AppTheme.dangerColor, bgColor: AppTheme.dangerBg);
+    }
+    if (_isItemLowStock(item)) {
+      return (label: 'LOW STOCK', color: Colors.orange.shade800, bgColor: Colors.orange.shade50);
+    }
+    if (_isItemExpiringSoon(item)) {
+      return (label: 'EXPIRING SOON', color: Colors.orange.shade800, bgColor: Colors.orange.shade50);
+    }
+    return (label: 'IN STOCK', color: AppTheme.successColor, bgColor: AppTheme.successBg);
   }
 
   Widget _buildHeaderSearchBar() {
@@ -889,8 +952,13 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
       final body = ApiService.decodeJsonResponse(response);
       if (response.statusCode == 201 && body['success'] == true) {
         if (!mounted) return;
+        if (body['data'] is Map) {
+          setState(() {
+            _items.insert(0, Map<String, dynamic>.from(body['data']));
+          });
+        }
         _showTopNotification('Item added successfully!', isError: false);
-        _loadInventoryData(isSilent: true);
+        await _loadInventoryData(isSilent: true);
       } else {
         throw Exception(body['message'] ?? 'Failed to add item');
       }
@@ -1254,8 +1322,8 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
     String? editError;
     final isFood = widget.isFoodStockOnly || item['category'] == 'Food Stock';
 
-    final foodUnits = ['kg', 'Kg', 'grams', 'litres', 'ml', 'packets', 'bags', 'boxes', 'tins', 'cans', 'pcs'];
-    if (!foodUnits.contains(unitCtrl.text)) foodUnits.add(unitCtrl.text);
+    final foodUnits = ['kg', 'grams', 'litres', 'ml', 'packets', 'bags', 'boxes', 'tins', 'cans', 'pcs'];
+    if (unitCtrl.text.isNotEmpty && !foodUnits.contains(unitCtrl.text)) foodUnits.add(unitCtrl.text);
 
     final result = await showDialog<bool>(
       context: context,
@@ -1453,7 +1521,10 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                 if (!formKey.currentState!.validate()) return;
                 final now = DateTime.now();
                 final today = DateTime(now.year, now.month, now.day);
-                if (expiryDate != null && expiryDate!.isBefore(today)) {
+                final originalExpiry = item['expiry_date'] != null ? _parseDateOnly(item['expiry_date']) : null;
+                final currentExpiry = expiryDate != null ? DateTime(expiryDate!.year, expiryDate!.month, expiryDate!.day) : null;
+                final expiryChanged = currentExpiry != originalExpiry;
+                if (expiryChanged && currentExpiry != null && currentExpiry.isBefore(today)) {
                   const errMsg = 'Expiry date cannot be a past date. Please select a valid future date.';
                   setD(() => editError = errMsg);
                   _showTopNotification(errMsg, isError: true, targetCtx: dialogCtx);
@@ -1514,7 +1585,218 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
 
     if (result == true) {
       _showTopNotification('Item updated successfully', isError: false);
-      _loadInventoryData(isSilent: true);
+      await _loadInventoryData(isSilent: true);
+    }
+  }
+
+  Future<void> _showAdjustStockDialog(Map<String, dynamic> item) async {
+    final formKey = GlobalKey<FormState>();
+    final qtyCtrl = TextEditingController();
+    String adjustmentType = 'add';
+    bool isSaving = false;
+    String? dialogError;
+
+    final int currentQty = _toInt(item['quantity']);
+    final int threshold = _toInt(item['threshold'], 10);
+    final String unit = (item['unit'] ?? 'kg').toString();
+
+    final updated = await showDialog<Map<String, dynamic>?>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final int entered = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+          final int previewQty = adjustmentType == 'add'
+              ? currentQty + entered
+              : (adjustmentType == 'deduct' ? currentQty - entered : entered);
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.tune_rounded, color: AppTheme.primaryColor),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Adjust Stock: ${item['name'] ?? ''}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: widget.isMobile ? double.infinity : 400,
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFF87171)),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppTheme.borderColor),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Current Stock: $currentQty $unit', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text('Min: $threshold $unit', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('Adjustment Action', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Add (+)'),
+                          selected: adjustmentType == 'add',
+                          onSelected: (_) => setD(() {
+                            adjustmentType = 'add';
+                            dialogError = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Deduct (-)'),
+                          selected: adjustmentType == 'deduct',
+                          onSelected: (_) => setD(() {
+                            adjustmentType = 'deduct';
+                            dialogError = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Set Exact (=)'),
+                          selected: adjustmentType == 'set',
+                          onSelected: (_) => setD(() {
+                            adjustmentType = 'set';
+                            dialogError = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: qtyCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      maxLength: 7,
+                      onChanged: (_) => setD(() => dialogError = null),
+                      decoration: AppTheme.standardInputDecoration(
+                        label: adjustmentType == 'set' ? 'New Stock Quantity ($unit)' : 'Quantity ($unit)',
+                        prefixIcon: Icons.numbers,
+                        hintText: 'Enter quantity',
+                      ).copyWith(counterText: ''),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'Quantity is required';
+                        final val = int.tryParse(v.trim());
+                        if (val == null) return 'Enter a valid number';
+                        if (adjustmentType == 'set' && val < 0) return 'Stock quantity cannot be negative';
+                        if (adjustmentType != 'set' && val <= 0) return 'Quantity must be greater than zero';
+                        if (val > 1000000) return 'Quantity cannot exceed 1,000,000';
+                        if (adjustmentType == 'deduct' && val > currentQty) {
+                          return 'Cannot deduct more than available ($currentQty $unit)';
+                        }
+                        if (adjustmentType == 'add' && currentQty + val > 1000000) {
+                          return 'Resulting stock cannot exceed 1,000,000';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Resulting Stock: ${previewQty < 0 ? 0 : previewQty} $unit',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: previewQty < 0 || previewQty <= threshold
+                            ? AppTheme.dangerColor
+                            : AppTheme.successColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(dialogCtx, null),
+                style: AppTheme.cancelButton,
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                style: AppTheme.primaryButton,
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setD(() => isSaving = true);
+                        try {
+                          final resp = await ApiService.patch(
+                            '$baseUrl/inventory/items/${item['id']}/adjust-stock',
+                            {
+                              'adjustment_type': adjustmentType,
+                              'quantity': int.parse(qtyCtrl.text.trim()),
+                            },
+                          );
+                          final body = ApiService.decodeJsonResponse(resp);
+                          if (resp.statusCode == 200 && body['success'] == true) {
+                            if (dialogCtx.mounted) {
+                              Navigator.pop(dialogCtx, Map<String, dynamic>.from(body['data'] ?? {}));
+                            }
+                          } else {
+                            throw Exception(body['message'] ?? 'Failed to adjust stock');
+                          }
+                        } catch (e) {
+                          final msg = e.toString().replaceFirst('Exception: ', '').replaceFirst('Error: ', '');
+                          setD(() {
+                            isSaving = false;
+                            dialogError = msg;
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Update Stock'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (updated != null && updated.isNotEmpty) {
+      if (!mounted) return;
+      setState(() {
+        final idx = _items.indexWhere((it) => it['id'] == updated['id']);
+        if (idx != -1) {
+          _items[idx] = updated;
+        }
+      });
+      _showTopNotification('Stock updated to ${updated['quantity']} ${updated['unit'] ?? unit}', isError: false);
+      await _loadInventoryData(isSilent: true);
     }
   }
 
@@ -1548,8 +1830,11 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
       final body = ApiService.decodeJsonResponse(resp);
       if (resp.statusCode == 200 && body['success'] == true) {
         if (mounted) {
+          setState(() {
+            _items.removeWhere((it) => it['id'] == item['id']);
+          });
           _showTopNotification(body['message'] ?? 'Item removed', isError: false);
-          _loadInventoryData(isSilent: true);
+          await _loadInventoryData(isSilent: true);
         }
       } else {
         throw Exception(body['message'] ?? 'Failed to delete item');
@@ -1560,40 +1845,6 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         _showTopNotification(cleanMsg, isError: true);
       }
     }
-  }
-
-  Widget _buildFoodStatBadge(IconData icon, Color color, String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Text(
-            '$label: ',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textSecondaryColor,
-            ),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   IconData _getCategoryIcon(String category) {
@@ -1652,23 +1903,13 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
   }
 
   Widget _buildLeftColumn(List<dynamic> filteredItems) {
+    final bool hasActiveFilter =
+        _searchQuery.isNotEmpty || (widget.isFoodStockOnly && _foodStockFilter != 'All');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (widget.isFoodStockOnly) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16.0),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                _buildFoodStatBadge(Icons.restaurant, AppTheme.primaryColor, 'Total Food Items', '${_items.length}'),
-                _buildFoodStatBadge(Icons.warning_amber_rounded, AppTheme.dangerColor, 'Low Stock', '${_lowStockItems.length}'),
-                _buildFoodStatBadge(Icons.hourglass_bottom, Colors.orange, 'Expiring Soon', '${_expiringItems.length}'),
-              ],
-            ),
-          ),
-        ] else ...[
+        if (!widget.isFoodStockOnly) ...[
           // Filter row
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -1702,186 +1943,153 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
               }).toList(),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
         ],
 
-        // Section Header: Dedicated Inventory Catalog Title & Counter
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  widget.isFoodStockOnly ? Icons.restaurant_menu_rounded : Icons.inventory_2_outlined,
-                  color: AppTheme.primaryColor,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  widget.isFoodStockOnly ? 'Food Stock Inventory' : 'Stock Items',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: _searchQuery.isNotEmpty
-                        ? AppTheme.primaryColor.withValues(alpha: 0.1)
-                        : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: _searchQuery.isNotEmpty
-                          ? AppTheme.primaryColor.withValues(alpha: 0.3)
-                          : Colors.grey.shade300,
-                    ),
-                  ),
-                  child: Text(
-                    _searchQuery.isNotEmpty
-                        ? 'Showing ${filteredItems.length} of ${_items.length} items'
-                        : '${_items.length} items',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: _searchQuery.isNotEmpty
-                          ? AppTheme.primaryColor
-                          : AppTheme.textSecondaryColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (_searchQuery.isNotEmpty)
-              TextButton.icon(
-                onPressed: _clearSearch,
-                icon: const Icon(Icons.close, size: 14, color: AppTheme.dangerColor),
-                label: const Text(
-                  'Clear Filter',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.dangerColor),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // Status Filter Chips for Food Stock (All, In Stock, Low Stock, Expiring Soon)
-        if (widget.isFoodStockOnly) ...[
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _buildFoodFilterChip('All', 'All (${_items.length})'),
-                _buildFoodFilterChip('In Stock', 'In Stock'),
-                _buildFoodFilterChip('Low Stock', 'Low Stock (${_lowStockItems.length})'),
-                _buildFoodFilterChip('Expiring Soon', 'Expiring Soon (${_expiringItems.length})'),
-              ],
-            ),
+        // Unified Toolbar Card: Header + Filter Chips + Quick Search
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.borderColor),
           ),
-          const SizedBox(height: 12),
-        ],
-
-        // Dedicated Inventory Search Bar
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: TextField(
-            controller: _searchController,
-            onChanged: (val) {
-              setState(() {
-                _searchQuery = val;
-              });
-            },
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: Colors.white,
-              hintText: widget.isFoodStockOnly
-                  ? 'Search food items by name (e.g. Rice), unit, category...'
-                  : 'Search items by name, category, or unit...',
-              hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textSecondaryColor),
-              prefixIcon: Icon(
-                Icons.search,
-                size: 20,
-                color: _searchQuery.isNotEmpty ? AppTheme.primaryColor : AppTheme.textSecondaryColor,
-              ),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear, size: 18, color: AppTheme.textSecondaryColor),
-                      tooltip: 'Clear search',
-                      onPressed: _clearSearch,
-                    )
-                  : null,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: _searchQuery.isNotEmpty ? AppTheme.primaryColor : AppTheme.borderColor,
-                  width: 1.0,
-                ),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: _searchQuery.isNotEmpty ? AppTheme.primaryColor : AppTheme.borderColor,
-                  width: 1.0,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: AppTheme.primaryColor,
-                  width: 1.4,
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // Quick keyword tags for food items when search is empty
-        if (widget.isFoodStockOnly && _searchQuery.isEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14.0),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                const Text(
-                  'Quick Search:',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor),
-                ),
-                ...['Rice', 'Wheat', 'Milk', 'Oil', 'Sugar', 'Dal'].map((keyword) {
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => _applySearch(keyword),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.2)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.search, size: 11, color: AppTheme.primaryColor),
-                          const SizedBox(width: 4),
-                          Text(
-                            keyword,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryColor,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            widget.isFoodStockOnly ? Icons.restaurant_menu_rounded : Icons.inventory_2_outlined,
+                            color: AppTheme.primaryColor,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            widget.isFoodStockOnly ? 'Food Stock Catalog' : 'Stock Items',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: hasActiveFilter
+                                ? AppTheme.primaryColor.withValues(alpha: 0.1)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: hasActiveFilter
+                                  ? AppTheme.primaryColor.withValues(alpha: 0.3)
+                                  : AppTheme.borderColor,
                             ),
                           ),
-                        ],
+                          child: Text(
+                            hasActiveFilter
+                                ? 'Showing ${filteredItems.length} of ${_items.length}'
+                                : '${_items.length} items',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: hasActiveFilter ? AppTheme.primaryColor : AppTheme.textSecondaryColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasActiveFilter)
+                    TextButton.icon(
+                      onPressed: _clearSearch,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.close, size: 14, color: AppTheme.dangerColor),
+                      label: const Text(
+                        'Clear Filter',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.dangerColor),
                       ),
                     ),
-                  );
-                }),
+                ],
+              ),
+              if (widget.isFoodStockOnly) ...[
+                const SizedBox(height: 12),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFoodFilterChip('All', 'All (${_items.length})'),
+                      _buildFoodFilterChip('In Stock', 'In Stock (${_items.where(_isItemInStock).length})'),
+                      _buildFoodFilterChip('Low Stock', 'Low Stock (${_items.where(_isItemLowStock).length})'),
+                      _buildFoodFilterChip('Out of Stock', 'Out of Stock (${_items.where(_isItemOutOfStock).length})'),
+                      _buildFoodFilterChip('Expiring Soon', 'Expiring Soon (${_items.where(_isItemExpiringSoon).length})'),
+                      _buildFoodFilterChip('Expired', 'Expired (${_items.where(_isItemExpired).length})'),
+                    ],
+                  ),
+                ),
+                if (_searchQuery.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      const Text(
+                        'Quick Search:',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor),
+                      ),
+                      ...['Rice', 'Wheat', 'Milk', 'Oil', 'Sugar', 'Dal'].map((keyword) {
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _applySearch(keyword),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.2)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.search, size: 11, color: AppTheme.primaryColor),
+                                const SizedBox(width: 4),
+                                Text(
+                                  keyword,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ],
               ],
-            ),
+            ],
           ),
-        ],
+        ),
+        const SizedBox(height: 14),
 
         // Items custom card list
         if (filteredItems.isEmpty)
@@ -1934,384 +2142,482 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
             ),
           )
         else
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filteredItems.length,
-            itemBuilder: (ctx, idx) {
-              final item = filteredItems[idx];
-              final isLow = item['quantity'] <= item['threshold'];
-              final category = item['category'] ?? 'Medicine';
-              final itemColor = _getCategoryColor(category);
-              final itemIcon = _getCategoryIcon(category);
-
-              final expDate = item['expiry_date'] != null
-                  ? DateFormat('dd MMM yyyy').format(DateTime.parse(item['expiry_date']))
-                  : 'No Expiry';
-
-              final int thresholdVal = item['threshold'] ?? 10;
-              final int quantityVal = item['quantity'] ?? 0;
-
-              return Card(
-                color: Colors.white,
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: isLow ? AppTheme.dangerColor.withValues(alpha: 0.3) : AppTheme.borderColor,
-                    width: isLow ? 1.5 : 1.0,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: widget.isMobile
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: itemColor.withValues(alpha: 0.1),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(itemIcon, color: itemColor, size: 20),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        children: [
-                                          Text(
-                                            item['name'] ?? '',
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                          ),
-                                          if (item['is_controlled'] == true)
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: AppTheme.dangerBg,
-                                                borderRadius: BorderRadius.circular(4),
-                                                border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.2)),
-                                              ),
-                                              child: const Text(
-                                                'CONTROLLED',
-                                                style: TextStyle(color: AppTheme.dangerColor, fontSize: 8, fontWeight: FontWeight.bold),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        spacing: 12,
-                                        runSpacing: 4,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: Colors.grey.shade100,
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              category.toUpperCase(),
-                                              style: TextStyle(color: Colors.grey.shade700, fontSize: 9, fontWeight: FontWeight.w600),
-                                            ),
-                                          ),
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.calendar_today, size: 12, color: AppTheme.textSecondaryColor),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Exp: $expDate',
-                                                style: const TextStyle(color: AppTheme.textSecondaryColor, fontSize: 11),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            const Divider(height: 1, color: AppTheme.borderColor),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  textBaseline: TextBaseline.alphabetic,
-                                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                                  children: [
-                                    Text(
-                                      '$quantityVal',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 18,
-                                        color: isLow ? AppTheme.dangerColor : AppTheme.successColor,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      item['unit'] ?? 'pcs',
-                                      style: const TextStyle(
-                                        color: AppTheme.textSecondaryColor,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      'Min Threshold: $thresholdVal',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Colors.grey.shade600,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      isLow ? 'LOW STOCK' : 'Optimal Stock',
-                                      style: TextStyle(
-                                        color: isLow ? AppTheme.dangerColor : AppTheme.successColor,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                        letterSpacing: 0.2,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                if (isLow) ...[
-                                  SizedBox(
-                                    height: 30,
-                                    child: ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppTheme.dangerColor,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                        elevation: 0,
-                                      ),
-                                      onPressed: () => _showReplenishmentDialog(Map<String, dynamic>.from(item)),
-                                      icon: const Icon(Icons.add_shopping_cart, size: 13),
-                                      label: const Text('Replenish', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.primaryColor),
-                                  onPressed: () => _editInventoryItem(Map<String, dynamic>.from(item)),
-                                  tooltip: 'Edit Item',
-                                  constraints: const BoxConstraints(),
-                                  padding: const EdgeInsets.all(4),
-                                ),
-                                const SizedBox(width: 8),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.dangerColor),
-                                  onPressed: () => _deleteInventoryItem(Map<String, dynamic>.from(item)),
-                                  tooltip: 'Delete Item',
-                                  constraints: const BoxConstraints(),
-                                  padding: const EdgeInsets.all(4),
-                                ),
-                              ],
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            // Category Icon badge
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: itemColor.withValues(alpha: 0.1),
-                                shape: BoxShape.circle,
+          LayoutBuilder(
+            builder: (ctx, box) {
+              final useTableLayout = !widget.isMobile && box.maxWidth >= 620;
+              if (useTableLayout) {
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppTheme.borderColor),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          decoration: AppTheme.tableHeaderDecoration(context),
+                          child: Row(
+                            children: [
+                              AppTheme.tableHeaderCell(
+                                context: context,
+                                label: '#  Item Name',
+                                icon: widget.isFoodStockOnly ? Icons.restaurant_outlined : Icons.inventory_2_outlined,
+                                flex: 3,
                               ),
-                              child: Icon(itemIcon, color: itemColor, size: 24),
-                            ),
-                            const SizedBox(width: 16),
+                              AppTheme.tableHeaderCell(
+                                context: context,
+                                label: 'Stock Qty',
+                                icon: Icons.numbers_outlined,
+                                flex: 2,
+                              ),
+                              AppTheme.tableHeaderCell(
+                                context: context,
+                                label: 'Expiry Date',
+                                icon: Icons.calendar_today_outlined,
+                                flex: 2,
+                              ),
+                              AppTheme.tableHeaderCell(
+                                context: context,
+                                label: 'Status',
+                                icon: Icons.verified_outlined,
+                                flex: 2,
+                              ),
+                              SizedBox(
+                                width: 176,
+                                child: AppTheme.tableHeaderCell(
+                                  context: context,
+                                  label: 'Actions',
+                                  icon: Icons.settings_outlined,
+                                  flex: 0,
+                                  textAlign: TextAlign.center,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: filteredItems.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1, color: AppTheme.borderColor),
+                          itemBuilder: (ctx, idx) {
+                            final item = filteredItems[idx];
+                            final isLow = _isItemLowStock(item) || _isItemOutOfStock(item);
+                            final isExpired = _isItemExpired(item);
+                            final isExpiringSoon = _isItemExpiringSoon(item);
+                            final statusBadge = _getItemStatusBadge(item);
+                            final category = item['category'] ?? 'Medicine';
+                            final itemColor = _getCategoryColor(category);
+                            final itemIcon = _getCategoryIcon(category);
+                            final parsedExp = _parseDateOnly(item['expiry_date']);
+                            final expDate = parsedExp != null
+                                ? DateFormat('dd MMM yyyy').format(parsedExp)
+                                : 'No Expiry';
+                            final int thresholdVal = _toInt(item['threshold'], 10);
+                            final int quantityVal = _toInt(item['quantity']);
+                            final String unit = (item['unit'] ?? 'kg').toString();
 
-                            // Middle details
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            return Container(
+                              color: idx.isEven ? Colors.white : const Color(0xFFFAFBFC),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              child: Row(
                                 children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          item['name'] ?? '',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      if (item['is_controlled'] == true) ...[
-                                        const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Row(
+                                      children: [
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.all(7),
                                           decoration: BoxDecoration(
-                                            color: AppTheme.dangerBg,
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.2)),
+                                            color: itemColor.withValues(alpha: 0.1),
+                                            borderRadius: BorderRadius.circular(8),
                                           ),
-                                          child: const Text(
-                                            'CONTROLLED',
-                                            style: TextStyle(color: AppTheme.dangerColor, fontSize: 9, fontWeight: FontWeight.bold),
+                                          child: Icon(itemIcon, color: itemColor, size: 16),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                '${idx + 1}. ${item['name'] ?? ''}',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13.5,
+                                                  color: AppTheme.textPrimaryColor,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              if (!widget.isFoodStockOnly)
+                                                Text(
+                                                  category,
+                                                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                                ),
+                                            ],
                                           ),
                                         ),
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '$quantityVal $unit',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                            color: isLow ? AppTheme.dangerColor : AppTheme.textPrimaryColor,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Min: $thresholdVal $unit',
+                                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      expDate,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: isExpired
+                                            ? AppTheme.dangerColor
+                                            : (isExpiringSoon ? Colors.orange.shade800 : AppTheme.textSecondaryColor),
+                                        fontWeight: (isExpired || isExpiringSoon) ? FontWeight.bold : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                         decoration: BoxDecoration(
-                                          color: Colors.grey.shade100,
+                                          color: statusBadge.bgColor,
                                           borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: statusBadge.color.withValues(alpha: 0.3)),
                                         ),
                                         child: Text(
-                                          category.toUpperCase(),
-                                          style: TextStyle(color: Colors.grey.shade700, fontSize: 10, fontWeight: FontWeight.w600),
+                                          statusBadge.label,
+                                          style: TextStyle(
+                                            color: statusBadge.color,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
                                       ),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(Icons.calendar_today, size: 12, color: AppTheme.textSecondaryColor),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'Exp: $expDate',
-                                            style: const TextStyle(color: AppTheme.textSecondaryColor, fontSize: 12),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 176,
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        SizedBox(
+                                          height: 28,
+                                          child: OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: AppTheme.primaryColor,
+                                              side: const BorderSide(color: AppTheme.borderColor),
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                            ),
+                                            onPressed: () => _showAdjustStockDialog(Map<String, dynamic>.from(item)),
+                                            icon: const Icon(Icons.tune_rounded, size: 13),
+                                            label: const Text('Adjust', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                           ),
-                                        ],
-                                      ),
-                                    ],
+                                        ),
+                                        const SizedBox(width: 4),
+                                        SizedBox(
+                                          width: 26,
+                                          child: isLow
+                                              ? IconButton(
+                                                  icon: const Icon(Icons.add_shopping_cart, size: 17, color: AppTheme.dangerColor),
+                                                  onPressed: () => _showReplenishmentDialog(Map<String, dynamic>.from(item)),
+                                                  tooltip: 'Replenish Stock',
+                                                  constraints: const BoxConstraints(),
+                                                  padding: const EdgeInsets.all(4),
+                                                )
+                                              : null,
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.edit_outlined, size: 17, color: AppTheme.primaryColor),
+                                          onPressed: () => _editInventoryItem(Map<String, dynamic>.from(item)),
+                                          tooltip: 'Edit Item',
+                                          constraints: const BoxConstraints(),
+                                          padding: const EdgeInsets.all(4),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline, size: 17, color: AppTheme.dangerColor),
+                                          onPressed: () => _deleteInventoryItem(Map<String, dynamic>.from(item)),
+                                          tooltip: 'Delete Item',
+                                          constraints: const BoxConstraints(),
+                                          padding: const EdgeInsets.all(4),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
 
-                            // Right Side: Stock quantity and progress status
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Row(
-                                  textBaseline: TextBaseline.alphabetic,
-                                  crossAxisAlignment: CrossAxisAlignment.baseline,
+              return ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: filteredItems.length,
+                itemBuilder: (ctx, idx) {
+                  final item = filteredItems[idx];
+                  final isLow = _isItemLowStock(item) || _isItemOutOfStock(item);
+                  final isExpired = _isItemExpired(item);
+                  final isExpiringSoon = _isItemExpiringSoon(item);
+                  final statusBadge = _getItemStatusBadge(item);
+                  final category = item['category'] ?? 'Medicine';
+                  final itemColor = _getCategoryColor(category);
+                  final itemIcon = _getCategoryIcon(category);
+                  final parsedExp = _parseDateOnly(item['expiry_date']);
+                  final expDate = parsedExp != null
+                      ? DateFormat('dd MMM yyyy').format(parsedExp)
+                      : 'No Expiry';
+                  final int thresholdVal = _toInt(item['threshold'], 10);
+                  final int quantityVal = _toInt(item['quantity']);
+
+                  return Card(
+                    color: Colors.white,
+                    surfaceTintColor: Colors.transparent,
+                    elevation: 0,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: isLow ? AppTheme.dangerColor.withValues(alpha: 0.3) : AppTheme.borderColor,
+                        width: isLow ? 1.2 : 1.0,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: itemColor.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(itemIcon, color: itemColor, size: 20),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '$quantityVal',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 20,
-                                        color: isLow ? AppTheme.dangerColor : AppTheme.successColor,
-                                      ),
+                                      item['name'] ?? '',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      item['unit'] ?? 'pcs',
-                                      style: const TextStyle(
-                                        color: AppTheme.textSecondaryColor,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.calendar_today,
+                                          size: 12,
+                                          color: isExpired
+                                              ? AppTheme.dangerColor
+                                              : (isExpiringSoon ? Colors.orange.shade800 : AppTheme.textSecondaryColor),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Exp: $expDate',
+                                          style: TextStyle(
+                                            color: isExpired
+                                                ? AppTheme.dangerColor
+                                                : (isExpiringSoon ? Colors.orange.shade800 : AppTheme.textSecondaryColor),
+                                            fontSize: 11.5,
+                                            fontWeight: (isExpired || isExpiringSoon) ? FontWeight.bold : FontWeight.normal,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Min Threshold: $thresholdVal',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey.shade600,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: statusBadge.bgColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: statusBadge.color.withValues(alpha: 0.3)),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  isLow ? 'LOW STOCK' : 'Optimal Stock',
+                                child: Text(
+                                  statusBadge.label,
                                   style: TextStyle(
-                                    color: isLow ? AppTheme.dangerColor : AppTheme.successColor,
-                                    fontSize: 9,
+                                    color: statusBadge.color,
+                                    fontSize: 9.5,
                                     fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.2,
                                   ),
                                 ),
-                              ],
-                            ),
-                            const SizedBox(width: 14),
-                            Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (isLow) ...[
-                                  SizedBox(
-                                    height: 30,
-                                    child: ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppTheme.dangerColor,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                        elevation: 0,
-                                      ),
-                                      onPressed: () => _showReplenishmentDialog(Map<String, dynamic>.from(item)),
-                                      icon: const Icon(Icons.add_shopping_cart, size: 13),
-                                      label: const Text('Replenish', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          const Divider(height: 1, color: AppTheme.borderColor),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '$quantityVal ${item['unit'] ?? 'kg'}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 17,
+                                  color: isLow ? AppTheme.dangerColor : AppTheme.successColor,
+                                ),
+                              ),
+                              Text(
+                                'Min Threshold: $thresholdVal',
+                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              SizedBox(
+                                height: 30,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.primaryColor,
+                                    side: const BorderSide(color: AppTheme.borderColor),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                  ),
+                                  onPressed: () => _showAdjustStockDialog(Map<String, dynamic>.from(item)),
+                                  icon: const Icon(Icons.tune_rounded, size: 13),
+                                  label: const Text('Adjust Stock', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                              if (isLow)
+                                SizedBox(
+                                  height: 30,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.dangerColor,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                      elevation: 0,
                                     ),
+                                    onPressed: () => _showReplenishmentDialog(Map<String, dynamic>.from(item)),
+                                    icon: const Icon(Icons.add_shopping_cart, size: 13),
+                                    label: const Text('Replenish', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                   ),
-                                  const SizedBox(height: 6),
-                                ],
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.primaryColor),
-                                  onPressed: () => _editInventoryItem(Map<String, dynamic>.from(item)),
-                                  tooltip: 'Edit Item',
-                                  constraints: const BoxConstraints(),
-                                  padding: const EdgeInsets.all(4),
                                 ),
-                                const SizedBox(height: 6),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.dangerColor),
-                                  onPressed: () => _deleteInventoryItem(Map<String, dynamic>.from(item)),
-                                  tooltip: 'Delete Item',
-                                  constraints: const BoxConstraints(),
-                                  padding: const EdgeInsets.all(4),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                ),
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 18, color: AppTheme.primaryColor),
+                                onPressed: () => _editInventoryItem(Map<String, dynamic>.from(item)),
+                                tooltip: 'Edit Item',
+                                constraints: const BoxConstraints(),
+                                padding: const EdgeInsets.all(4),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.dangerColor),
+                                onPressed: () => _deleteInventoryItem(Map<String, dynamic>.from(item)),
+                                tooltip: 'Delete Item',
+                                constraints: const BoxConstraints(),
+                                padding: const EdgeInsets.all(4),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               );
             },
           ),
       ],
+    );
+  }
+
+  Widget _buildRightSectionCard({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    Widget? trailing,
+    required Widget child,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: iconColor, size: 17),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14.5,
+                      color: AppTheme.textPrimaryColor,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  trailing,
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppTheme.borderColor),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: child,
+          ),
+        ],
+      ),
     );
   }
 
@@ -2324,396 +2630,315 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Low Stock Items Alert Section
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Low Stock Alerts',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (_lowStockItems.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.dangerBg,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  '${_lowStockItems.length} ACTION REQUIRED',
-                  style: const TextStyle(color: AppTheme.dangerColor, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        if (_lowStockItems.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.dangerBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded, color: AppTheme.dangerColor, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Items below configured minimum stock level',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.red.shade900),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ..._lowStockItems.map((item) {
-                  final int q = item['quantity'] ?? 0;
-                  final int t = item['threshold'] ?? 10;
-                  final String u = item['unit'] ?? 'kg';
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.2)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item['name'] ?? '',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimaryColor),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Available: $q $u • Minimum: $t $u',
-                                style: const TextStyle(fontSize: 12, color: AppTheme.dangerColor, fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(
-                          height: 32,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.dangerColor,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () => _showReplenishmentDialog(Map<String, dynamic>.from(item)),
-                            icon: const Icon(Icons.add_shopping_cart, size: 14),
-                            label: const Text('Replenish', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-        ] else ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.successBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppTheme.successColor.withValues(alpha: 0.25)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.check_circle, color: AppTheme.successColor, size: 20),
-                SizedBox(width: 10),
-                Expanded(
+        _buildRightSectionCard(
+          icon: Icons.warning_amber_rounded,
+          iconColor: _lowStockItems.isNotEmpty ? AppTheme.dangerColor : AppTheme.successColor,
+          title: 'Low Stock Alerts',
+          trailing: _lowStockItems.isNotEmpty
+              ? Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppTheme.dangerBg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.3)),
+                  ),
                   child: Text(
-                    'No Low Stock Alerts: All items are at or above configured thresholds.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.successColor, fontWeight: FontWeight.bold),
+                    '${_lowStockItems.length} ACTION REQUIRED',
+                    style: const TextStyle(color: AppTheme.dangerColor, fontSize: 10, fontWeight: FontWeight.bold),
+                  ),
+                )
+              : null,
+          child: _lowStockItems.isNotEmpty
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: _lowStockItems.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final item = entry.value;
+                    final int q = _toInt(item['quantity']);
+                    final int t = _toInt(item['threshold'], 10);
+                    final String u = (item['unit'] ?? 'kg').toString();
+                    return Container(
+                      margin: EdgeInsets.only(bottom: idx == _lowStockItems.length - 1 ? 0 : 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.dangerBg.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppTheme.dangerColor.withValues(alpha: 0.22)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item['name'] ?? '',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Available: $q $u • Min: $t $u',
+                                  style: const TextStyle(fontSize: 11.5, color: AppTheme.dangerColor, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 30,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.dangerColor,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                              onPressed: () => _showReplenishmentDialog(Map<String, dynamic>.from(item)),
+                              icon: const Icon(Icons.add_shopping_cart, size: 13),
+                              label: const Text('Replenish', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                )
+              : Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.successBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.successColor.withValues(alpha: 0.25)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.check_circle, color: AppTheme.successColor, size: 18),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'All items are above configured minimum stock levels.',
+                          style: TextStyle(fontSize: 12, color: AppTheme.successColor, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
+        ),
+        const SizedBox(height: 16),
 
         // Expiring Soon Alerts Section
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Expiring Soon Alerts',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (_expiringItems.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  '${_expiringItems.length} EXPIRING IN 30 DAYS',
-                  style: TextStyle(color: Colors.orange.shade800, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 12),
+        _buildRightSectionCard(
+          icon: Icons.hourglass_bottom_rounded,
+          iconColor: _expiringItems.isNotEmpty ? Colors.orange.shade800 : AppTheme.successColor,
+          title: 'Expiring Soon Alerts',
+          trailing: _expiringItems.isNotEmpty
+              ? Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    '${_expiringItems.length} IN 30 DAYS',
+                    style: TextStyle(color: Colors.orange.shade800, fontSize: 10, fontWeight: FontWeight.bold),
+                  ),
+                )
+              : null,
+          child: _expiringItems.isNotEmpty
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: _expiringItems.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final item = entry.value;
+                    final int q = _toInt(item['quantity']);
+                    final String u = (item['unit'] ?? 'kg').toString();
+                    final expDate = _parseDateOnly(item['expiry_date']);
+                    final expFormatted = expDate != null ? DateFormat('dd MMM yyyy').format(expDate) : 'No Expiry';
+                    final now = DateTime.now();
+                    final daysLeft = expDate?.difference(DateTime(now.year, now.month, now.day)).inDays;
 
-        if (_expiringItems.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade50.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.hourglass_bottom_rounded, color: Colors.orange.shade800, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Items approaching expiration date (within 30 days)',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.orange.shade900),
+                    String urgencyBadge;
+                    Color badgeColor;
+                    Color badgeBg;
+                    if (daysLeft == null) {
+                      urgencyBadge = 'Unknown Date';
+                      badgeColor = Colors.grey;
+                      badgeBg = Colors.grey.shade100;
+                    } else if (daysLeft < 0) {
+                      urgencyBadge = 'EXPIRED (${-daysLeft}d ago)';
+                      badgeColor = Colors.red.shade700;
+                      badgeBg = Colors.red.shade50;
+                    } else if (daysLeft == 0) {
+                      urgencyBadge = 'EXPIRES TODAY';
+                      badgeColor = Colors.red.shade700;
+                      badgeBg = Colors.red.shade50;
+                    } else if (daysLeft == 1) {
+                      urgencyBadge = '1 DAY LEFT';
+                      badgeColor = Colors.deepOrange;
+                      badgeBg = Colors.orange.shade100;
+                    } else {
+                      urgencyBadge = '$daysLeft DAYS LEFT';
+                      badgeColor = Colors.orange.shade800;
+                      badgeBg = Colors.orange.shade100;
+                    }
+
+                    return Container(
+                      margin: EdgeInsets.only(bottom: idx == _expiringItems.length - 1 ? 0 : 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.orange.withValues(alpha: 0.25)),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ..._expiringItems.map((item) {
-                  final int q = item['quantity'] ?? 0;
-                  final String u = item['unit'] ?? 'kg';
-                  DateTime? expDate;
-                  if (item['expiry_date'] != null) {
-                    expDate = DateTime.tryParse(item['expiry_date'].toString());
-                  }
-                  final expFormatted = expDate != null ? DateFormat('dd MMM yyyy').format(expDate) : 'No Expiry';
-                  final now = DateTime.now();
-                  final daysLeft = expDate?.difference(DateTime(now.year, now.month, now.day)).inDays;
-
-                  String urgencyBadge;
-                  Color badgeColor;
-                  Color badgeBg;
-                  if (daysLeft == null) {
-                    urgencyBadge = 'Unknown Date';
-                    badgeColor = Colors.grey;
-                    badgeBg = Colors.grey.shade100;
-                  } else if (daysLeft < 0) {
-                    urgencyBadge = 'EXPIRED (${-daysLeft}d ago)';
-                    badgeColor = Colors.red.shade700;
-                    badgeBg = Colors.red.shade50;
-                  } else if (daysLeft == 0) {
-                    urgencyBadge = 'EXPIRES TODAY';
-                    badgeColor = Colors.red.shade700;
-                    badgeBg = Colors.red.shade50;
-                  } else if (daysLeft == 1) {
-                    urgencyBadge = '1 DAY LEFT';
-                    badgeColor = Colors.deepOrange;
-                    badgeBg = Colors.orange.shade100;
-                  } else {
-                    urgencyBadge = '$daysLeft DAYS LEFT';
-                    badgeColor = Colors.orange.shade800;
-                    badgeBg = Colors.orange.shade100;
-                  }
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.orange.withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      item['name'] ?? '',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimaryColor),
-                                      overflow: TextOverflow.ellipsis,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        item['name'] ?? '',
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: badgeBg,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: badgeBg,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
+                                      ),
+                                      child: Text(
+                                        urgencyBadge,
+                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeColor),
+                                      ),
                                     ),
-                                    child: Text(
-                                      urgencyBadge,
-                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeColor),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 2,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Available: $q $u',
+                                      style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  Text(
-                                    'Available: $q $u',
-                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '• Expiry: $expFormatted',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: daysLeft != null && daysLeft <= 7 ? Colors.red.shade700 : Colors.orange.shade900,
-                                      fontWeight: FontWeight.bold,
+                                    Text(
+                                      '• Expiry: $expFormatted',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: daysLeft != null && daysLeft <= 7 ? Colors.red.shade700 : Colors.orange.shade900,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 32,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.orange.shade800,
-                              side: BorderSide(color: Colors.orange.shade300),
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ],
+                                ),
+                              ],
                             ),
-                            onPressed: () => _editInventoryItem(Map<String, dynamic>.from(item)),
-                            icon: const Icon(Icons.edit_outlined, size: 13),
-                            label: const Text('Update', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 30,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.orange.shade800,
+                                backgroundColor: Colors.white,
+                                side: BorderSide(color: Colors.orange.shade300),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              ),
+                              onPressed: () => _editInventoryItem(Map<String, dynamic>.from(item)),
+                              icon: const Icon(Icons.edit_outlined, size: 13),
+                              label: const Text('Update', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                )
+              : Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.successBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.successColor.withValues(alpha: 0.25)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.check_circle, color: AppTheme.successColor, size: 18),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'All inventory items have valid expiration dates.',
+                          style: TextStyle(fontSize: 12, color: AppTheme.successColor, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+        const SizedBox(height: 16),
+
+        // Purchase Replenishment Requests Section
+        _buildRightSectionCard(
+          icon: Icons.shopping_cart_outlined,
+          iconColor: AppTheme.primaryColor,
+          title: 'Replenishment Requests',
+          trailing: SizedBox(
+            height: 30,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () => _showReplenishmentDialog(),
+              icon: const Icon(Icons.add, size: 15),
+              label: const Text('New Request', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 11)),
+            ),
+          ),
+          child: displayRequests.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Column(
+                      children: [
+                        Icon(Icons.shopping_cart_outlined, color: Colors.grey, size: 32),
+                        SizedBox(height: 8),
+                        Text(
+                          'No Active Purchase Requests',
+                          style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Stock replenishments are fully completed.',
+                          style: TextStyle(color: Colors.grey, fontSize: 11),
+                          textAlign: TextAlign.center,
                         ),
                       ],
                     ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-        ] else ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.successBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppTheme.successColor.withValues(alpha: 0.25)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.check_circle, color: AppTheme.successColor, size: 20),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'No Expiring Items: All inventory items have valid expiration dates.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.successColor, fontWeight: FontWeight.bold),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
-
-        // Purchase Replenishment Requests Section
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Purchase Replenishment Requests',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              height: 32,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: () => _showReplenishmentDialog(),
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('New Request', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        if (displayRequests.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppTheme.borderColor),
-            ),
-            child: const Center(
-              child: Column(
-                children: [
-                  Icon(Icons.shopping_cart_outlined, color: Colors.grey, size: 36),
-                  SizedBox(height: 12),
-                  Text(
-                    'No Active Purchase Requests',
-                    style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Stock replenishments are fully completed.',
-                    style: TextStyle(color: Colors.grey, fontSize: 11),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          SizedBox(
-            height: 420,
-            child: ListView.builder(
-              itemCount: displayRequests.length,
-              itemBuilder: (ctx, idx) {
+                )
+              : ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: displayRequests.length,
+                  itemBuilder: (ctx, idx) {
                 final req = displayRequests[idx];
                 final isPending = req['status'] == 'Pending';
 
@@ -2877,8 +3102,11 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         subtitle: totalSubtitle,
         icon: widget.isFoodStockOnly ? Icons.restaurant_menu : Icons.inventory_2,
         color: AppTheme.primaryColor,
-        bgColor: AppTheme.primaryColor.withValues(alpha: 0.08),
-        borderColor: AppTheme.primaryColor.withValues(alpha: 0.25),
+        bgColor: Colors.white,
+        borderColor: (widget.isFoodStockOnly && _foodStockFilter == 'All')
+            ? AppTheme.primaryColor.withValues(alpha: 0.5)
+            : AppTheme.borderColor,
+        onTap: widget.isFoodStockOnly ? () => setState(() => _foodStockFilter = 'All') : null,
       ),
       _buildSummaryCard(
         title: 'Low Stock Items',
@@ -2886,17 +3114,23 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         subtitle: _lowStockItems.isNotEmpty ? '${_lowStockItems.length} below threshold' : 'All stock levels healthy',
         icon: Icons.warning_amber_rounded,
         color: _lowStockItems.isNotEmpty ? AppTheme.dangerColor : AppTheme.successColor,
-        bgColor: _lowStockItems.isNotEmpty ? AppTheme.dangerBg : AppTheme.successBg,
-        borderColor: _lowStockItems.isNotEmpty ? AppTheme.dangerColor.withValues(alpha: 0.3) : AppTheme.successColor.withValues(alpha: 0.3),
+        bgColor: Colors.white,
+        borderColor: (widget.isFoodStockOnly && _foodStockFilter == 'Low Stock')
+            ? AppTheme.dangerColor
+            : AppTheme.borderColor,
+        onTap: widget.isFoodStockOnly ? () => setState(() => _foodStockFilter = 'Low Stock') : null,
       ),
       _buildSummaryCard(
         title: 'Expiring Soon',
         count: '${_expiringItems.length}',
         subtitle: _expiringItems.isNotEmpty ? '${_expiringItems.length} expiring in 30 days' : 'No items expiring soon',
         icon: Icons.hourglass_bottom_rounded,
-        color: _expiringItems.isNotEmpty ? AppTheme.warningColor : AppTheme.infoColor,
-        bgColor: _expiringItems.isNotEmpty ? AppTheme.warningBg : AppTheme.infoBg,
-        borderColor: _expiringItems.isNotEmpty ? AppTheme.warningColor.withValues(alpha: 0.3) : AppTheme.infoColor.withValues(alpha: 0.3),
+        color: _expiringItems.isNotEmpty ? Colors.orange.shade800 : AppTheme.infoColor,
+        bgColor: Colors.white,
+        borderColor: (widget.isFoodStockOnly && _foodStockFilter == 'Expiring Soon')
+            ? Colors.orange.shade700
+            : AppTheme.borderColor,
+        onTap: widget.isFoodStockOnly ? () => setState(() => _foodStockFilter = 'Expiring Soon') : null,
       ),
       _buildSummaryCard(
         title: 'Replenishment Requests',
@@ -2904,19 +3138,68 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         subtitle: pendingCount > 0 ? '$pendingCount pending fulfillment' : 'All orders fulfilled',
         icon: Icons.shopping_cart_outlined,
         color: Colors.purple.shade700,
-        bgColor: Colors.purple.shade50,
-        borderColor: Colors.purple.shade200,
+        bgColor: Colors.white,
+        borderColor: AppTheme.borderColor,
       ),
     ];
 
-    if (widget.isMobile) {
-      return Column(
-        children: cards.map((c) => Padding(padding: const EdgeInsets.only(bottom: 12), child: c)).toList(),
-      );
-    }
-
-    return Row(
-      children: cards.map((c) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: c))).toList(),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        if (w < 600) {
+          return Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: cards[0]),
+                  const SizedBox(width: 10),
+                  Expanded(child: cards[1]),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: cards[2]),
+                  const SizedBox(width: 10),
+                  Expanded(child: cards[3]),
+                ],
+              ),
+            ],
+          );
+        }
+        if (w < 1050) {
+          return Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: cards[0]),
+                  const SizedBox(width: 12),
+                  Expanded(child: cards[1]),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: cards[2]),
+                  const SizedBox(width: 12),
+                  Expanded(child: cards[3]),
+                ],
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: cards[0]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[1]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[2]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[3]),
+          ],
+        );
+      },
     );
   }
 
@@ -2928,25 +3211,32 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
     required Color color,
     required Color bgColor,
     required Color borderColor,
+    VoidCallback? onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
+    final card = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borderColor, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: color.withValues(alpha: 0.25), width: 1.5),
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: color, size: 24),
+            child: Icon(icon, color: color, size: 22),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -2961,9 +3251,10 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                     fontWeight: FontWeight.w800,
                     color: color,
                     fontFamily: 'Manrope',
+                    height: 1.1,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   title,
                   style: const TextStyle(
@@ -2987,6 +3278,15 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: card,
       ),
     );
   }
@@ -3016,25 +3316,11 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         if (i['category'] != _selectedCategory) return false;
       }
       if (widget.isFoodStockOnly && _foodStockFilter != 'All') {
-        final qty = (i['quantity'] is num)
-            ? i['quantity']
-            : (int.tryParse(i['quantity']?.toString() ?? '0') ?? 0);
-        final thresh = (i['threshold'] is num)
-            ? i['threshold']
-            : (int.tryParse(i['threshold']?.toString() ?? '10') ?? 10);
-        if (_foodStockFilter == 'In Stock' && qty <= 0) return false;
-        if (_foodStockFilter == 'Low Stock' && qty > thresh) return false;
-        if (_foodStockFilter == 'Expiring Soon') {
-          final expStr = i['expiry_date']?.toString();
-          if (expStr == null || expStr.isEmpty) return false;
-          try {
-            final expDate = DateTime.parse(expStr);
-            final days = expDate.difference(DateTime.now()).inDays;
-            if (days < 0 || days > 30) return false;
-          } catch (_) {
-            return false;
-          }
-        }
+        if (_foodStockFilter == 'In Stock' && !_isItemInStock(i)) return false;
+        if (_foodStockFilter == 'Low Stock' && !_isItemLowStock(i)) return false;
+        if (_foodStockFilter == 'Out of Stock' && !_isItemOutOfStock(i)) return false;
+        if (_foodStockFilter == 'Expiring Soon' && !_isItemExpiringSoon(i)) return false;
+        if (_foodStockFilter == 'Expired' && !_isItemExpired(i)) return false;
       }
       if (query.isNotEmpty) {
         final name = (i['name'] ?? '').toString().toLowerCase();
@@ -3082,9 +3368,9 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: widget.isFoodStockOnly ? AppTheme.primaryColor : AppTheme.logoRed,
                           foregroundColor: Colors.white,
-                          minimumSize: const Size(180, 48),
+                          minimumSize: const Size(168, 44),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(10),
                           ),
                           elevation: 0,
                         ),
@@ -3122,14 +3408,32 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                       width: 320,
                       child: _buildHeaderSearchBar(),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
+                    Tooltip(
+                      message: 'Refresh Inventory',
+                      child: SizedBox(
+                        height: 44,
+                        width: 44,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: AppTheme.borderColor),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () => _loadInventoryData(),
+                          child: const Icon(Icons.refresh_rounded, size: 20, color: AppTheme.primaryColor),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: widget.isFoodStockOnly ? AppTheme.primaryColor : AppTheme.logoRed,
                         foregroundColor: Colors.white,
-                        minimumSize: const Size(180, 48),
+                        minimumSize: const Size(168, 44),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         elevation: 0,
                       ),
@@ -3148,30 +3452,35 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
           _buildDashboardSummaryCards(),
           const SizedBox(height: 24),
 
-          // Main Section: Left and Right Columns
-          widget.isMobile
-              ? Column(
+          // Main Section: Responsive two-column on wide desktop, stacked on tablet/mobile
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (widget.isMobile || constraints.maxWidth < 1080) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildLeftColumn(filteredItems),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
                     _buildRightColumn(),
                   ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: _buildLeftColumn(filteredItems),
-                    ),
-                    const SizedBox(width: 24),
-                    Expanded(
-                      flex: 4,
-                      child: _buildRightColumn(),
-                    ),
-                  ],
-                ),
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 7,
+                    child: _buildLeftColumn(filteredItems),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    flex: 3,
+                    child: _buildRightColumn(),
+                  ),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );

@@ -72,6 +72,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _appointmentsCurrentPage = 0;
   final int _appointmentsItemsPerPage = 10;
   final FocusNode _mainFocusNode = FocusNode();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
   AppointmentModel? _activeAppointment;
   bool _isEditingProfile = false;
   String? _selectedPatientName;
@@ -283,6 +287,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         widget.activeAppointment != oldWidget.activeAppointment ||
         widget.initialOtTab != oldWidget.initialOtTab) {
       setState(() {
+        if (!_isRestoringHistory && widget.initialIndex != oldWidget.initialIndex) {
+          if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
         _isEditingProfile = widget.isEditingProfile;
         if (widget.activeAppointment != null && _isFutureAppointmentDate(widget.activeAppointment!.appointmentDate)) {
@@ -303,6 +314,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
         _otInitialTab = widget.initialOtTab;
       });
+
+      final bool returnedToDashboard = widget.initialIndex == 0 &&
+          (oldWidget.initialIndex != 0 ||
+              (oldWidget.activeAppointment != null && widget.activeAppointment == null));
+      if (returnedToDashboard) {
+        _fetchDoctorData();
+      }
     }
   }
 
@@ -1034,39 +1052,119 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return grouped;
   }
 
+  void _navigateDoctorByIndex(int index) {
+    if (!mounted) return;
+    if (index == 0) {
+      context.go(AppRoutes.doctorDashboard);
+    } else if (index == 1) {
+      context.go(AppRoutes.doctorPatients);
+    } else if (index == 2) {
+      context.go(AppRoutes.doctorProfile);
+    } else if (index == 3) {
+      context.go(AppRoutes.doctorIpd);
+    } else if (index == 4) {
+      context.go(AppRoutes.doctorOt);
+    } else if (index == 5) {
+      context.go(AppRoutes.doctorDictation);
+    } else if (index == 6) {
+      context.go(AppRoutes.doctorLabReports);
+    } else if (index == 7) {
+      context.go(AppRoutes.doctorPatientRegistry);
+    } else if (index == 8) {
+      context.go(AppRoutes.doctorAppointments);
+    } else {
+      context.go(AppRoutes.doctorDashboard);
+    }
+  }
+
+  Future<void> _handleDoctorBack() async {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_activeAppointment != null) {
+        final canLeave = await _confirmLeaveConsultation();
+        if (!canLeave || !mounted) return;
+        AppRouter.clearLastKnownDoctorAppointment();
+        setState(() => _activeAppointment = null);
+        if (_selectedIndex == 0) {
+          context.go(AppRoutes.doctorDashboard);
+        } else {
+          context.go(AppRoutes.doctorPatients);
+        }
+        return;
+      }
+      if (_isEditingProfile) {
+        setState(() => _isEditingProfile = false);
+        context.go(AppRoutes.doctorProfile);
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _navigateDoctorByIndex(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _navigateDoctorByIndex(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     final user = Provider.of<AuthProvider>(context).user;
+    final bool isAtRootDashboard =
+        _selectedIndex == 0 && _activeAppointment == null && !_isEditingProfile;
 
-    return Focus(
-      focusNode: _mainFocusNode,
-      autofocus: true,
-      child: Scaffold(
-        backgroundColor: AppTheme.getBackgroundColor(context),
-        drawer: isMobile ? Drawer(child: _buildSidebar(isMobile)) : null,
-        floatingActionButton: null,
-        body: SafeArea(
-          bottom: false,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxHeight < 50 || constraints.maxWidth < 50) {
-                return const SizedBox.shrink();
-              }
-              return Row(
-                children: [
-                  if (!isMobile) _buildSidebar(isMobile),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        if (_selectedIndex != 0) _buildHeader(isMobile, user?.rawFullname ?? 'Doctor'),
-                        Expanded(child: _buildMainContent(isMobile)),
-                      ],
+    return PopScope(
+      canPop: isAtRootDashboard,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleDoctorBack();
+      },
+      child: Focus(
+        focusNode: _mainFocusNode,
+        autofocus: true,
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: AppTheme.getBackgroundColor(context),
+          drawer: isMobile ? Drawer(child: _buildSidebar(isMobile)) : null,
+          floatingActionButton: null,
+          body: SafeArea(
+            bottom: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxHeight < 50 || constraints.maxWidth < 50) {
+                  return const SizedBox.shrink();
+                }
+                return Row(
+                  children: [
+                    if (!isMobile) _buildSidebar(isMobile),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          if (_selectedIndex != 0) _buildHeader(isMobile, user?.rawFullname ?? 'Doctor'),
+                          Expanded(child: _buildMainContent(isMobile)),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -1242,9 +1340,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final user = Provider.of<AuthProvider>(context, listen: false).user;
 
-    // 1. Filter consultations for the current doctor (or all if admin)
+    // 1. Filter and deduplicate consultations for the current doctor (or all if admin)
+    final seenConsultationIds = <dynamic>{};
     final doctorConsuls = _consultations.where((c) {
-      return _isDoctorNameMatch(c['doctor_name'], user);
+      if (!_isDoctorNameMatch(c['doctor_name'], user)) return false;
+      final cid = c['id'];
+      if (cid != null && !seenConsultationIds.add(cid)) return false;
+      return true;
     }).toList();
 
     // 2. Filter consultations by Search Query (patient name, UHID, phone, symptoms, diagnosis, meds, etc.)
@@ -5717,18 +5819,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildStatsRow(bool isMobile) {
-    // Calculate real stats
+    // Calculate real stats (deduplicated, separating IPD Admission Requests)
     final now = DateTime.now();
     final user = Provider.of<AuthProvider>(context, listen: false).user;
 
-    final int todayCount = _doctorAppointments
+    final seenApptIds = <int>{};
+    final uniqueDoctorAppts = <AppointmentModel>[];
+    for (final a in _doctorAppointments) {
+      if (a.id != null && !seenApptIds.add(a.id!)) continue;
+      uniqueDoctorAppts.add(a);
+    }
+
+    bool isIpdAdmissionRequest(AppointmentModel a) {
+      final s = a.status.trim().toLowerCase();
+      return s == 'admission requested' || s == 'admitted';
+    }
+
+    final Map<int, String> apptStatusById = {
+      for (final a in uniqueDoctorAppts)
+        if (a.id != null) a.id!: a.status.trim().toLowerCase(),
+    };
+
+    final int todayCount = uniqueDoctorAppts
         .where((a) =>
             _isSameDay(a.appointmentDate, now) &&
-            a.status.toLowerCase() != 'cancelled')
+            !isIpdAdmissionRequest(a) &&
+            a.status.trim().toLowerCase() != 'cancelled')
         .length;
-    final int confirmedCount = _doctorAppointments
+    final int confirmedCount = uniqueDoctorAppts
         .where((a) {
-          final s = a.status.toLowerCase();
+          final s = a.status.trim().toLowerCase();
           return s == 'confirmed' ||
               s == 'scheduled' ||
               s == 'waiting' ||
@@ -5736,14 +5856,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
               s == 'pending' ||
               s == 'checked in' ||
               s == 'checked-in' ||
-              s == 'arrived';
+              s == 'arrived' ||
+              s == 'in consultation';
         })
         .length;
-    final int totalAppointments = _doctorAppointments
-        .where((a) => a.status.toLowerCase() != 'cancelled')
+    final int totalAppointments = uniqueDoctorAppts
+        .where((a) =>
+            !isIpdAdmissionRequest(a) &&
+            a.status.trim().toLowerCase() != 'cancelled')
         .length;
-    final int completedCount = _consultations
-        .where((c) => _isDoctorNameMatch(c['doctor_name'], user))
+
+    final seenConsulIds = <dynamic>{};
+    final int completedCount = _consultations.where((c) {
+      if (!_isDoctorNameMatch(c['doctor_name'], user)) return false;
+      final cid = c['id'];
+      if (cid != null && !seenConsulIds.add(cid)) return false;
+
+      // Exclude IPD admission requests from completed OPD consultation count
+      final notes = (c['notes'] ?? '').toString().toUpperCase();
+      if (notes.contains('[RECOMMENDED FOR ADMISSION]')) return false;
+      final apptId = c['appointment_id'];
+      if (apptId is int) {
+        final linkedStatus = apptStatusById[apptId];
+        if (linkedStatus == 'admission requested' || linkedStatus == 'admitted') {
+          return false;
+        }
+      }
+      return true;
+    }).length;
+
+    final int ipdRequestCount = uniqueDoctorAppts
+        .where((a) => isIpdAdmissionRequest(a))
         .length;
 
     final statItems = [
@@ -5779,40 +5922,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Colors.teal,
         isMobile,
       ),
+      _buildStatCard(
+        'IPD Requests',
+        ipdRequestCount.toString(),
+        'Admission requests',
+        Icons.hotel_outlined,
+        Colors.deepOrange,
+        isMobile,
+      ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 650) {
-          // Compact horizontally scrollable single row on mobile
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: statItems.asMap().entries.map((entry) {
-                final isLast = entry.key == statItems.length - 1;
-                return Padding(
-                  padding: EdgeInsets.only(right: isLast ? 0 : 10),
-                  child: SizedBox(
-                    width: 165,
-                    child: entry.value,
-                  ),
-                );
-              }).toList(),
-            ),
+          // Compact 2-column grid on mobile so all 5 cards (including IPD Requests) are visible
+          final double cardWidth = (constraints.maxWidth - 10) / 2;
+          return Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: statItems
+                .map((item) => SizedBox(width: cardWidth, child: item))
+                .toList(),
           );
         }
 
         // Small cards in one row on desktop and tablet
         return Row(
           children: [
-            Expanded(child: statItems[0]),
-            const SizedBox(width: 12),
-            Expanded(child: statItems[1]),
-            const SizedBox(width: 12),
-            Expanded(child: statItems[2]),
-            const SizedBox(width: 12),
-            Expanded(child: statItems[3]),
+            for (int i = 0; i < statItems.length; i++) ...[
+              Expanded(child: statItems[i]),
+              if (i < statItems.length - 1) const SizedBox(width: 10),
+            ],
           ],
         );
       },
@@ -5840,10 +5980,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildPatientsTable() {
     final bool isMobile = MediaQuery.of(context).size.width < 800;
     List<AppointmentModel> filteredAppts = _doctorAppointments.where((a) {
-      // If a specific date is selected, show all statuses. 
+      final status = a.status.toLowerCase().trim();
+      // Exclude IPD Admission Requests from the appointments table
+      if (status == 'admission requested' || status == 'admitted') {
+        return false;
+      }
+      // If a specific date is selected, show all appointment statuses. 
       // If we are viewing all dates, only display active statuses.
       if (_selectedDate == null) {
-        final status = a.status.toLowerCase().trim();
         if (status != 'confirmed' &&
             status != 'waiting' &&
             status != 'in consultation' &&

@@ -193,7 +193,18 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
       if (errorMsg != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Warning: $errorMsg'),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            content: Text(
+              'Warning: $errorMsg',
+              textAlign: TextAlign.center,
+              softWrap: true,
+              style: const TextStyle(color: Colors.white, fontSize: 13.5),
+            ),
             backgroundColor: Colors.orange,
           ),
         );
@@ -234,14 +245,14 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               children: [
                 _buildHeader(userRole),
                 if (_activeIcuAlerts.isNotEmpty) _buildCriticalIcuAlertBanner(),
-                _buildStatsRow(),
+                _buildStatsRow(userRole == 'Nurse'),
                 _buildTabBar(_isDoctor),
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
                     children: [
                       _buildActiveAdmissionsTab(userRole),
-                      _buildBedAvailabilityTab(),
+                      _buildBedAvailabilityTab(userRole == 'Nurse'),
                       _buildDischargeHistoryTab(),
                       if (_isDoctor) _buildICUDashboardTab(),
                       if (userRole == 'Nurse') ...[
@@ -373,12 +384,15 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     );
   }
 
-  Widget _buildStatsRow() {
+  Widget _buildStatsRow([bool isNurse = false]) {
     if (widget.isMobile) {
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: isNurse ? 8 : 12,
+        ),
         child: Row(
           children: [
             SizedBox(
@@ -389,6 +403,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 context.tr('patients_in_wards', fallback: 'Patients in Wards'),
                 Icons.bedroom_child_outlined,
                 Colors.blue,
+                isNurse: isNurse,
               ),
             ),
             const SizedBox(width: 12),
@@ -400,6 +415,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 context.tr('ready_for_intake', fallback: 'Ready for intake'),
                 Icons.hotel_outlined,
                 Colors.green,
+                isNurse: isNurse,
               ),
             ),
             const SizedBox(width: 12),
@@ -411,6 +427,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 context.tr('critical_cases', fallback: 'Critical cases'),
                 Icons.local_hospital_outlined,
                 Colors.red,
+                isNurse: isNurse,
               ),
             ),
           ],
@@ -419,7 +436,10 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: 24,
+        vertical: isNurse ? 16 : 12,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -429,6 +449,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               context.tr('patients_in_wards', fallback: 'Patients in Wards'),
               Icons.bedroom_child_outlined,
               Colors.blue,
+              isNurse: isNurse,
             ),
           ),
           const SizedBox(width: 16),
@@ -439,6 +460,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               context.tr('ready_for_intake', fallback: 'Ready for intake'),
               Icons.hotel_outlined,
               Colors.green,
+              isNurse: isNurse,
             ),
           ),
           const SizedBox(width: 16),
@@ -449,6 +471,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               context.tr('critical_cases', fallback: 'Critical cases'),
               Icons.local_hospital_outlined,
               Colors.red,
+              isNurse: isNurse,
             ),
           ),
         ],
@@ -461,8 +484,69 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     String value,
     String sub,
     IconData icon,
-    Color color,
-  ) {
+    Color color, {
+    bool isNurse = false,
+  }) {
+    if (isNurse) {
+      return Container(
+        padding: EdgeInsets.all(widget.isMobile ? 12 : 20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: AppTheme.cardShadow,
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: EdgeInsets.all(widget.isMobile ? 8 : 12),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: widget.isMobile ? 20 : 24),
+            ),
+            SizedBox(width: widget.isMobile ? 12 : 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: widget.isMobile ? 22 : 28,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: widget.isMobile ? 12 : 14,
+                    ),
+                  ),
+                  Text(
+                    sub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppTheme.textSecondaryColor,
+                      fontSize: widget.isMobile ? 10 : 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: EdgeInsets.all(widget.isMobile ? 12 : 20),
       decoration: BoxDecoration(
@@ -938,12 +1022,13 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
 
   // Pending admissions are handled directly by the Admission Counter
 
-  Widget _buildBedAvailabilityTab() {
+  Widget _buildBedAvailabilityTab([bool isNurse = false]) {
     return SingleChildScrollView(
       padding: EdgeInsets.all(widget.isMobile ? 16 : 24),
       child: InteractiveWardBedGrid(
         beds: _beds,
         isMobile: widget.isMobile,
+        compactMode: isNurse,
         onRefresh: _loadData,
         onStatusChanged: (bed, newStatus) async {
           final bedId = bed['id'];
@@ -2509,19 +2594,32 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
 
   Widget _buildEmptyState(String text, IconData icon) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 48, color: Colors.grey.shade300),
-          const SizedBox(height: 16),
-          Text(
-            text,
-            style: const TextStyle(
-              color: AppTheme.textSecondaryColor,
-              fontSize: 14,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 48, color: Colors.grey.shade300),
+                const SizedBox(height: 16),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  softWrap: true,
+                  style: const TextStyle(
+                    color: AppTheme.textSecondaryColor,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

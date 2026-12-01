@@ -5599,22 +5599,24 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
   Widget _buildMobileWorkflowDetails(OtCase otCase) {
     final avatarColors = AppTheme.getAvatarColors(otCase.patientName);
-    
-    return SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Patient Header Details (Mobile)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.borderColor),
-                boxShadow: AppTheme.cardShadow,
-              ),
-              child: Column(
+
+    return NestedScrollView(
+      physics: const BouncingScrollPhysics(),
+      headerSliverBuilder: (context, innerBoxIsScrolled) => [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Patient Header Details (Mobile)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.borderColor),
+                  boxShadow: AppTheme.cardShadow,
+                ),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
@@ -5877,17 +5879,18 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            _buildVerticalWorkflowStepper(otCase),
-            const SizedBox(height: 16),
-            Container(
-              height: 650, // Fixed height on mobile so TabBarView has bounds
-              decoration: AppTheme.cardDecoration,
-              child: _buildTabbedWorkspace(otCase),
+                  const SizedBox(height: 16),
+                  _buildVerticalWorkflowStepper(otCase),
+                  const SizedBox(height: 16),
+                ],
+              ),
             ),
           ],
-        ),
-      );
+      body: Container(
+        decoration: AppTheme.cardDecoration,
+        child: _buildTabbedWorkspace(otCase),
+      ),
+    );
   }
 
   Widget _buildDesktopPatientHeader(OtCase otCase) {
