@@ -740,12 +740,6 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: _isSubmitting
-                        ? null
-                        : () {
-                            ModalHistoryHelper.skipNextHistoryBack();
-                            Navigator.pop(context);
-                          },
                     onPressed: _isSubmitting ? null : closeDialog,
                     style: AppTheme.cancelButton,
                     child: const Text('Cancel'),
@@ -772,8 +766,6 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                           ? Colors.grey.shade400
                           : (_isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor),
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                      backgroundColor: _isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                   ),
