@@ -554,21 +554,14 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 30,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.tag, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 2),
-                              Text(
-                                '#',
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11),
-                              ),
-                            ],
+                          width: 24,
+                          child: Text(
+                            '#',
+                            style: AppTheme.tableHeadingTextStyle(context, fontSize: 11),
                           ),
                         ),
                         Expanded(
-                          flex: 5,
+                          flex: 4,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -585,19 +578,14 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                           ),
                         ),
                         Expanded(
-                          flex: 1,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.format_list_numbered, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Qty',
-                                textAlign: TextAlign.center,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.center),
-                              ),
-                            ],
+                          flex: 2,
+                          child: Center(
+                            child: Text(
+                              'Qty',
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.center),
+                            ),
                           ),
                         ),
                         Expanded(
@@ -606,12 +594,15 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(Icons.currency_rupee, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
+                              Icon(Icons.currency_rupee, size: 11, color: AppTheme.getTableHeadingIconColor(context)),
                               const SizedBox(width: 2),
-                              Text(
-                                'Rate',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                              Flexible(
+                                child: Text(
+                                  'Rate',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                                ),
                               ),
                             ],
                           ),
@@ -622,12 +613,15 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(Icons.payments_outlined, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Subtotal',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                              Icon(Icons.payments_outlined, size: 11, color: AppTheme.getTableHeadingIconColor(context)),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  'Subtotal',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                                ),
                               ),
                             ],
                           ),
@@ -662,16 +656,16 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                         ),
                         child: Row(
                           children: [
-                            SizedBox(width: 30, child: Text('${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
+                            SizedBox(width: 24, child: Text('${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
                             Expanded(
-                              flex: 5,
+                              flex: 4,
                               child: Text(
                                 itemName,
                                 style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
                               ),
                             ),
                             Expanded(
-                              flex: 1,
+                              flex: 2,
                               child: Text(
                                 '$qty',
                                 textAlign: TextAlign.center,

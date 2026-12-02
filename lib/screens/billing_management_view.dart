@@ -7142,15 +7142,17 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
         children: [
 
           // Sub-Tab Switcher
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                 InkWell(
                   onTap: () => setState(() => _homeCareSubTab = 'Invoiced'),
                   borderRadius: BorderRadius.circular(8),
@@ -7217,6 +7219,7 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                   ),
                 ),
               ],
+            ),
             ),
           ),
           const SizedBox(height: 16),

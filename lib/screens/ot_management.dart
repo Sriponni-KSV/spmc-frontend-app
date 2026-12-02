@@ -5023,9 +5023,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                   children: [
                                     const Icon(Icons.meeting_room_outlined, size: 12, color: Color(0xFF64748B)),
                                     const SizedBox(width: 3),
-                                    Text(
-                                      c.otRoom ?? 'OT 1',
-                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                    Flexible(
+                                      child: Text(
+                                        c.otRoom ?? 'OT 1',
+                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                     const SizedBox(width: 6),
                                     const Text('•', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
@@ -5411,9 +5415,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                   children: [
                                     const Icon(Icons.meeting_room_outlined, size: 12, color: Color(0xFF64748B)),
                                     const SizedBox(width: 3),
-                                    Text(
-                                      c.otRoom ?? 'OT 1',
-                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                    Flexible(
+                                      child: Text(
+                                        c.otRoom ?? 'OT 1',
+                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                     const SizedBox(width: 6),
                                     const Text('•', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
@@ -12334,16 +12342,22 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header with sorting toggle and count
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.history_toggle_off, color: AppTheme.primaryColor, size: 20),
                   const SizedBox(width: 8),
-                  Text(
-                    'Audit Trail & Workflow History (${logs.length} events)',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                  Flexible(
+                    child: Text(
+                      'Audit Trail & Workflow History (${logs.length} events)',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                    ),
                   ),
                 ],
               ),
@@ -12486,20 +12500,34 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                         ],
                                       ),
                                       const SizedBox(height: 6),
-                                      Row(
+                                      Wrap(
+                                        spacing: 12,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          const Icon(Icons.person_outline, size: 12, color: Color(0xFF64748B)),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'User: ${log.actorName} (${log.role})',
-                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.person_outline, size: 12, color: Color(0xFF64748B)),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  'User: ${log.actorName} (${log.role})',
+                                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                          const SizedBox(width: 12),
-                                          const Icon(Icons.schedule, size: 12, color: Color(0xFF64748B)),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            DateFormat('dd/MM/yyyy • hh:mm a').format(log.timestamp),
-                                            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.schedule, size: 12, color: Color(0xFF64748B)),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                DateFormat('dd/MM/yyyy • hh:mm a').format(log.timestamp),
+                                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),

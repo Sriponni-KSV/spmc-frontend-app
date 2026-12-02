@@ -100,12 +100,20 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
           sel = sorted.first as Map<String, dynamic>;
         }
 
+        bool isMedicalItem(dynamic item) {
+          final cat = (item['category'] ?? '').toString().trim().toLowerCase();
+          return cat != 'food' &&
+              cat != 'food item' &&
+              cat != 'food items' &&
+              cat != 'food stock';
+        }
+
         setState(() {
           _prescriptions   = pList;
-          _controlledDrugs = List<dynamic>.from(ctrlBody['data'] ?? []);
-          _inventory       = List<dynamic>.from(invBody['data'] ?? []);
-          _lowStockItems   = List<dynamic>.from(alertBody['data']?['low_stock'] ?? []);
-          _expiringItems   = List<dynamic>.from(alertBody['data']?['expiring'] ?? []);
+          _controlledDrugs = List<dynamic>.from(ctrlBody['data'] ?? []).where(isMedicalItem).toList();
+          _inventory       = List<dynamic>.from(invBody['data'] ?? []).where(isMedicalItem).toList();
+          _lowStockItems   = List<dynamic>.from(alertBody['data']?['low_stock'] ?? []).where(isMedicalItem).toList();
+          _expiringItems   = List<dynamic>.from(alertBody['data']?['expiring'] ?? []).where(isMedicalItem).toList();
 
           _activityFeed    = List<dynamic>.from(actBody['data'] ?? []);
           _selectedPrescription = sel;
