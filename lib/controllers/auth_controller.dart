@@ -11,6 +11,14 @@ class RequiresPasswordChangeException implements Exception {
   String toString() => message;
 }
 
+class RequiresPatientPortalSetupException implements Exception {
+  final String message;
+  final Map<String, dynamic> patientHint;
+  RequiresPatientPortalSetupException(this.message, this.patientHint);
+  @override
+  String toString() => message;
+}
+
 class UnauthorizedSessionException implements Exception {
   final String message;
   UnauthorizedSessionException([this.message = 'Session expired. Please log in again.']);
@@ -43,6 +51,85 @@ class AuthController {
       return UserModel.fromJson(data['user']);
     } else {
       throw Exception(data['errorCode'] ?? data['error'] ?? 'Login failed');
+    }
+  }
+
+  Future<UserModel?> patientLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    final response = await ApiService.post(
+      '$baseUrl/patient-portal/login',
+      {
+        'identifier': identifier,
+        'password': password,
+      },
+    );
+
+    final data = ApiService.decodeJsonResponse(response);
+
+    if (response.statusCode == 200) {
+      if (data['requiresPortalSetup'] == true) {
+        throw RequiresPatientPortalSetupException(
+          data['message'] ?? 'First-time portal setup required.',
+          Map<String, dynamic>.from(data['patientHint'] ?? {}),
+        );
+      }
+      await TokenService.saveToken(data['token']);
+      return UserModel.fromJson(data['user']);
+    } else {
+      throw Exception(data['error'] ?? data['message'] ?? 'Patient login failed');
+    }
+  }
+
+  Future<UserModel?> patientActivate({
+    required String patientId,
+    required String phone,
+    required String password,
+    String? email,
+  }) async {
+    final response = await ApiService.post(
+      '$baseUrl/patient-portal/activate',
+      {
+        'patient_id': patientId,
+        'phone': phone,
+        'password': password,
+        if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+      },
+    );
+
+    final data = ApiService.decodeJsonResponse(response);
+
+    if (response.statusCode == 200) {
+      await TokenService.saveToken(data['token']);
+      return UserModel.fromJson(data['user']);
+    } else {
+      throw Exception(data['error'] ?? data['message'] ?? 'Activation failed');
+    }
+  }
+
+  Future<String> patientResetPassword({
+    required String patientId,
+    required String phone,
+    required String name,
+    required String newPassword,
+  }) async {
+    final response = await ApiService.post(
+      '$baseUrl/patient-portal/reset-password',
+      {
+        'patient_id': patientId,
+        'phone': phone,
+        'name': name,
+        'new_password': newPassword,
+      },
+    );
+
+    final data = ApiService.decodeJsonResponse(response);
+
+    if (response.statusCode == 200) {
+      return data['message']?.toString() ?? 'Password reset successfully.';
+    } else {
+      throw Exception(data['error'] ?? data['message'] ?? 'Password reset failed');
     }
   }
 

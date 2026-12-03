@@ -5,7 +5,7 @@ void _ensureJsSpeechRecognizer() {
   try {
     if (js.context.hasProperty('speechRecognizer') &&
         js.context['speechRecognizer'] != null &&
-        js.context['speechRecognizer']['_isV2'] == true) {
+        js.context['speechRecognizer']['_isV4'] == true) {
       return;
     }
   } catch (_) {}
@@ -13,7 +13,7 @@ void _ensureJsSpeechRecognizer() {
   try {
     final jsCode = '''
     (function() {
-      if (window.speechRecognizer && window.speechRecognizer._isV2) {
+      if (window.speechRecognizer && window.speechRecognizer._isV4) {
         return;
       }
 
@@ -29,7 +29,7 @@ void _ensureJsSpeechRecognizer() {
       }
 
       window.speechRecognizer = {
-        _isV2: true,
+        _isV4: true,
         recognition: null,
         isUserListening: false,
         isReady: true,
@@ -41,6 +41,7 @@ void _ensureJsSpeechRecognizer() {
         targetLang: 'en-IN',
         _restartTimer: null,
         _retryTimer: null,
+        _triedMicUnlock: false,
 
         isSupported: function() {
           return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -69,6 +70,7 @@ void _ensureJsSpeechRecognizer() {
           this.accumulatedFinal = '';
           this.sessionFinal = '';
           this.targetLang = (lang && lang.trim()) ? lang.trim() : 'en-IN';
+          this._triedMicUnlock = false;
 
           this._stopCurrentRecognition();
           this._safeStart(0);
@@ -129,7 +131,7 @@ void _ensureJsSpeechRecognizer() {
               }
 
               this.sessionFinal = finalChunk;
-              const livePart = interimChunk || finalChunk;
+              const livePart = [finalChunk, interimChunk].filter(Boolean).join(' ');
               let full = this.accumulatedFinal;
               if (livePart) {
                 full = (full ? full + ' ' : '') + livePart;
@@ -148,11 +150,48 @@ void _ensureJsSpeechRecognizer() {
                 return;
               }
 
+              if (err === 'not-allowed' && !this._triedMicUnlock && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                this._triedMicUnlock = true;
+                this._stopCurrentRecognition();
+                navigator.mediaDevices.getUserMedia({ audio: true })
+                  .then((stream) => {
+                    try { stream.getTracks().forEach((t) => t.stop()); } catch(_) {}
+                    if (this.isUserListening) {
+                      clearTimeout(this._retryTimer);
+                      this._retryTimer = setTimeout(() => {
+                        if (this.isUserListening) {
+                          this._safeStart(0);
+                        }
+                      }, 120);
+                    }
+                  })
+                  .catch((gumErr) => {
+                    this.isUserListening = false;
+                    this._stopCurrentRecognition();
+                    const errName = (gumErr && gumErr.name) ? gumErr.name : '';
+                    let msg = "Microphone access is blocked (not-allowed). Please allow microphone access in Chrome address bar and Windows Settings > Privacy & security > Microphone > 'Let desktop apps access your microphone'.";
+                    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+                      msg = "No working microphone found. Check Windows Sound input settings.";
+                    } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+                      msg = "Microphone is busy or locked by another app.";
+                    }
+                    if (this.onErrorCallback) this.onErrorCallback(msg);
+                    if (this.onStatusCallback) this.onStatusCallback('notListening');
+                  });
+                return;
+              }
+
               this.isUserListening = false;
               this._stopCurrentRecognition();
 
-              if (err === 'not-allowed' || err === 'service-not-allowed') {
-                if (this.onErrorCallback) this.onErrorCallback("Microphone permission denied. Please allow microphone access in your browser address bar.");
+              if (err === 'service-not-allowed') {
+                if (this.onErrorCallback) this.onErrorCallback("Browser speech service is blocked (service-not-allowed). Please use Google Chrome with internet access enabled, or type/paste notes.");
+                if (this.onStatusCallback) this.onStatusCallback('notListening');
+              } else if (err === 'not-allowed') {
+                const msg = this._triedMicUnlock
+                    ? "Browser microphone works, but Chrome blocked Speech Recognition (not-allowed). Reload the tab (Ctrl+Shift+R) or verify Chrome & Windows Microphone privacy settings."
+                    : "Microphone access was blocked (not-allowed). Check Chrome address bar permissions and Windows Settings > Privacy & security > Microphone.";
+                if (this.onErrorCallback) this.onErrorCallback(msg);
                 if (this.onStatusCallback) this.onStatusCallback('notListening');
               } else if (err === 'audio-capture') {
                 if (this.onErrorCallback) this.onErrorCallback("No microphone found or microphone is in use by another application.");
