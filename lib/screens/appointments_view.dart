@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../core/routes/route_constants.dart';
@@ -910,16 +909,16 @@ class _AppointmentsViewState extends State<AppointmentsView> {
     }
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(isMobile ? 16.0 : 24.0),
+      padding: EdgeInsets.all(isMobile ? 12.0 : 20.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildHeader(isMobile),
-          const SizedBox(height: 32),
+          SizedBox(height: isMobile ? 12 : 14),
           _buildStatCards(isMobile),
-          const SizedBox(height: 32),
+          SizedBox(height: isMobile ? 12 : 16),
           _buildFilters(isMobile),
-          const SizedBox(height: 24),
+          SizedBox(height: isMobile ? 12 : 16),
           _buildAppointmentsTable(isMobile),
         ],
       ),
@@ -2879,151 +2878,249 @@ class _AppointmentsViewState extends State<AppointmentsView> {
     );
   }
 
-  Widget _buildViewSwitcher() {
+  Widget _buildViewSwitcher({bool isMobile = false}) {
     final modes = [
-      {'key': 'Table', 'label': context.tr('table_view', fallback: 'Table View')},
-      {'key': 'Hospital', 'label': context.tr('hospital_view', fallback: 'Hospital View')},
-      {'key': 'Doctor', 'label': context.tr('doctor_view', fallback: 'Doctor View')},
-      {'key': 'Both', 'label': context.tr('hospital_doctor_view', fallback: 'Hospital & Doctor View')},
+      {
+        'key': 'Table',
+        'label': context.tr('table_view', fallback: 'Table View'),
+        'icon': Icons.table_rows_outlined,
+      },
+      {
+        'key': 'Hospital',
+        'label': context.tr('hospital_view', fallback: 'Hospital View'),
+        'icon': Icons.local_hospital_outlined,
+      },
+      {
+        'key': 'Doctor',
+        'label': context.tr('doctor_view', fallback: 'Doctor View'),
+        'icon': Icons.medical_services_outlined,
+      },
+      {
+        'key': 'Both',
+        'label': context.tr('hospital_doctor_view', fallback: 'Hospital & Doctor View'),
+        'icon': Icons.view_column_outlined,
+      },
     ];
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: modes.map((m) {
-          final isSel = _currentViewMode == m['key'];
-          return InkWell(
-            onTap: () => setState(() => _currentViewMode = m['key']!),
-            borderRadius: BorderRadius.circular(8),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 8,
-              ),
-              decoration: BoxDecoration(
-                color: isSel ? Colors.white : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: isSel
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : [],
-              ),
-              child: Text(
-                m['label']!,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: isSel
-                      ? AppTheme.primaryColor
-                      : AppTheme.textSecondaryColor,
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
 
-  Widget _buildHeader(bool isMobile) {
-    if (isMobile) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            context.tr('appointments', fallback: 'Appointments'),
-            style: AppTheme.pageTitleStyle(context, isMobile: true),
+    Widget buildModePill(Map<String, Object> m, {bool expand = false}) {
+      final key = m['key'] as String;
+      final label = m['label'] as String;
+      final icon = m['icon'] as IconData;
+      final isSel = _currentViewMode == key;
+
+      final pill = InkWell(
+        onTap: () => setState(() => _currentViewMode = key),
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 10 : 12,
+            vertical: 7,
           ),
-          const SizedBox(height: 4),
-          Text(
-            context.tr('manage_appointments_sub', fallback: 'Manage and schedule patient appointments'),
-            style: AppTheme.pageSubtitleStyle(context, isMobile: true),
+          decoration: BoxDecoration(
+            color: isSel ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: isSel
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.06),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : const [],
           ),
-          const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: _buildViewSwitcher(),
-          ),
-          const SizedBox(height: 12),
-          Row(
+          child: Row(
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Expanded(
-                flex: 2,
-                child: OutlinedButton.icon(
-                  onPressed: _isLoadingData ? null : _fetchData,
-                  icon: _isLoadingData
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh, size: 18),
-                  label: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      context.tr('refresh', fallback: 'Refresh'),
-                      maxLines: 1,
-                      softWrap: false,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.primaryColor,
-                    side: const BorderSide(color: AppTheme.primaryColor),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    minimumSize: const Size(0, 44),
-                  ),
-                ),
+              Icon(
+                icon,
+                size: 15,
+                color: isSel
+                    ? AppTheme.primaryColor
+                    : AppTheme.textSecondaryColor,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 3,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    final path = GoRouterState.of(context).matchedLocation;
-                    if (path.startsWith('/nurse')) {
-                      context.go(AppRoutes.nurseBookAppointment);
-                    } else if (path.startsWith('/reception')) {
-                      context.go(AppRoutes.frontDeskBookAppointment);
-                    } else {
-                      setState(() => _isBookingAppointment = true);
-                    }
-                  },
-                  icon: const Icon(Icons.add, size: 20),
-                  label: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      context.tr('book_appointment', fallback: 'Book Appointment'),
-                      maxLines: 1,
-                      softWrap: false,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    minimumSize: const Size(0, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isSel ? FontWeight.w700 : FontWeight.w600,
+                    color: isSel
+                        ? AppTheme.primaryColor
+                        : AppTheme.textSecondaryColor,
                   ),
                 ),
               ),
             ],
           ),
+        ),
+      );
+
+      return expand ? Expanded(child: pill) : pill;
+    }
+
+    if (isMobile) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.borderColor.withOpacity(0.6)),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                buildModePill(modes[0], expand: true),
+                const SizedBox(width: 4),
+                buildModePill(modes[1], expand: true),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                buildModePill(modes[2], expand: true),
+                const SizedBox(width: 4),
+                buildModePill(modes[3], expand: true),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderColor.withOpacity(0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < modes.length; i++) ...[
+            buildModePill(modes[i]),
+            if (i < modes.length - 1) const SizedBox(width: 4),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(bool isMobile) {
+    final Widget refreshButton = OutlinedButton.icon(
+      onPressed: _isLoadingData ? null : _fetchData,
+      icon: _isLoadingData
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.refresh, size: 15),
+      label: Text(
+        context.tr('refresh', fallback: 'Refresh'),
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          fontSize: isMobile ? 12 : 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppTheme.primaryColor,
+        side: const BorderSide(color: AppTheme.primaryColor),
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 10 : 12,
+          vertical: 6,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+        minimumSize: Size(0, isMobile ? 34 : 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+
+    final Widget bookButton = ElevatedButton.icon(
+      onPressed: () {
+        final path = GoRouterState.of(context).matchedLocation;
+        if (path.startsWith('/nurse')) {
+          context.go(AppRoutes.nurseBookAppointment);
+        } else if (path.startsWith('/reception')) {
+          context.go(AppRoutes.frontDeskBookAppointment);
+        } else {
+          setState(() => _isBookingAppointment = true);
+        }
+      },
+      icon: const Icon(Icons.add, size: 16),
+      label: Text(
+        context.tr('book_appointment', fallback: 'Book Appointment'),
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          fontSize: isMobile ? 12 : 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppTheme.primaryColor,
+        foregroundColor: Colors.white,
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 12 : 14,
+          vertical: 6,
+        ),
+        minimumSize: Size(0, isMobile ? 34 : 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+        elevation: 0,
+      ),
+    );
+
+    if (isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr('appointments', fallback: 'Appointments'),
+                      style: AppTheme.pageTitleStyle(context, isMobile: true),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      context.tr('manage_appointments_sub', fallback: 'Manage and schedule patient appointments'),
+                      style: AppTheme.pageSubtitleStyle(context, isMobile: true),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              refreshButton,
+              bookButton,
+            ],
+          ),
+          const SizedBox(height: 10),
+          _buildViewSwitcher(isMobile: true),
         ],
       );
     }
@@ -3034,71 +3131,35 @@ class _AppointmentsViewState extends State<AppointmentsView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr('appointments', fallback: 'Appointments'),
-                  style: AppTheme.pageTitleStyle(context, isMobile: false),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  context.tr('manage_appointments_sub', fallback: 'Manage and schedule patient appointments'),
-                  style: AppTheme.pageSubtitleStyle(context, isMobile: false),
-                ),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr('appointments', fallback: 'Appointments'),
+                    style: AppTheme.pageTitleStyle(context, isMobile: false),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    context.tr('manage_appointments_sub', fallback: 'Manage and schedule patient appointments'),
+                    style: AppTheme.pageSubtitleStyle(context, isMobile: false),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 12),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                OutlinedButton.icon(
-                  onPressed: _isLoadingData ? null : _fetchData,
-                  icon: _isLoadingData
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh, size: 18),
-                  label: Text(context.tr('refresh', fallback: 'Refresh')),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.primaryColor,
-                    side: const BorderSide(color: AppTheme.primaryColor),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    minimumSize: const Size(120, 44),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    final path = GoRouterState.of(context).matchedLocation;
-                    if (path.startsWith('/nurse')) {
-                      context.go(AppRoutes.nurseBookAppointment);
-                    } else if (path.startsWith('/reception')) {
-                      context.go(AppRoutes.frontDeskBookAppointment);
-                    } else {
-                      setState(() => _isBookingAppointment = true);
-                    }
-                  },
-                  icon: const Icon(Icons.add, size: 20),
-                  label: Text(context.tr('book_appointment', fallback: 'Book Appointment')),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(180, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
+                refreshButton,
+                const SizedBox(width: 8),
+                bookButton,
               ],
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        _buildViewSwitcher(),
+        const SizedBox(height: 12),
+        _buildViewSwitcher(isMobile: false),
       ],
     );
   }
@@ -3110,7 +3171,8 @@ class _AppointmentsViewState extends State<AppointmentsView> {
 
     // Filter appointments for the selected/today date
     final targetAppts = _appointments.where((a) {
-      if (a.status.toLowerCase() == 'admitted') return false;
+      final s = a.status.trim().toLowerCase();
+      if (s == 'admitted' || s == 'admission requested') return false;
       String apptDate = a.appointmentDate;
       if (apptDate.contains('T')) {
         apptDate = apptDate.split('T')[0];
@@ -3122,66 +3184,38 @@ class _AppointmentsViewState extends State<AppointmentsView> {
     int confirmed = targetAppts.where((a) => a.status == 'Confirmed').length;
     int cancelled = targetAppts.where((a) => a.status == 'Cancelled').length;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth <= 0) return const SizedBox.shrink();
-        double cardWidth =
-            math.max(0.0, (constraints.maxWidth - (16 * 2)) / 3);
-        if (isMobile) {
-          return Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [
-              _buildStatCard(
-                context.tr('total_today', fallback: 'Total Today'),
-                total.toString(),
-                icon: Icons.calendar_today_rounded,
-                accentColor: const Color(0xFF005691),
-              ),
-              _buildStatCard(
-                context.tr('confirmed', fallback: 'Confirmed'),
-                confirmed.toString(),
-                icon: Icons.check_circle_rounded,
-                accentColor: const Color(0xFF16A34A),
-              ),
-              _buildStatCard(
-                context.tr('cancelled', fallback: 'Cancelled'),
-                cancelled.toString(),
-                icon: Icons.cancel_rounded,
-                accentColor: const Color(0xFFDC2626),
-              ),
-            ],
-          );
-        }
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            _buildStatCard(
-              context.tr('total_today', fallback: 'Total Today'),
-              total.toString(),
-              icon: Icons.calendar_today_rounded,
-              accentColor: const Color(0xFF005691),
-              width: cardWidth,
-            ),
-            const SizedBox(width: 16),
-            _buildStatCard(
-              context.tr('confirmed', fallback: 'Confirmed'),
-              confirmed.toString(),
-              icon: Icons.check_circle_rounded,
-              accentColor: const Color(0xFF16A34A),
-              width: cardWidth,
-            ),
-            const SizedBox(width: 16),
-            _buildStatCard(
-              context.tr('cancelled', fallback: 'Cancelled'),
-              cancelled.toString(),
-              icon: Icons.cancel_rounded,
-              accentColor: const Color(0xFFDC2626),
-              width: cardWidth,
-            ),
-          ],
-        );
-      },
+    return Row(
+      children: [
+        Expanded(
+          child: _buildStatCard(
+            context.tr('total_today', fallback: 'Total Today'),
+            total.toString(),
+            icon: Icons.calendar_today_rounded,
+            accentColor: const Color(0xFF005691),
+            isMobile: isMobile,
+          ),
+        ),
+        SizedBox(width: isMobile ? 8 : 12),
+        Expanded(
+          child: _buildStatCard(
+            context.tr('confirmed', fallback: 'Confirmed'),
+            confirmed.toString(),
+            icon: Icons.check_circle_rounded,
+            accentColor: const Color(0xFF16A34A),
+            isMobile: isMobile,
+          ),
+        ),
+        SizedBox(width: isMobile ? 8 : 12),
+        Expanded(
+          child: _buildStatCard(
+            context.tr('cancelled', fallback: 'Cancelled'),
+            cancelled.toString(),
+            icon: Icons.cancel_rounded,
+            accentColor: const Color(0xFFDC2626),
+            isMobile: isMobile,
+          ),
+        ),
+      ],
     );
   }
 
@@ -3190,20 +3224,22 @@ class _AppointmentsViewState extends State<AppointmentsView> {
     String value, {
     required IconData icon,
     required Color accentColor,
-    double? width,
+    required bool isMobile,
   }) {
     return Container(
-      width: width,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 14,
+        vertical: isMobile ? 10 : 12,
+      ),
       decoration: BoxDecoration(
         color: accentColor.withOpacity(0.04),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: accentColor.withOpacity(0.2)),
         boxShadow: [
           BoxShadow(
             color: accentColor.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -3211,43 +3247,50 @@ class _AppointmentsViewState extends State<AppointmentsView> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: const Color(0xFF64748B),
+                    fontSize: isMobile ? 11.5 : 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                style: TextStyle(
-                  color: accentColor,
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.5,
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: accentColor,
+                    fontSize: isMobile ? 18 : 22,
+                    fontWeight: FontWeight.bold,
+                    height: 1.1,
+                    letterSpacing: -0.5,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          const SizedBox(width: 6),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(isMobile ? 6 : 9),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
               boxShadow: [
                 BoxShadow(
                   color: accentColor.withOpacity(0.1),
                   blurRadius: 4,
-                  offset: const Offset(0, 2),
+                  offset: const Offset(0, 1),
                 ),
               ],
             ),
-            child: Icon(icon, color: accentColor, size: 24),
+            child: Icon(icon, color: accentColor, size: isMobile ? 17 : 20),
           ),
         ],
       ),
@@ -3255,38 +3298,50 @@ class _AppointmentsViewState extends State<AppointmentsView> {
   }
 
   Widget _buildFilters(bool isMobile) {
-    final searchBar = Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      height: 48,
+    final statusOptions = {
+      'All Status': context.tr('all_status', fallback: 'All Status'),
+      'Confirmed': context.tr('status_confirmed', fallback: 'Confirmed'),
+      'Waiting': context.tr('status_waiting', fallback: 'Waiting'),
+      'In Consultation': context.tr('status_in_consultation', fallback: 'In Consultation'),
+      'Completed': context.tr('status_completed', fallback: 'Completed'),
+      'No Show': context.tr('status_no_show', fallback: 'No Show'),
+      'Cancelled': context.tr('status_cancelled', fallback: 'Cancelled'),
+    };
+
+    final Widget searchBar = Container(
+      height: 40,
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         children: [
           Icon(
             Icons.search,
-            size: 20,
+            size: 18,
             color: AppTheme.getTextSecondaryColor(context),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
             child: TextField(
               controller: _apptSearchController,
               style: TextStyle(
                 color: AppTheme.getTextPrimaryColor(context),
-                fontSize: 14,
+                fontSize: 13,
               ),
               onChanged: (v) => setState(() {
                 _searchQuery = v;
                 _currentPage = 0;
               }),
               decoration: InputDecoration(
-                hintText: context.tr('search_appointments', fallback: 'Search appointments by patient, doctor, or department...'),
+                hintText: context.tr(
+                  'search_appointments',
+                  fallback: 'Search appointments by patient, doctor, or department...',
+                ),
                 hintStyle: TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   color: AppTheme.getTextSecondaryColor(context),
                 ),
                 filled: false,
@@ -3298,19 +3353,108 @@ class _AppointmentsViewState extends State<AppointmentsView> {
                 errorBorder: InputBorder.none,
                 focusedErrorBorder: InputBorder.none,
                 isDense: true,
+                contentPadding: EdgeInsets.zero,
               ),
             ),
           ),
           if (_searchQuery.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.clear, size: 20, color: AppTheme.textSecondaryColor),
-              onPressed: () {
+            GestureDetector(
+              onTap: () {
                 _apptSearchController.clear();
                 setState(() {
                   _searchQuery = '';
                   _currentPage = 0;
                 });
               },
+              child: const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: Icon(
+                  Icons.clear,
+                  size: 16,
+                  color: AppTheme.textSecondaryColor,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    final Widget statusDropdown = CustomDropdownSearch(
+      label: '',
+      value: _selectedStatus,
+      dropdownMap: statusOptions,
+      height: 40,
+      onChanged: (val) {
+        if (val != null) {
+          setState(() {
+            _selectedStatus = val;
+            _currentPage = 0;
+          });
+        }
+      },
+    );
+
+    final Widget datePicker = Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.isDark(context)
+            ? AppTheme.darkInputFillColor
+            : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.calendar_today,
+            size: 15,
+            color: AppTheme.getTextSecondaryColor(context),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: isMobile ? 1 : 0,
+            child: InkWell(
+              onTap: () async {
+                DateTime? picked = await showDatePicker(
+                  context: context,
+                  initialDate: _filterDate ?? DateTime.now(),
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2101),
+                );
+                if (picked != null) {
+                  setState(() {
+                    _filterDate = picked;
+                    _currentPage = 0;
+                  });
+                }
+              },
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _filterDate == null
+                      ? 'Select Date'
+                      : DateFormat('dd/MM/yyyy').format(_filterDate!),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_filterDate != null)
+            GestureDetector(
+              onTap: () => setState(() {
+                _filterDate = null;
+                _currentPage = 0;
+              }),
+              child: const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: Icon(Icons.close, size: 15),
+              ),
             ),
         ],
       ),
@@ -3320,186 +3464,33 @@ class _AppointmentsViewState extends State<AppointmentsView> {
       return Column(
         children: [
           searchBar,
-          CustomDropdownSearch(
-            label: '',
-            value: _selectedStatus,
-            dropdownMap: {
-              'All Status': context.tr('all_status', fallback: 'All Status'),
-              'Confirmed': context.tr('status_confirmed', fallback: 'Confirmed'),
-              'Waiting': context.tr('status_waiting', fallback: 'Waiting'),
-              'In Consultation': context.tr('status_in_consultation', fallback: 'In Consultation'),
-              'Completed': context.tr('status_completed', fallback: 'Completed'),
-              'No Show': context.tr('status_no_show', fallback: 'No Show'),
-              'Cancelled': context.tr('status_cancelled', fallback: 'Cancelled'),
-            },
-            height: 48,
-            onChanged: (val) {
-              if (val != null) {
-                setState(() {
-                  _selectedStatus = val;
-                  _currentPage = 0;
-                });
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppTheme.isDark(context) ? AppTheme.darkInputFillColor : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppTheme.getBorderColor(context)),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.calendar_today,
-                  size: 16,
-                  color: AppTheme.getTextSecondaryColor(context),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: InkWell(
-                    onTap: () async {
-                      DateTime? picked = await showDatePicker(
-                        context: context,
-                        initialDate: _filterDate ?? DateTime.now(),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2101),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          _filterDate = picked;
-                          _currentPage = 0;
-                        });
-                      }
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        _filterDate == null
-                            ? 'Select Date'
-                            : DateFormat('dd/MM/yyyy').format(_filterDate!),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: AppTheme.getTextPrimaryColor(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (_filterDate != null)
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 16),
-                    onPressed: () => setState(() {
-                      _filterDate = null;
-                      _currentPage = 0;
-                    }),
-                  ),
-              ],
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: statusDropdown),
+              const SizedBox(width: 8),
+              Expanded(child: datePicker),
+            ],
           ),
         ],
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        searchBar,
-        Row(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 180,
-              child: CustomDropdownSearch(
-                label: '',
-                value: _selectedStatus,
-                dropdownMap: {
-                  'All Status': context.tr('all_status', fallback: 'All Status'),
-                  'Confirmed': context.tr('status_confirmed', fallback: 'Confirmed'),
-                  'Waiting': context.tr('status_waiting', fallback: 'Waiting'),
-                  'In Consultation': context.tr('status_in_consultation', fallback: 'In Consultation'),
-                  'Completed': context.tr('status_completed', fallback: 'Completed'),
-                  'No Show': context.tr('status_no_show', fallback: 'No Show'),
-                  'Cancelled': context.tr('status_cancelled', fallback: 'Cancelled'),
-                },
-                height: 48,
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() {
-                      _selectedStatus = val;
-                      _currentPage = 0;
-                    });
-                  }
-                },
-              ),
-            ),
-            const SizedBox(width: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: AppTheme.isDark(context) ? AppTheme.darkInputFillColor : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.getBorderColor(context)),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.calendar_today,
-                    size: 16,
-                    color: AppTheme.getTextSecondaryColor(context),
-                  ),
-                  const SizedBox(width: 12),
-                  InkWell(
-                    onTap: () async {
-                      DateTime? picked = await showDatePicker(
-                        context: context,
-                        initialDate: _filterDate ?? DateTime.now(),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2101),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          _filterDate = picked;
-                          _currentPage = 0;
-                        });
-                      }
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        _filterDate == null
-                            ? 'Select Date'
-                            : DateFormat('dd/MM/yyyy').format(_filterDate!),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: AppTheme.getTextPrimaryColor(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_filterDate != null)
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 16),
-                      onPressed: () => setState(() {
-                        _filterDate = null;
-                        _currentPage = 0;
-                      }),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        Expanded(child: searchBar),
+        const SizedBox(width: 10),
+        SizedBox(width: 170, child: statusDropdown),
+        const SizedBox(width: 10),
+        datePicker,
       ],
     );
   }
 
   Widget _buildAppointmentsTable(bool isMobile) {
     final filteredAppts = _appointments.where((a) {
-      if (a.status.toLowerCase() == 'admitted') {
+      final s = a.status.trim().toLowerCase();
+      if (s == 'admitted' || s == 'admission requested') {
         return false;
       }
       if (_selectedStatus != 'All Status') {

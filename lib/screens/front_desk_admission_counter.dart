@@ -37,9 +37,16 @@ class _FrontDeskAdmissionCounterViewState
     try {
       final data = await _ipdController.fetchPendingRequests();
       final bedsData = await _ipdController.fetchBeds();
+      final seenIds = <String>{};
+      final uniqueRequests = <Map<String, dynamic>>[];
+      for (final req in data) {
+        final key = (req['appointment_id'] ?? req['id'] ?? req['patient_id'])?.toString();
+        if (key != null && !seenIds.add(key)) continue;
+        uniqueRequests.add(req);
+      }
       if (mounted) {
         setState(() {
-          _pendingRequests = data;
+          _pendingRequests = uniqueRequests;
           _beds = bedsData;
         });
       }
@@ -63,76 +70,85 @@ class _FrontDeskAdmissionCounterViewState
         children: [
           // Header
           Padding(
-            padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, isMobile ? 16 : 24, isMobile ? 16 : 24, 0),
-            child: isMobile
-                ? Column(
+            padding: EdgeInsets.fromLTRB(
+              isMobile ? 12 : 20,
+              isMobile ? 12 : 16,
+              isMobile ? 12 : 20,
+              0,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Admission Counter',
-                        style: Theme.of(context).textTheme.displayLarge,
+                        style: TextStyle(
+                          fontSize: isMobile ? 20 : 24,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimaryColor,
+                          letterSpacing: -0.5,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Text(
                         'Review and process pending IPD admission requests',
                         style: TextStyle(
                           color: AppTheme.textSecondaryColor,
-                          fontSize: 14,
+                          fontSize: isMobile ? 11.5 : 12.5,
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: _fetchRequests,
-                          icon: const Icon(Icons.refresh, size: 18, color: Colors.white),
-                          label: const Text('Refresh', style: TextStyle(color: Colors.white)),
-                          style: AppTheme.primaryButton,
-                        ),
-                      ),
-                    ],
-                  )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Admission Counter',
-                            style: Theme.of(context).textTheme.displayLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Review and process pending IPD admission requests',
-                            style: TextStyle(
-                              color: AppTheme.textSecondaryColor,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: _fetchRequests,
-                        icon: const Icon(Icons.refresh, size: 18, color: Colors.white),
-                        label: const Text('Refresh', style: TextStyle(color: Colors.white)),
-                        style: AppTheme.primaryButton,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(width: 12),
+                ElevatedButton.icon(
+                  onPressed: _isLoading ? null : _fetchRequests,
+                  icon: const Icon(Icons.refresh, size: 16, color: Colors.white),
+                  label: const Text(
+                    'Refresh',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(0, 36),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 10 : 14,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: isMobile ? 12 : 14),
 
           // Stats Row
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20),
             child: _buildStatsRow(isMobile),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: isMobile ? 10 : 12),
 
           // TabBar
           Container(
-            margin: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
+            margin: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20),
             decoration: const BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: AppTheme.borderColor, width: 1),
@@ -142,7 +158,7 @@ class _FrontDeskAdmissionCounterViewState
               labelColor: AppTheme.primaryColor,
               unselectedLabelColor: AppTheme.textSecondaryColor,
               indicatorColor: AppTheme.primaryColor,
-              indicatorWeight: 3,
+              indicatorWeight: 2.5,
               isScrollable: isMobile,
               tabAlignment: isMobile ? TabAlignment.start : null,
               tabs: [
@@ -158,7 +174,7 @@ class _FrontDeskAdmissionCounterViewState
               children: [
                 // Tab 1: Pending Requests
                 ListView(
-                  padding: EdgeInsets.all(isMobile ? 16 : 24),
+                  padding: EdgeInsets.all(isMobile ? 12 : 16),
                   children: [
                     _buildRequestsList(isMobile),
                   ],
@@ -182,58 +198,10 @@ class _FrontDeskAdmissionCounterViewState
       return isEmg || prio == 'emergency' || reason.contains('[EMERGENCY') || bed == 'ICU';
     }).length;
 
-    if (isMobile) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 195,
-              child: _buildStatCard(
-                'Pending',
-                _pendingRequests.length.toString(),
-                'Awaiting processing',
-                Icons.pending_actions_outlined,
-                const Color(0xFFE67E22),
-                isMobile,
-              ),
-            ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 195,
-              child: _buildStatCard(
-                'Today',
-                _pendingRequests
-                    .where((r) {
-                      final d = r['requested_at']?.toString() ?? '';
-                      return d.startsWith(DateTime.now().toIso8601String().substring(0, 10));
-                    })
-                    .length
-                    .toString(),
-                'Requests today',
-                Icons.today_outlined,
-                const Color(0xFF2980B9),
-                isMobile,
-              ),
-            ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 195,
-              child: _buildStatCard(
-                'Emergency Requests',
-                emergencyCount.toString(),
-                'High priority processing',
-                Icons.emergency_outlined,
-                const Color(0xFFC0392B),
-                isMobile,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final todayPrefix = DateTime.now().toIso8601String().substring(0, 10);
+    final todayCount = _pendingRequests
+        .where((r) => (r['requested_at']?.toString() ?? '').startsWith(todayPrefix))
+        .length;
 
     return Row(
       children: [
@@ -247,29 +215,23 @@ class _FrontDeskAdmissionCounterViewState
             isMobile,
           ),
         ),
-        const SizedBox(width: 16),
+        SizedBox(width: isMobile ? 8 : 12),
         Expanded(
           child: _buildStatCard(
             'Today',
-            _pendingRequests
-                .where((r) {
-                  final d = r['requested_at']?.toString() ?? '';
-                  return d.startsWith(DateTime.now().toIso8601String().substring(0, 10));
-                })
-                .length
-                .toString(),
+            todayCount.toString(),
             'Requests today',
             Icons.today_outlined,
             const Color(0xFF2980B9),
             isMobile,
           ),
         ),
-        const SizedBox(width: 16),
+        SizedBox(width: isMobile ? 8 : 12),
         Expanded(
           child: _buildStatCard(
-            'Emergency Requests',
+            isMobile ? 'Emergency' : 'Emergency Requests',
             emergencyCount.toString(),
-            'High priority processing',
+            'High priority',
             Icons.emergency_outlined,
             const Color(0xFFC0392B),
             isMobile,
@@ -282,23 +244,27 @@ class _FrontDeskAdmissionCounterViewState
   Widget _buildStatCard(
       String title, String value, String subtitle, IconData icon, Color color, bool isMobile) {
     return Container(
-      padding: EdgeInsets.all(isMobile ? 12 : 20),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 14,
+        vertical: isMobile ? 10 : 12,
+      ),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
         boxShadow: AppTheme.cardShadow,
       ),
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(isMobile ? 8 : 12),
+            padding: EdgeInsets.all(isMobile ? 6 : 9),
             decoration: BoxDecoration(
               color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(icon, color: color, size: isMobile ? 20 : 24),
+            child: Icon(icon, color: color, size: isMobile ? 18 : 20),
           ),
-          SizedBox(width: isMobile ? 12 : 16),
+          SizedBox(width: isMobile ? 8 : 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,24 +273,27 @@ class _FrontDeskAdmissionCounterViewState
                 Text(
                   value,
                   style: TextStyle(
-                      fontSize: isMobile ? 22 : 28,
+                      fontSize: isMobile ? 18 : 22,
                       fontWeight: FontWeight.bold,
+                      height: 1.1,
                       color: color),
                 ),
+                const SizedBox(height: 2),
                 Text(
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: isMobile ? 12 : 14),
+                      fontWeight: FontWeight.w600, fontSize: isMobile ? 11.5 : 13),
                 ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: AppTheme.textSecondaryColor, fontSize: isMobile ? 10 : 12),
-                ),
+                if (!isMobile)
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: AppTheme.textSecondaryColor, fontSize: 11),
+                  ),
               ],
             ),
           ),
@@ -337,25 +306,31 @@ class _FrontDeskAdmissionCounterViewState
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
         boxShadow: AppTheme.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            padding: EdgeInsets.fromLTRB(
+              isMobile ? 14 : 16,
+              12,
+              isMobile ? 14 : 16,
+              8,
+            ),
             child: Row(
               children: [
                 const Icon(Icons.list_alt_outlined,
-                    color: AppTheme.primaryColor, size: 20),
+                    color: AppTheme.primaryColor, size: 18),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Pending Admission Requests',
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: isMobile ? 14 : 16,
+                        fontSize: isMobile ? 14 : 15,
                         color: AppTheme.textPrimaryColor),
                   ),
                 ),
@@ -363,41 +338,40 @@ class _FrontDeskAdmissionCounterViewState
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 4),
+                        horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE67E22).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       '${_pendingRequests.length} pending',
                       style: const TextStyle(
                           color: Color(0xFFE67E22),
                           fontWeight: FontWeight.bold,
-                          fontSize: 12),
+                          fontSize: 11.5),
                     ),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: 16),
           if (_isLoading)
             const Padding(
-              padding: EdgeInsets.all(40),
+              padding: EdgeInsets.all(24),
               child: Center(child: CircularProgressIndicator()),
             )
           else if (_error != null)
             Padding(
-              padding: const EdgeInsets.all(40),
+              padding: const EdgeInsets.all(24),
               child: Center(
                 child: Column(
                   children: [
                     Icon(Icons.error_outline,
-                        color: Colors.red.shade400, size: 40),
-                    const SizedBox(height: 12),
+                        color: Colors.red.shade400, size: 32),
+                    const SizedBox(height: 8),
                     Text('Error: $_error',
-                        style: const TextStyle(color: Colors.red)),
-                    const SizedBox(height: 12),
+                        style: const TextStyle(color: Colors.red, fontSize: 13)),
+                    const SizedBox(height: 10),
                     ElevatedButton(
                       onPressed: _fetchRequests,
                       child: const Text('Retry'),
@@ -408,32 +382,32 @@ class _FrontDeskAdmissionCounterViewState
             )
           else if (_pendingRequests.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(40),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: Center(
                 child: Column(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: Colors.green.shade50,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(Icons.check_circle_outline,
-                          color: Colors.green.shade400, size: 48),
+                          color: Colors.green.shade400, size: 32),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
                     const Text(
                       'No pending admission requests',
                       style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.textPrimaryColor),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     const Text(
                       'All admission requests have been processed',
                       style: TextStyle(
-                          color: AppTheme.textSecondaryColor, fontSize: 13),
+                          color: AppTheme.textSecondaryColor, fontSize: 12),
                     ),
                   ],
                 ),
@@ -444,7 +418,7 @@ class _FrontDeskAdmissionCounterViewState
               final req = _pendingRequests[i];
               return _buildRequestCard(req, i, isMobile);
             }),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
       ),
     );
@@ -474,9 +448,23 @@ class _FrontDeskAdmissionCounterViewState
         (req['bed_type_requirement'] ?? '').toString().toUpperCase() == 'ICU';
 
     final String requiredWard = (req['bed_type_requirement'] ?? '').toString().trim();
+    final String statusText = (req['status']?.toString().trim().isNotEmpty ?? false)
+        ? req['status'].toString().trim()
+        : 'Admission Requested';
+    final String rawDoc = (req['doctor_name'] ?? '-').toString().trim();
+    final String docDisplay = (rawDoc.isEmpty ||
+            rawDoc == '-' ||
+            rawDoc.toLowerCase().startsWith('dr.') ||
+            rawDoc.toLowerCase().startsWith('dr ') ||
+            rawDoc.toLowerCase().startsWith('nurse '))
+        ? (rawDoc.isEmpty ? '-' : rawDoc)
+        : 'Dr. $rawDoc';
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      margin: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 14,
+        vertical: 4,
+      ),
       decoration: BoxDecoration(
         color: isEmergency ? const Color(0xFFFFF7F7) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(10),
@@ -486,32 +474,32 @@ class _FrontDeskAdmissionCounterViewState
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(isMobile ? 10 : 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Emergency Banner if flagged
             if (isEmergency) ...[
               Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF2F2),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: const Color(0xFFFCA5A5)),
                 ),
-                child: Row(
-                  children: const [
-                    Icon(Icons.warning_rounded, size: 16, color: Color(0xFFDC2626)),
-                    SizedBox(width: 8),
+                child: const Row(
+                  children: [
+                    Icon(Icons.warning_rounded, size: 14, color: Color(0xFFDC2626)),
+                    SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'EMERGENCY BED REQUEST • HIGH PRIORITY PROCESSING',
                         style: TextStyle(
                           color: Color(0xFFB91C1C),
-                          fontSize: 11.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
+                          letterSpacing: 0.4,
                         ),
                       ),
                     ),
@@ -553,7 +541,7 @@ class _FrontDeskAdmissionCounterViewState
             Row(
               children: [
                 CircleAvatar(
-                  radius: 22,
+                  radius: 18,
                   backgroundColor: isEmergency ? const Color(0xFFFEE2E2) : AppTheme.primaryColor.withOpacity(0.1),
                   child: Text(
                     (req['patient_name']?.toString() ?? 'P')
@@ -562,10 +550,10 @@ class _FrontDeskAdmissionCounterViewState
                     style: TextStyle(
                         color: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
                         fontWeight: FontWeight.bold,
-                        fontSize: 18),
+                        fontSize: 15),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -573,32 +561,38 @@ class _FrontDeskAdmissionCounterViewState
                       Text(
                         req['patient_name']?.toString() ?? '-',
                         style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15),
+                            fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                       Text(
                         '${req['patient_display_id'] ?? ''} • ${req['patient_gender'] ?? ''} • ${req['patient_age'] ?? ''}y',
                         style: const TextStyle(
-                            color: AppTheme.textSecondaryColor, fontSize: 12),
+                            color: AppTheme.textSecondaryColor, fontSize: 11.5),
                       ),
                     ],
                   ),
                 ),
-                Text(
-                  timeAgo,
-                  style: const TextStyle(
-                      color: AppTheme.textSecondaryColor, fontSize: 11),
-                ),
+                if (timeAgo.isNotEmpty)
+                  Text(
+                    timeAgo,
+                    style: const TextStyle(
+                        color: AppTheme.textSecondaryColor, fontSize: 11),
+                  ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
 
             // Row 2: Info chips
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: [
+                _infoChip(
+                  Icons.pending_actions_outlined,
+                  statusText,
+                  const Color(0xFFD97706),
+                ),
                 _infoChip(Icons.person_outline,
-                    'Dr. ${req['doctor_name'] ?? '-'}', Colors.indigo),
+                    docDisplay, Colors.indigo),
                 if ((req['patient_phone'] ?? '').toString().isNotEmpty)
                   _infoChip(
                       Icons.phone_outlined,
@@ -622,9 +616,9 @@ class _FrontDeskAdmissionCounterViewState
             ),
 
             if ((req['diagnosis'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
                   color: Colors.blue.shade50,
                   borderRadius: BorderRadius.circular(8),
@@ -633,13 +627,13 @@ class _FrontDeskAdmissionCounterViewState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(Icons.medical_information_outlined,
-                        size: 16, color: Colors.blue.shade600),
-                    const SizedBox(width: 8),
+                        size: 14, color: Colors.blue.shade600),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'Diagnosis: ${req['diagnosis']}',
                         style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             color: Colors.blue.shade800,
                             fontStyle: FontStyle.italic),
                       ),
@@ -650,9 +644,9 @@ class _FrontDeskAdmissionCounterViewState
             ],
 
             if ((req['reason_for_admission'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
                   color: isEmergency ? const Color(0xFFFEF2F2) : Colors.orange.shade50,
                   borderRadius: BorderRadius.circular(8),
@@ -663,14 +657,14 @@ class _FrontDeskAdmissionCounterViewState
                   children: [
                     Icon(
                         isEmergency ? Icons.warning_amber_rounded : Icons.notes_outlined,
-                        size: 16,
+                        size: 14,
                         color: isEmergency ? const Color(0xFFDC2626) : Colors.orange.shade700),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         req['reason_for_admission'].toString(),
                         style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             color: isEmergency ? const Color(0xFF991B1B) : Colors.orange.shade900,
                             fontWeight: isEmergency ? FontWeight.w600 : FontWeight.normal),
                       ),
@@ -680,9 +674,9 @@ class _FrontDeskAdmissionCounterViewState
               ),
             ],
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             const Divider(height: 1, color: Color(0xFFE2E8F0)),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
 
             // Action button
             isMobile
@@ -691,21 +685,16 @@ class _FrontDeskAdmissionCounterViewState
                     child: ElevatedButton.icon(
                       onPressed: () => _showProcessDialog(req),
                       icon: Icon(
-                          req['active_admission'] != null
-                              ? Icons.hotel_rounded
-                              : (isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined),
-                          size: 16,
+                          isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined,
+                          size: 15,
                           color: Colors.white),
                       label: Text(
-                          req['active_admission'] != null
-                              ? 'Review Active Admission'
-                              : (isEmergency ? 'Process Emergency Admission' : 'Process Admission'),
-                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                          isEmergency ? 'Process Emergency Admission' : 'Process Admission',
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: req['active_admission'] != null
-                            ? const Color(0xFFD97706)
-                            : (isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor),
-                        minimumSize: const Size(double.infinity, 44),
+                        backgroundColor: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
+                        minimumSize: const Size(double.infinity, 36),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8)),
                       ),
@@ -717,21 +706,16 @@ class _FrontDeskAdmissionCounterViewState
                       ElevatedButton.icon(
                         onPressed: () => _showProcessDialog(req),
                         icon: Icon(
-                            req['active_admission'] != null
-                                ? Icons.hotel_rounded
-                                : (isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined),
-                            size: 16,
+                            isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined,
+                            size: 15,
                             color: Colors.white),
                         label: Text(
-                            req['active_admission'] != null
-                                ? 'Review Active Admission'
-                                : (isEmergency ? 'Process Emergency Admission' : 'Process Admission'),
-                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                            isEmergency ? 'Process Emergency Admission' : 'Process Admission',
+                            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold)),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: req['active_admission'] != null
-                              ? const Color(0xFFD97706)
-                              : (isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor),
-                          minimumSize: const Size(0, 38),
+                          backgroundColor: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
