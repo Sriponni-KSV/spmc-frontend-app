@@ -1272,8 +1272,10 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 24),
         ],
 
-        _buildPortalSwitcher(context),
-        const SizedBox(height: 24),
+        if (AppRoutes.showPatientPortal) ...[
+          _buildPortalSwitcher(context),
+          const SizedBox(height: 24),
+        ],
 
         Text(
           _portalMode == _PortalLoginMode.patient

@@ -125,7 +125,9 @@ class AppRouter {
           'Patient',
         ];
 
-        if (userRole.isEmpty || !validRoles.contains(userRole)) {
+        if (userRole.isEmpty ||
+            !validRoles.contains(userRole) ||
+            (!AppRoutes.showPatientPortal && userRole == 'Patient')) {
           if (state.matchedLocation != AppRoutes.accessDenied) {
             return AppRoutes.accessDenied;
           }
@@ -307,13 +309,14 @@ class AppRouter {
               !currentUser.hasPermission('ot_anaesthesia_pac')) {
             return AppRoutes.doctorDashboard;
           }
-          if (path == AppRoutes.doctorDictation &&
-              !currentUser.hasPermission('ot_surgeries') &&
-              !currentUser.hasPermission('ot_anaesthesia_pac')) {
-            return AppRoutes.doctorDashboard;
+          if (path == AppRoutes.doctorDictation) {
+            if (!currentUser.hasPermission('ot_surgeries') &&
+                !currentUser.hasPermission('ot_anaesthesia_pac')) {
+              return AppRoutes.doctorDashboard;
+            }
+            return AppRoutes.doctorOt;
           }
-          if ((path == AppRoutes.doctorDictation ||
-                  path == AppRoutes.doctorLabReports) &&
+          if (path == AppRoutes.doctorLabReports &&
               userRole == 'Anaesthetist') {
             return AppRoutes.dashboard;
           }
@@ -387,7 +390,7 @@ class AppRouter {
             return AppRoutes.dashboard;
           }
         } else if (path.startsWith('/patient')) {
-          final isPatient = userRole == 'Patient';
+          final isPatient = AppRoutes.showPatientPortal && userRole == 'Patient';
           if (!isPatient) {
             return AppRoutes.dashboard;
           }
@@ -1013,7 +1016,7 @@ class AppRouter {
           path: AppRoutes.doctorDictation,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('doctor_dashboard'),
-            child: DashboardScreen(initialIndex: 4, initialOtTab: 4),
+            child: DashboardScreen(initialIndex: 4),
           ),
         ),
         GoRoute(

@@ -927,7 +927,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } else if (index == 4) {
       context.go(AppRoutes.doctorOt);
     } else if (index == 5) {
-      context.go(AppRoutes.doctorDictation);
+      context.go(AppRoutes.doctorOt);
     } else if (index == 6) {
       context.go(AppRoutes.doctorLabReports);
     } else if (index == 7) {
@@ -5403,7 +5403,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         } else if (index == 4) {
           context.go(AppRoutes.doctorOt);
         } else if (index == 5) {
-          context.go(AppRoutes.doctorDictation);
+          context.go(AppRoutes.doctorOt);
         } else if (index == 6) {
           context.go(AppRoutes.doctorLabReports);
         } else if (index == 7) {
