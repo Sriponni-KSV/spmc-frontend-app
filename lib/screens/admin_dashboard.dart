@@ -54,6 +54,7 @@ import '../widgets/app_settings_dialog.dart';
 import '../providers/language_provider.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../controllers/notification_controller.dart';
+import '../widgets/notifications_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../widgets/admin_global_search_overlay.dart';
 import '../utils/unsaved_changes_helper.dart';
@@ -3867,246 +3868,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _showAdminNotificationsDialog() {
-    _fetchAdminNotifications();
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (modalCtx, setDialogState) {
-            final unread = _adminNotifications.where((n) => n['is_read'] == false).toList();
-            final read = _adminNotifications.where((n) => n['is_read'] == true).toList();
-
-            return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: Container(
-                width: 520,
-                height: 520,
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.notifications_active_outlined, color: AppTheme.primaryColor, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Notifications & Alerts',
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Hospital updates, catalog alerts & system logs',
-                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (unread.isNotEmpty)
-                          TextButton(
-                            onPressed: () async {
-                              for (final n in unread) {
-                                final id = n['id'];
-                                if (id is int) {
-                                  await NotificationController().markAsRead(id);
-                                }
-                              }
-                              await _fetchAdminNotifications();
-                              setDialogState(() {});
-                              setState(() {});
-                            },
-                            child: const Text('Mark all as read', style: TextStyle(fontSize: 12, color: AppTheme.primaryColor, fontWeight: FontWeight.bold)),
-                          ),
-                        IconButton(
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    const Divider(height: 1),
-                    const SizedBox(height: 10),
-
-                    // Notification list / Empty state
-                    Expanded(
-                      child: _adminNotifications.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.notifications_off_outlined, size: 54, color: Colors.grey.shade400),
-                                  const SizedBox(height: 14),
-                                  const Text(
-                                    'No Notifications Right Now',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimaryColor),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  const Text(
-                                    'You\'re all caught up! New operational updates,\nbed alerts, and system notices will appear here.',
-                                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            )
-                          : ListView(
-                              children: [
-                                if (unread.isNotEmpty) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 6.0),
-                                    child: Row(
-                                      children: [
-                                        const Text('NEW ALERTS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.dangerColor)),
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                          decoration: BoxDecoration(color: AppTheme.dangerBg, borderRadius: BorderRadius.circular(10)),
-                                          child: Text('${unread.length}', style: const TextStyle(color: AppTheme.dangerColor, fontSize: 10, fontWeight: FontWeight.bold)),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  ...unread.map((n) => _buildAdminNotificationTile(n, setDialogState)),
-                                ],
-                                if (read.isNotEmpty) ...[
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 6.0),
-                                    child: Text('EARLIER', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.textSecondaryColor)),
-                                  ),
-                                  ...read.map((n) => _buildAdminNotificationTile(n, setDialogState)),
-                                ],
-                              ],
-                            ),
-                    ),
-
-                    const Divider(height: 1),
-                    const SizedBox(height: 10),
-
-                    // Bottom Bar
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () async {
-                            await _fetchAdminNotifications();
-                            setDialogState(() {});
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.refresh, size: 16),
-                          label: const Text('Refresh', style: TextStyle(fontSize: 12)),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
-                          style: AppTheme.cancelButton,
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+    NotificationsDialog.show(
+      context,
+      subtitle: 'Hospital updates, catalog alerts & system logs',
+      initialNotifications: _adminNotifications,
+      onNotificationsUpdated: (list) {
+        if (mounted) {
+          setState(() => _adminNotifications = list);
+        }
       },
-    );
-  }
-
-  Widget _buildAdminNotificationTile(Map<String, dynamic> n, StateSetter setDialogState) {
-    final bool isUnread = n['is_read'] == false;
-    final title = n['title']?.toString() ?? 'Hospital Notification';
-    final message = n['message']?.toString() ?? '';
-    final createdAt = n['created_at']?.toString();
-    String formattedDate = '-';
-    if (createdAt != null && createdAt.isNotEmpty) {
-      try {
-        final dt = DateTime.parse(createdAt).toLocal();
-        formattedDate = DateFormat('dd MMM yyyy, hh:mm a').format(dt);
-      } catch (_) {
-        formattedDate = createdAt;
-      }
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isUnread ? AppTheme.primaryColor.withValues(alpha: 0.05) : Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isUnread ? AppTheme.primaryColor.withValues(alpha: 0.25) : Colors.grey.shade200,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isUnread ? AppTheme.dangerBg : Colors.grey.shade200,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              isUnread ? Icons.notifications_active : Icons.notifications_none,
-              color: isUnread ? AppTheme.dangerColor : AppTheme.textSecondaryColor,
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 13,
-                    color: AppTheme.textPrimaryColor,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  message,
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  formattedDate,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
-                ),
-              ],
-            ),
-          ),
-          if (isUnread) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              icon: const Icon(Icons.check_circle_outline, size: 18, color: AppTheme.primaryColor),
-              tooltip: 'Mark as read',
-              onPressed: () async {
-                final id = n['id'];
-                if (id is int) {
-                  await NotificationController().markAsRead(id);
-                  await _fetchAdminNotifications();
-                  setDialogState(() {});
-                  setState(() {});
-                }
-              },
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -4531,7 +4301,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         OutlinedButton(
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                          onPressed: () {
+                            ModalHistoryHelper.skipNextHistoryBack();
+                            Navigator.of(dialogCtx).pop();
+                          },
                           style: AppTheme.cancelButton,
                           child: const Text('Close'),
                         ),

@@ -9,6 +9,7 @@ import '../models/appointment_model.dart';
 import '../controllers/appointment_controller.dart';
 import '../controllers/admin_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../controllers/lab_controller.dart';
 import '../models/patient_model.dart';
 import '../models/user_model.dart';
 import '../utils/date_formatter.dart';
@@ -35,14 +36,16 @@ class OPDManagementScreen extends StatefulWidget {
 }
 
 class _OPDManagementScreenState extends State<OPDManagementScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final AppointmentController _appointmentController = AppointmentController();
   final AdminController _adminController = AdminController();
   final PatientController _patientController = PatientController();
+  final LabController _labController = LabController();
 
   late TabController _tabController;
   List<AppointmentModel> _appointments = [];
   List<Map<String, dynamic>> _consultations = [];
+  List<Map<String, dynamic>> _labRequests = [];
   bool _isLoading = true;
   String? _error;
 
@@ -58,23 +61,38 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<dynamic> _dispensingIds = {};
   final Set<String> _collectedSampleKeys = {};
+  final Set<String> _updatingLabSampleKeys = {};
 
   List<UserModel> _doctors = [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     UnsavedChangesHelper.clear();
     _tabController = TabController(length: 8, vsync: this);
     _tabController.addListener(() {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      if (!_tabController.indexIsChanging &&
+          (_tabController.index == 6 || _tabController.index == 7)) {
+        _loadData(showLoading: false);
+      }
     });
     _loadData();
     _loadDoctors();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _loadData(showLoading: false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -95,14 +113,20 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
         status: null,
         doctor: _selectedDoctor == 'All' ? null : _selectedDoctor,
       );
-      final consultationsData = await _appointmentController
-          .fetchConsultations();
+      final consultationsFuture = _appointmentController.fetchConsultations();
+      final labRequestsFuture = _labController
+          .fetchLabRequests()
+          .catchError((_) => <Map<String, dynamic>>[]);
+
+      final consultationsData = await consultationsFuture;
+      final labRequestsData = await labRequestsFuture;
 
       if (mounted) {
         setState(() {
           _appointments =
               data; // include all appointment types (walk-in + pre-booked)
           _consultations = consultationsData;
+          _labRequests = labRequestsData;
           _isLoading = false;
         });
       }
@@ -425,6 +449,11 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                         ),
                       ),
                     ),
+                    IconButton(
+                      onPressed: () => _loadData(showLoading: false),
+                      icon: const Icon(Icons.refresh, color: Colors.white),
+                      tooltip: 'Refresh OPD Data',
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -499,28 +528,40 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                     ],
                   ),
                 ),
-                if (isNurse)
-                  ElevatedButton.icon(
-                    onPressed: () => _showWalkInDialog(),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: Text(
-                      widget.isMobile
-                          ? context.tr('walk_in', fallback: 'Walk-in')
-                          : context.tr('new_walk_in_entry', fallback: 'New Walk-in Entry'),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: () => _loadData(showLoading: false),
+                      icon: const Icon(Icons.refresh, color: Colors.white),
+                      tooltip: 'Refresh OPD Data',
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppTheme.primaryColor,
-                      elevation: 3,
-                      shadowColor: Colors.black26,
-                      minimumSize: const Size(120, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                    if (isNurse) ...[
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        onPressed: () => _showWalkInDialog(),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: Text(
+                          widget.isMobile
+                              ? context.tr('walk_in', fallback: 'Walk-in')
+                              : context.tr('new_walk_in_entry', fallback: 'New Walk-in Entry'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppTheme.primaryColor,
+                          elevation: 3,
+                          shadowColor: Colors.black26,
+                          minimumSize: const Size(120, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    ],
+                  ],
+                ),
               ],
             ),
     );
@@ -7118,6 +7159,126 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
     );
   }
 
+  String _extractLabTestName(dynamic item) {
+    if (item is Map) {
+      return (item['test_name'] ?? item['name'] ?? item.toString()).toString().trim();
+    }
+    return item?.toString().trim() ?? '';
+  }
+
+  Map<String, dynamic>? _findLabRequestForTest(
+    Map<String, dynamic> consultation,
+    String testName,
+  ) {
+    final target = testName.trim().toLowerCase();
+    if (target.isEmpty) return null;
+
+    final labResultsRaw = consultation['lab_results'];
+    if (labResultsRaw is List) {
+      for (final r in labResultsRaw) {
+        if (r is Map) {
+          final rName = (r['test_name'] ?? '').toString().trim().toLowerCase();
+          if (rName == target) {
+            return Map<String, dynamic>.from(r);
+          }
+        }
+      }
+    }
+
+    final consultIdStr = consultation['id']?.toString();
+    final apptIdStr = consultation['appointment_id']?.toString();
+    for (final r in _labRequests) {
+      final rName = (r['test_name'] ?? '').toString().trim().toLowerCase();
+      if (rName != target) continue;
+      if (consultIdStr != null && r['consultation_id']?.toString() == consultIdStr) {
+        return r;
+      }
+      if (apptIdStr != null &&
+          apptIdStr.isNotEmpty &&
+          r['appointment_id']?.toString() == apptIdStr) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _collectSampleForOpdTest({
+    required Map<String, dynamic> consultation,
+    required String testName,
+    required String sampleKey,
+    Map<String, dynamic>? labReq,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final patientName = consultation['patient_name'] ?? 'Patient';
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+
+    final rawId = labReq?['id'];
+    final int? labReqId = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+
+    if (labReqId == null) {
+      setState(() {
+        _collectedSampleKeys.add(sampleKey);
+      });
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Sample collected for $testName (Patient: $patientName) and logged in Lab Worklist!',
+          ),
+          backgroundColor: AppTheme.secondaryColor,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _updatingLabSampleKeys.add(sampleKey);
+    });
+
+    try {
+      await _labController.updateLabRequest(
+        id: labReqId,
+        status: 'Sample Collected',
+        processedBy: user?.id,
+      );
+      if (mounted) {
+        setState(() {
+          _collectedSampleKeys.add(sampleKey);
+          if (labReq != null) {
+            labReq['status'] = 'Sample Collected';
+          }
+        });
+      }
+      await _loadData(showLoading: false);
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Sample collected for $testName (Patient: $patientName) and synced with Lab Worklist!',
+            ),
+            backgroundColor: AppTheme.secondaryColor,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Failed to update sample status: $e'),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _updatingLabSampleKeys.remove(sampleKey);
+        });
+      }
+    }
+  }
+
   Widget _buildLabTestsTab() {
     final labOrders = _getFilteredLabOrders();
 
@@ -7140,187 +7301,332 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      itemCount: labOrders.length,
-      itemBuilder: (context, index) {
-        final c = labOrders[index];
-        final labsRaw = c['lab_tests'];
-        List<dynamic> labs = [];
-        if (labsRaw is List) {
-          labs = labsRaw;
-        } else if (labsRaw is String) {
-          try {
-            final decoded = jsonDecode(labsRaw);
-            if (decoded is List) labs = decoded;
-          } catch (_) {}
-        }
-        return Card(
-          elevation: 2,
-          margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          c['patient_name'] ?? 'Unknown Patient',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0FDFA),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF5EEAD4)),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.science, size: 12, color: Color(0xFF0D9488)),
-                              SizedBox(width: 3),
-                              Text(
-                                'Sample Worklist',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0D9488),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      DateFormat('dd/MM/yyyy').format(
-                        DateTime.parse(
-                          c['created_at'] ?? DateTime.now().toString(),
-                        ),
-                      ),
-                      style: const TextStyle(color: Colors.grey, fontSize: 12),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'ID: ${c['patient_display_id'] ?? 'N/A'} • Doctor: ${c['doctor_name'] ?? 'N/A'}',
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                ),
-                const Divider(height: 24),
-                const Text(
-                  'Ordered Tests — Phlebotomy & Sample Worklist:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                Column(
-                  children: labs.map<Widget>((l) {
-                    final testName = l.toString();
-                    final sampleKey = '${c["id"]}_$testName';
-                    final isCollected = _collectedSampleKeys.contains(sampleKey);
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isCollected ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
-                        border: Border.all(
-                          color: isCollected ? AppTheme.secondaryColor.withOpacity(0.4) : const Color(0xFFE2E8F0),
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.science_outlined,
-                            size: 16,
-                            color: isCollected ? AppTheme.secondaryColor : AppTheme.primaryColor,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  testName,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.textPrimaryColor,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isCollected ? 'Sample Collected • Ready for Lab Analyzer' : 'Sample Collection Pending',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: isCollected ? AppTheme.secondaryColor : const Color(0xFFD97706),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                if (isCollected) {
-                                  _collectedSampleKeys.remove(sampleKey);
-                                } else {
-                                  _collectedSampleKeys.add(sampleKey);
-                                }
-                              });
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    isCollected
-                                        ? 'Sample marked pending for $testName'
-                                        : 'Sample collected for $testName (Patient: ${c["patient_name"]}) and logged in Lab Worklist!',
-                                  ),
-                                  backgroundColor: isCollected ? AppTheme.textSecondaryColor : AppTheme.secondaryColor,
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-                            },
-                            icon: Icon(
-                              isCollected ? Icons.check : Icons.colorize,
-                              size: 13,
-                              color: isCollected ? AppTheme.secondaryColor : AppTheme.primaryColor,
-                            ),
-                            label: Text(
-                              isCollected ? 'Collected' : 'Collect Sample',
-                              style: TextStyle(
-                                fontSize: 11,
+    return RefreshIndicator(
+      onRefresh: () => _loadData(showLoading: false),
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        itemCount: labOrders.length,
+        itemBuilder: (context, index) {
+          final c = labOrders[index];
+          final labsRaw = c['lab_tests'];
+          List<dynamic> labs = [];
+          if (labsRaw is List) {
+            labs = labsRaw;
+          } else if (labsRaw is String) {
+            try {
+              final decoded = jsonDecode(labsRaw);
+              if (decoded is List) labs = decoded;
+            } catch (_) {}
+          }
+
+          int collectedOrCompletedCount = 0;
+          int completedCount = 0;
+          for (final l in labs) {
+            final tName = _extractLabTestName(l);
+            final sampleKey = '${c["id"]}_$tName';
+            final req = _findLabRequestForTest(c, tName);
+            final st = (req?['status'] ?? '').toString().trim().toLowerCase();
+            if (st == 'completed') {
+              completedCount++;
+              collectedOrCompletedCount++;
+            } else if (st == 'sample collected' ||
+                (req == null && _collectedSampleKeys.contains(sampleKey))) {
+              collectedOrCompletedCount++;
+            }
+          }
+
+          final bool allCompleted = labs.isNotEmpty && completedCount == labs.length;
+          final bool allCollected =
+              labs.isNotEmpty && collectedOrCompletedCount == labs.length;
+
+          return Card(
+            elevation: 2,
+            margin: const EdgeInsets.only(bottom: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              c['patient_name'] ?? 'Unknown Patient',
+                              style: const TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color: isCollected ? AppTheme.secondaryColor : AppTheme.primaryColor,
+                                fontSize: 14,
                               ),
                             ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(
-                                color: isCollected ? AppTheme.secondaryColor : AppTheme.primaryColor,
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0FDFA),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFF5EEAD4)),
                               ),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.science, size: 12, color: Color(0xFF0D9488)),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Sample Worklist',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF0D9488),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                            if (labs.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: allCompleted
+                                      ? const Color(0xFFDCFCE7)
+                                      : (allCollected || collectedOrCompletedCount > 0)
+                                          ? const Color(0xFFE0F2FE)
+                                          : const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: allCompleted
+                                        ? const Color(0xFF86EFAC)
+                                        : (allCollected || collectedOrCompletedCount > 0)
+                                            ? const Color(0xFF7DD3FC)
+                                            : const Color(0xFFFDE68A),
+                                  ),
+                                ),
+                                child: Text(
+                                  allCompleted
+                                      ? 'Completed ($completedCount/${labs.length})'
+                                      : collectedOrCompletedCount > 0
+                                          ? 'Sample Collected ($collectedOrCompletedCount/${labs.length})'
+                                          : 'Pending Collection',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: allCompleted
+                                        ? const Color(0xFF15803D)
+                                        : (allCollected || collectedOrCompletedCount > 0)
+                                            ? const Color(0xFF0369A1)
+                                            : const Color(0xFFB45309),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      Text(
+                        DateFormat('dd/MM/yyyy').format(
+                          DateTime.parse(
+                            c['created_at'] ?? DateTime.now().toString(),
+                          ),
+                        ),
+                        style: const TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'ID: ${c['patient_display_id'] ?? 'N/A'} • Doctor: ${c['doctor_name'] ?? 'N/A'}',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                  ),
+                  const Divider(height: 24),
+                  const Text(
+                    'Ordered Tests — Phlebotomy & Sample Worklist:',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Column(
+                    children: labs.map<Widget>((l) {
+                      final testName = _extractLabTestName(l);
+                      final sampleKey = '${c["id"]}_$testName';
+                      final labReq = _findLabRequestForTest(c, testName);
+                      final rawStatus = (labReq?['status'] ?? '').toString().trim();
+                      final lowerStatus = rawStatus.toLowerCase();
+                      final isCompleted = lowerStatus == 'completed';
+                      final isSampleCollected = lowerStatus == 'sample collected' ||
+                          (labReq == null && _collectedSampleKeys.contains(sampleKey));
+                      final isCollectedOrDone = isSampleCollected || isCompleted;
+                      final isUpdating = _updatingLabSampleKeys.contains(sampleKey);
+
+                      final hasMachineResults = labReq?['result_details'] != null &&
+                          labReq!['result_details'].toString().trim().isNotEmpty &&
+                          labReq['result_details'].toString().trim() != '[]';
+
+                      final String statusSubtitle = isCompleted
+                          ? 'Completed • Lab Report Available'
+                          : isSampleCollected
+                              ? (hasMachineResults
+                                  ? 'Sample Collected • Analyzer Results Uploaded'
+                                  : 'Sample Collected • Ready for Lab Analyzer')
+                              : 'Sample Collection Pending';
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isCompleted
+                              ? const Color(0xFFF0FDF4)
+                              : isSampleCollected
+                                  ? const Color(0xFFF0F9FF)
+                                  : const Color(0xFFF8FAFC),
+                          border: Border.all(
+                            color: isCompleted
+                                ? Colors.green.shade300
+                                : isSampleCollected
+                                    ? const Color(0xFF7DD3FC)
+                                    : const Color(0xFFE2E8F0),
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isCompleted
+                                  ? Icons.verified_outlined
+                                  : isSampleCollected
+                                      ? Icons.check_circle_outline
+                                      : Icons.science_outlined,
+                              size: 16,
+                              color: isCompleted
+                                  ? Colors.green.shade700
+                                  : isSampleCollected
+                                      ? const Color(0xFF0284C7)
+                                      : AppTheme.primaryColor,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    testName,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.textPrimaryColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    statusSubtitle,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: isCompleted
+                                          ? Colors.green.shade700
+                                          : isSampleCollected
+                                              ? const Color(0xFF0369A1)
+                                              : const Color(0xFFD97706),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (isCompleted)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFDCFCE7),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: Colors.green.shade400),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.check_circle, size: 13, color: Colors.green.shade700),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Completed',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.green.shade700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (isCollectedOrDone)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0F2FE),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: const Color(0xFF38BDF8)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.check, size: 13, color: Color(0xFF0369A1)),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Sample Collected',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0369A1),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                onPressed: isUpdating
+                                    ? null
+                                    : () => _collectSampleForOpdTest(
+                                          consultation: c,
+                                          testName: testName,
+                                          sampleKey: sampleKey,
+                                          labReq: labReq,
+                                        ),
+                                icon: isUpdating
+                                    ? const SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(
+                                        Icons.colorize,
+                                        size: 13,
+                                        color: AppTheme.primaryColor,
+                                      ),
+                                label: Text(
+                                  isUpdating ? 'Updating...' : 'Collect Sample',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: AppTheme.primaryColor),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 

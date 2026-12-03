@@ -58,83 +58,110 @@ class _StatCardState extends State<StatCard> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppTheme.isDark(context);
-    final cardBg = isDark ? AppTheme.darkCardColor : Colors.white;
-    final cardBorder = isDark ? AppTheme.darkBorderColor : const Color(0xFFE8EDF2);
-    final textColor = isDark ? AppTheme.darkTextPrimaryColor : const Color(0xFF1A202C);
-    final subTextColor = isDark ? AppTheme.darkTextSecondaryColor : const Color(0xFF718096);
+    final cardBg = isDark
+        ? widget.color.withValues(alpha: _isHovered ? 0.16 : 0.10)
+        : widget.color.withValues(alpha: _isHovered ? 0.08 : 0.045);
+    final cardBorder = widget.color.withValues(alpha: _isHovered ? 0.45 : 0.22);
+    final subTextColor =
+        isDark ? AppTheme.darkTextSecondaryColor : const Color(0xFF64748B);
+    final iconBoxBg = isDark ? AppTheme.darkCardColor : Colors.white;
 
-    Widget card = MouseRegion(
+    return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: EdgeInsets.symmetric(
-          horizontal: widget.isSmall ? 14 : (widget.isMobile ? 14 : 20),
-          vertical: widget.isSmall ? 10 : (widget.isMobile ? 14 : 20),
+          horizontal: widget.isMobile ? 14 : 18,
+          vertical: widget.isMobile ? 14 : 16,
         ),
         decoration: BoxDecoration(
           color: cardBg,
-          borderRadius: BorderRadius.circular(widget.isSmall ? 12 : 14),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: cardBorder, width: 1.1),
           boxShadow: [
             BoxShadow(
-              color: _isHovered
-                  ? widget.color.withOpacity(0.12)
-                  : (isDark ? Colors.black.withOpacity(0.2) : Colors.black.withOpacity(0.04)),
-              blurRadius: _isHovered ? 14 : 5,
-              offset: const Offset(0, 2),
+              color: widget.color.withValues(alpha: _isHovered ? 0.14 : 0.05),
+              blurRadius: _isHovered ? 14 : 8,
+              offset: const Offset(0, 3),
             ),
           ],
-          border: Border.all(
-            color: _isHovered
-                ? widget.color.withOpacity(0.35)
-                : cardBorder,
-          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.title,
+                    style: TextStyle(
+                      color: subTextColor,
+                      fontSize: widget.isMobile ? 11.5 : 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.value,
+                    style: TextStyle(
+                      fontSize: widget.isMobile ? 22 : 26,
+                      fontWeight: FontWeight.w800,
+                      color: widget.color,
+                      letterSpacing: -0.5,
+                      height: 1.05,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (widget.subLabel.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.subLabel,
+                      style: TextStyle(
+                        color: subTextColor.withValues(alpha: 0.85),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
             Container(
-              padding: EdgeInsets.all(widget.isSmall ? 6 : (widget.isMobile ? 7 : 9)),
+              padding: EdgeInsets.all(widget.isMobile ? 10 : 12),
               decoration: BoxDecoration(
-                color: widget.color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(widget.isSmall ? 8 : 10),
+                color: iconBoxBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: widget.color.withValues(alpha: 0.15),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: widget.color.withValues(alpha: 0.12),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: Icon(
                 widget.icon,
                 color: widget.color,
-                size: widget.isSmall ? 16 : (widget.isMobile ? 18 : 20),
+                size: widget.isMobile ? 20 : 23,
               ),
-            ),
-            SizedBox(height: widget.isSmall ? 6 : (widget.isMobile ? 10 : 14)),
-            Text(
-              widget.value,
-              style: TextStyle(
-                fontSize: widget.isSmall ? 19 : (widget.isMobile ? 22 : 26),
-                fontWeight: FontWeight.w800,
-                color: textColor,
-                letterSpacing: -0.5,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              widget.title,
-              style: TextStyle(
-                color: subTextColor,
-                fontSize: widget.isSmall ? 11.5 : (widget.isMobile ? 11 : 12),
-                fontWeight: FontWeight.w500,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
       ),
     );
-
-    return card;
   }
 }
 

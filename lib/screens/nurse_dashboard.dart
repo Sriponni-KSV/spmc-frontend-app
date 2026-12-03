@@ -27,6 +27,7 @@ import '../utils/logout_helper.dart';
 import '../models/user_model.dart';
 import '../controllers/nurse_shift_controller.dart';
 import '../controllers/notification_controller.dart';
+import '../widgets/notifications_dialog.dart';
 import '../widgets/user_profile_dialog.dart';
 import '../utils/modal_history_helper.dart';
 import '../config/nurse_nav_config.dart';
@@ -1469,6 +1470,17 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         ),
 
         const SizedBox(width: 8),
+        NotificationBellButton(
+          notifications: _liveNotifications,
+          subtitle: 'Shift handovers, ward alerts & patient updates',
+          onNotificationsUpdated: (list) {
+            if (mounted) {
+              setState(() => _liveNotifications = list);
+            }
+          },
+          onNotificationTap: _handleNurseNotificationTap,
+        ),
+        const SizedBox(width: 4),
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),
@@ -1830,9 +1842,17 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       );
     }
 
-    // 2. Live Pending Handovers
-    final pendingHandovers =
-        _handovers.where((h) => h['status'] != 'Acknowledged').toList();
+    // 2. Live Pending Handovers (scoped strictly to the logged-in nurse)
+    final currentNurseId =
+        Provider.of<AuthProvider>(context, listen: false).user?.id.toString();
+    final pendingHandovers = _handovers
+        .where(
+          (h) =>
+              currentNurseId != null &&
+              h['incoming_nurse_id']?.toString() == currentNurseId &&
+              h['status'] == 'Pending',
+        )
+        .toList();
     if (pendingHandovers.isNotEmpty) {
       liveAlertWidgets.add(
         _buildAlertItem(
@@ -2013,77 +2033,24 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
 
   void _showAllAlertsDialog() {
     final isDark = AppTheme.isDark(context);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: AppTheme.getCardColor(ctx),
-        title: Row(
-          children: [
-            const Icon(Icons.notifications_active_outlined, color: AppTheme.primaryColor),
-            const SizedBox(width: 8),
-            Text(
-              context.tr('critical_alerts', fallback: 'Alerts & Notifications'),
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.getTextPrimaryColor(ctx),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 500,
-          child: _liveNotifications.isEmpty && _handovers.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'No additional notifications.',
-                    style: TextStyle(color: AppTheme.getTextSecondaryColor(ctx)),
-                  ),
-                )
-              : ListView(
-                  shrinkWrap: true,
-                  children: [
-                    if (_activeShiftData == null)
-                      _buildAlertItem(
-                        isDark ? AppTheme.darkSurfaceColor : AppTheme.alertBgColor,
-                        AppTheme.alertTextColor,
-                        'Active Shift: No active shift assignment today (Applicable only for IPD)',
-                        'Today',
-                      ),
-                    ..._liveNotifications.map((n) {
-                      final title =
-                          n['title']?.toString() ?? n['message']?.toString() ?? '';
-                      final timeStr = _formatTimeAgo(n['created_at']?.toString());
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: _buildAlertItem(
-                          isDark ? AppTheme.darkSurfaceColor : AppTheme.infoBgColor,
-                          AppTheme.infoColor,
-                          title,
-                          timeStr,
-                          onTap: () {
-                            ModalHistoryHelper.skipNextHistoryBack();
-                            Navigator.of(ctx).pop();
-                            if (n['is_read'] != true) {
-                              _notificationCtrl.markAsRead(n['id']).then((_) => _fetchNotifications());
-                            }
-                            _handleNurseNotificationTap(n);
-                          },
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(context.tr('close', fallback: 'Close')),
-          ),
-        ],
-      ),
+    NotificationsDialog.show(
+      context,
+      subtitle: 'Shift handovers, ward alerts & patient updates',
+      initialNotifications: _liveNotifications,
+      noticeBanner: _activeShiftData == null
+          ? _buildAlertItem(
+              isDark ? AppTheme.darkSurfaceColor : AppTheme.alertBgColor,
+              AppTheme.alertTextColor,
+              'Active Shift: No active shift assignment today (Applicable only for IPD)',
+              'Today',
+            )
+          : null,
+      onNotificationsUpdated: (list) {
+        if (mounted) {
+          setState(() => _liveNotifications = list);
+        }
+      },
+      onNotificationTap: _handleNurseNotificationTap,
     );
   }
 
@@ -2109,10 +2076,12 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         title.contains('vital') ||
         message.contains('vitals') ||
         message.contains('icu')) {
-      if (metadata.containsKey('admission_id') && metadata['admission_id'] != null) {
+      final admId = metadata['id'] ?? metadata['admission_id'];
+      if (admId != null) {
+        final extraPayload = Map<String, dynamic>.from(metadata)..['id'] = admId;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            context.go(AppRoutes.nurseIpdMonitoring, extra: metadata);
+            context.go(AppRoutes.nurseIpdMonitoring, extra: extraPayload);
           }
         });
       } else {

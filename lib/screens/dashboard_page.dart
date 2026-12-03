@@ -28,6 +28,7 @@ import 'ot_dictation_dashboard.dart';
 import '../controllers/ot_controller.dart';
 import '../controllers/lab_controller.dart';
 import '../controllers/notification_controller.dart';
+import '../widgets/notifications_dialog.dart';
 import '../config/doctor_nav_config.dart';
 import '../utils/sidebar_state.dart';
 import '../utils/app_localizations.dart';
@@ -443,158 +444,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
-  String _formatNotificationDate(String? dbDateStr) {
-    if (dbDateStr == null || dbDateStr.isEmpty) return '-';
-    try {
-      final dt = DateTime.parse(dbDateStr).toLocal();
-      return DateFormat('dd-MMM-yyyy hh:mm a').format(dt);
-    } catch (_) {
-      return dbDateStr;
-    }
-  }
-
   void _showNotificationsOverlay() {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setOverlayState) {
-             final unread = (_notifications ?? []).where((n) => n['is_read'] == false).toList();
-            final read = (_notifications ?? []).where((n) => n['is_read'] == true).toList();
-
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              surfaceTintColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.primaryColor)),
-                  if (unread.isNotEmpty)
-                    TextButton(
-                      onPressed: () async {
-                        for (final n in unread) {
-                          await NotificationController().markAsRead(n['id']);
-                        }
-                        await _fetchNotifications();
-                        setOverlayState(() {});
-                        setState(() {});
-                      },
-                      child: const Text('Mark all as read', style: TextStyle(fontSize: 12, color: AppTheme.logoRed)),
-                    )
-                ],
-              ),
-              content: SizedBox(
-                width: 450,
-                height: 380,
-                child: (_notifications ?? []).isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No notifications yet',
-                          style: TextStyle(color: AppTheme.textSecondaryColor),
-                        ),
-                      )
-                    : ListView(
-                        shrinkWrap: true,
-                        children: [
-                          if (unread.isNotEmpty) ...[
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8.0),
-                              child: Text('New Alerts', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.logoRed)),
-                            ),
-                            ...unread.map((n) => _buildNotificationTile(n, setOverlayState)),
-                          ],
-                          if (read.isNotEmpty) ...[
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8.0),
-                              child: Text('Earlier', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textSecondaryColor)),
-                            ),
-                            ...read.map((n) => _buildNotificationTile(n, setOverlayState)),
-                          ],
-                        ],
-                      ),
-              ),
-              actions: [
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: AppTheme.cancelButton,
-                  child: const Text('Close'),
-                ),
-              ],
-            );
-          },
-        );
+    NotificationsDialog.show(
+      context,
+      subtitle: 'Clinical alerts, lab updates & patient notices',
+      initialNotifications: _notifications,
+      onNotificationsUpdated: (list) {
+        if (mounted) {
+          setState(() => _notifications = list);
+        }
       },
-    );
-  }
-
-  Widget _buildNotificationTile(Map<String, dynamic> n, StateSetter setOverlayState) {
-    final bool isUnread = n['is_read'] == false;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 0,
-      color: isUnread ? AppTheme.primaryColor.withOpacity(0.05) : Colors.grey.shade50,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: isUnread ? AppTheme.primaryColor.withOpacity(0.2) : Colors.grey.shade200),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isUnread ? AppTheme.logoRed.withOpacity(0.1) : Colors.grey.shade200,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            isUnread ? Icons.notifications_active : Icons.notifications_none,
-            color: isUnread ? AppTheme.logoRed : AppTheme.textSecondaryColor,
-            size: 20,
-          ),
-        ),
-        title: Text(
-          n['title'] ?? 'Notification',
-          style: TextStyle(
-            fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
-            fontSize: 13,
-            color: AppTheme.primaryColor,
-          ),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              n['message'] ?? '',
-              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _formatNotificationDate(n['created_at']),
-              style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
-            ),
-          ],
-        ),
-        trailing: isUnread
-            ? IconButton(
-                icon: const Icon(Icons.check_circle_outline, size: 18, color: AppTheme.primaryColor),
-                onPressed: () async {
-                  await NotificationController().markAsRead(n['id']);
-                  await _fetchNotifications();
-                  setOverlayState(() {});
-                  setState(() {});
-                },
-              )
-            : null,
-        onTap: () {
-          ModalHistoryHelper.skipNextHistoryBack();
-          Navigator.pop(context); // Close dialog
-          if (isUnread) {
-            NotificationController().markAsRead(n['id']).then((_) => _fetchNotifications());
-          }
-          _handleDoctorNotificationTap(n);
-        },
-      ),
+      onNotificationTap: _handleDoctorNotificationTap,
     );
   }
 
@@ -621,10 +481,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title.contains('vital') ||
         message.contains('vitals') ||
         message.contains('icu')) {
-      if (metadata.containsKey('admission_id') && metadata['admission_id'] != null) {
+      final admId = metadata['id'] ?? metadata['admission_id'];
+      if (admId != null) {
+        final extraPayload = Map<String, dynamic>.from(metadata)..['id'] = admId;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            context.go(AppRoutes.doctorIpdMonitoring, extra: metadata);
+            context.go(AppRoutes.doctorIpdMonitoring, extra: extraPayload);
           }
         });
       } else {
@@ -5935,6 +5797,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 650) {
+<<<<<<< HEAD
+          // Compact horizontally scrollable single row on mobile
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: statItems.asMap().entries.map((entry) {
+                final isLast = entry.key == statItems.length - 1;
+                return Padding(
+                  padding: EdgeInsets.only(right: isLast ? 0 : 10),
+                  child: SizedBox(
+                    width: 205,
+                    child: entry.value,
+                  ),
+                );
+              }).toList(),
+            ),
+=======
           // Compact 2-column grid on mobile so all 5 cards (including IPD Requests) are visible
           final double cardWidth = (constraints.maxWidth - 10) / 2;
           return Wrap(
@@ -5943,6 +5823,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: statItems
                 .map((item) => SizedBox(width: cardWidth, child: item))
                 .toList(),
+>>>>>>> b060ab36bb7de4fbe1effbfed1d36614a465ed28
           );
         }
 
@@ -6834,7 +6715,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 return Padding(
                   padding: EdgeInsets.only(right: isLast ? 0 : 10),
                   child: SizedBox(
-                    width: 165,
+                    width: 205,
                     child: entry.value,
                   ),
                 );

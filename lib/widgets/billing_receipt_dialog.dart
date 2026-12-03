@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../utils/app_theme.dart';
 import '../utils/receipt_printer.dart';
+import '../utils/modal_history_helper.dart';
 import '../controllers/billing_controller.dart';
 
 /// Professional, reusable dialog for displaying an official itemized hospital receipt
@@ -58,6 +59,11 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
   void initState() {
     super.initState();
     _loadInvoice();
+  }
+
+  void _closeDialog() {
+    ModalHistoryHelper.skipNextHistoryBack();
+    Navigator.of(context).pop();
   }
 
   @override
@@ -202,7 +208,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.close, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeDialog,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             tooltip: 'Close',
@@ -991,7 +997,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
     if (_isLoading || _errorMessage != null || _invoiceData == null) {
       return [
         OutlinedButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _closeDialog,
           child: const Text('Close'),
         ),
       ];
@@ -1015,7 +1021,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         runSpacing: 8,
         children: [
           OutlinedButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeDialog,
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF64748B),
               side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
