@@ -5797,24 +5797,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 650) {
-<<<<<<< HEAD
-          // Compact horizontally scrollable single row on mobile
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: statItems.asMap().entries.map((entry) {
-                final isLast = entry.key == statItems.length - 1;
-                return Padding(
-                  padding: EdgeInsets.only(right: isLast ? 0 : 10),
-                  child: SizedBox(
-                    width: 205,
-                    child: entry.value,
-                  ),
-                );
-              }).toList(),
-            ),
-=======
           // Compact 2-column grid on mobile so all 5 cards (including IPD Requests) are visible
           final double cardWidth = (constraints.maxWidth - 10) / 2;
           return Wrap(
@@ -5823,7 +5805,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: statItems
                 .map((item) => SizedBox(width: cardWidth, child: item))
                 .toList(),
->>>>>>> b060ab36bb7de4fbe1effbfed1d36614a465ed28
           );
         }
 
