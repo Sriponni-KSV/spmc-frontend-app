@@ -13,6 +13,10 @@ import '../utils/app_localizations.dart';
 import '../providers/language_provider.dart';
 import '../services/credential_storage_service.dart';
 
+enum _PortalLoginMode { staff, patient }
+
+enum _PatientAuthStep { signIn, activate, resetPassword }
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
 
@@ -23,9 +27,19 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _patientIdentifierController = TextEditingController();
+  final TextEditingController _patientPasswordController = TextEditingController();
+  final TextEditingController _patientPhoneController = TextEditingController();
+  final TextEditingController _patientNameController = TextEditingController();
+  final TextEditingController _patientConfirmPasswordController = TextEditingController();
   final FocusNode _emailFocus = FocusNode();
   final FocusNode _passwordFocus = FocusNode();
   final _formKey = GlobalKey<FormState>();
+
+  _PortalLoginMode _portalMode = _PortalLoginMode.staff;
+  _PatientAuthStep _patientStep = _PatientAuthStep.signIn;
+  String? _patientSetupNotice;
+  String? _patientLocalSuccess;
 
   final LayerLink _emailLayerLink = LayerLink();
   final GlobalKey _emailFieldKey = GlobalKey();
@@ -76,6 +90,11 @@ class _LoginScreenState extends State<LoginScreen> {
     _savedAccountsOverlay = null;
     _emailController.dispose();
     _passwordController.dispose();
+    _patientIdentifierController.dispose();
+    _patientPasswordController.dispose();
+    _patientPhoneController.dispose();
+    _patientNameController.dispose();
+    _patientConfirmPasswordController.dispose();
     _emailFocus.dispose();
     _passwordFocus.dispose();
     super.dispose();
@@ -655,6 +674,90 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _handlePatientAction() async {
+    _hideSavedAccountsOverlay();
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    setState(() {
+      _patientSetupNotice = null;
+      _patientLocalSuccess = null;
+    });
+
+    if (_patientStep == _PatientAuthStep.signIn) {
+      final identifier = _patientIdentifierController.text.trim();
+      final password = _patientPasswordController.text;
+      try {
+        final success = await authProvider.patientLogin(
+          identifier: identifier,
+          password: password,
+        );
+        if (mounted && success) {
+          final user = authProvider.user!;
+          final toastContext = AppRouter.parentNavigatorKey.currentContext ?? context;
+          if (toastContext.mounted) {
+            ScaffoldMessenger.of(toastContext).showSnackBar(
+              SnackBar(
+                content: Text('Welcome back, ${user.fullname}!'),
+                backgroundColor: AppTheme.primaryColor,
+              ),
+            );
+          }
+        }
+      } on RequiresPatientPortalSetupException catch (e) {
+        if (mounted) {
+          setState(() {
+            _patientStep = _PatientAuthStep.activate;
+            final hintId = e.patientHint['patient_id']?.toString() ?? '';
+            if (hintId.isNotEmpty) {
+              _patientIdentifierController.text = hintId;
+            }
+            _patientPasswordController.clear();
+            _patientConfirmPasswordController.clear();
+            final hintName = e.patientHint['name']?.toString() ?? 'Patient';
+            final maskedPhone = e.patientHint['masked_phone']?.toString() ?? '';
+            _patientSetupNotice =
+                'Hello $hintName! Please verify your registered mobile number ($maskedPhone) and create a portal password to continue.';
+          });
+        }
+      }
+    } else if (_patientStep == _PatientAuthStep.activate) {
+      final success = await authProvider.patientActivate(
+        patientId: _patientIdentifierController.text.trim(),
+        phone: _patientPhoneController.text.trim(),
+        password: _patientPasswordController.text,
+      );
+      if (mounted && success) {
+        final user = authProvider.user!;
+        final toastContext = AppRouter.parentNavigatorKey.currentContext ?? context;
+        if (toastContext.mounted) {
+          ScaffoldMessenger.of(toastContext).showSnackBar(
+            SnackBar(
+              content: Text('Patient Portal activated! Welcome, ${user.fullname}.'),
+              backgroundColor: const Color(0xFF16A34A),
+            ),
+          );
+        }
+      }
+    } else if (_patientStep == _PatientAuthStep.resetPassword) {
+      final msg = await authProvider.patientResetPassword(
+        patientId: _patientIdentifierController.text.trim(),
+        phone: _patientPhoneController.text.trim(),
+        name: _patientNameController.text.trim(),
+        newPassword: _patientPasswordController.text,
+      );
+      if (mounted && msg != null) {
+        setState(() {
+          _patientStep = _PatientAuthStep.signIn;
+          _patientPasswordController.clear();
+          _patientLocalSuccess = msg;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     bool isLoading = Provider.of<AuthProvider>(context).isLoading;
@@ -696,7 +799,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 48),
                               Text(
-                                context.tr('hospital_title', fallback: 'Sri Ponni\nMedical Dashboard'),
+                                _portalMode == _PortalLoginMode.patient
+                                    ? 'Sri Ponni\nPatient Portal'
+                                    : context.tr('hospital_title', fallback: 'Sri Ponni\nMedical Dashboard'),
                                 style: const TextStyle(
                                   fontFamily: AppTheme.fontFamily,
                                   fontSize: 56,
@@ -708,7 +813,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                context.tr('hospital_subtitle', fallback: 'Secure access for authorized clinical and administrative personnel.'),
+                                _portalMode == _PortalLoginMode.patient
+                                    ? 'View your upcoming appointments, doctor prescriptions, and laboratory reports securely.'
+                                    : context.tr('hospital_subtitle', fallback: 'Secure access for authorized clinical and administrative personnel.'),
                                 style: const TextStyle(
                                   fontFamily: AppTheme.fontFamily,
                                   fontSize: 20,
@@ -778,6 +885,367 @@ class _LoginScreenState extends State<LoginScreen> {
   );
 }
 
+  Widget _buildPortalSwitcher(BuildContext context) {
+    final isStaff = _portalMode == _PortalLoginMode.staff;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppTheme.isDark(context) ? AppTheme.darkSurfaceColor : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (isStaff) return;
+                _hideSavedAccountsOverlay();
+                Provider.of<AuthProvider>(context, listen: false).clearError();
+                setState(() {
+                  _portalMode = _PortalLoginMode.staff;
+                  _patientSetupNotice = null;
+                  _patientLocalSuccess = null;
+                });
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: isStaff ? AppTheme.primaryColor : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.local_hospital_outlined,
+                      size: 16,
+                      color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Staff Portal',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (!isStaff) return;
+                _hideSavedAccountsOverlay();
+                Provider.of<AuthProvider>(context, listen: false).clearError();
+                setState(() {
+                  _portalMode = _PortalLoginMode.patient;
+                  _patientStep = _PatientAuthStep.signIn;
+                  _patientSetupNotice = null;
+                  _patientLocalSuccess = null;
+                });
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: !isStaff ? AppTheme.primaryColor : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.person_outline_rounded,
+                      size: 16,
+                      color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Patient Portal',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPatientFormFields(BuildContext context, {required bool isLoading}) {
+    String subtitle = 'Access your appointments, prescriptions, and lab reports';
+    String submitLabel = 'Sign In to Patient Portal';
+    if (_patientStep == _PatientAuthStep.activate) {
+      subtitle = 'First-time setup: verify your hospital registration to set a password';
+      submitLabel = 'Activate & Sign In';
+    } else if (_patientStep == _PatientAuthStep.resetPassword) {
+      subtitle = 'Verify your registration details to reset your portal password';
+      submitLabel = 'Update Password';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppTheme.textSecondaryColor,
+              ),
+        ),
+        const SizedBox(height: 24),
+        if (_patientSetupNotice != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.blue.shade200),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline, color: AppTheme.primaryColor, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _patientSetupNotice!,
+                    style: const TextStyle(color: AppTheme.primaryColor, fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_patientLocalSuccess != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.green.shade200),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.green.shade700, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _patientLocalSuccess!,
+                    style: TextStyle(color: Colors.green.shade800, fontSize: 13, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        _buildTextField(
+          context: context,
+          controller: _patientIdentifierController,
+          label: _patientStep == _PatientAuthStep.signIn
+              ? 'Patient ID, Mobile Number, or Email'
+              : 'Patient ID',
+          hint: _patientStep == _PatientAuthStep.signIn
+              ? 'e.g. SPMC-PT-26-0001 or 9876543210'
+              : 'e.g. SPMC-PT-26-0001',
+          icon: Icons.badge_outlined,
+          textInputAction: TextInputAction.next,
+          validator: (v) {
+            if (v == null || v.trim().isEmpty) {
+              return _patientStep == _PatientAuthStep.signIn
+                  ? 'Please enter your Patient ID, Mobile, or Email'
+                  : 'Please enter your Patient ID';
+            }
+            return null;
+          },
+        ),
+        if (_patientStep != _PatientAuthStep.signIn) ...[
+          const SizedBox(height: 18),
+          _buildTextField(
+            context: context,
+            controller: _patientPhoneController,
+            label: 'Registered Mobile Number',
+            hint: 'Enter your registered mobile number',
+            icon: Icons.phone_outlined,
+            keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.next,
+            validator: (v) {
+              if (v == null || v.trim().length < 8) {
+                return 'Please enter your registered mobile number';
+              }
+              return null;
+            },
+          ),
+        ],
+        if (_patientStep == _PatientAuthStep.resetPassword) ...[
+          const SizedBox(height: 18),
+          _buildTextField(
+            context: context,
+            controller: _patientNameController,
+            label: 'Registered Full Name',
+            hint: 'Enter full name as registered',
+            icon: Icons.person_outline,
+            textInputAction: TextInputAction.next,
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) {
+                return 'Please enter your full name';
+              }
+              return null;
+            },
+          ),
+        ],
+        const SizedBox(height: 18),
+        _buildTextField(
+          context: context,
+          controller: _patientPasswordController,
+          label: _patientStep == _PatientAuthStep.signIn ? 'Password' : 'New Password',
+          hint: _patientStep == _PatientAuthStep.signIn
+              ? 'Enter your portal password'
+              : 'Minimum 6 characters',
+          icon: Icons.lock_outline,
+          isPassword: true,
+          maxLength: 32,
+          obscureText: _obscurePassword,
+          textInputAction: _patientStep == _PatientAuthStep.activate
+              ? TextInputAction.next
+              : TextInputAction.done,
+          onToggleVisibility: () => setState(() => _obscurePassword = !_obscurePassword),
+          onSubmitted: (_) {
+            if (_patientStep != _PatientAuthStep.activate) {
+              _handlePatientAction();
+            }
+          },
+          validator: (v) {
+            if (_patientStep == _PatientAuthStep.signIn) {
+              return null; // Allows first-time setup detection when empty/entered
+            }
+            if (v == null || v.length < 6) {
+              return 'Password must be at least 6 characters long';
+            }
+            return null;
+          },
+        ),
+        if (_patientStep == _PatientAuthStep.activate) ...[
+          const SizedBox(height: 18),
+          _buildTextField(
+            context: context,
+            controller: _patientConfirmPasswordController,
+            label: 'Confirm Password',
+            hint: 'Re-enter your new password',
+            icon: Icons.lock_reset_outlined,
+            isPassword: true,
+            maxLength: 32,
+            obscureText: _obscurePassword,
+            textInputAction: TextInputAction.done,
+            onToggleVisibility: () => setState(() => _obscurePassword = !_obscurePassword),
+            onSubmitted: (_) => _handlePatientAction(),
+            validator: (v) {
+              if (v != _patientPasswordController.text) {
+                return 'Passwords do not match';
+              }
+              return null;
+            },
+          ),
+        ],
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            if (_patientStep == _PatientAuthStep.signIn)
+              TextButton(
+                onPressed: () {
+                  Provider.of<AuthProvider>(context, listen: false).clearError();
+                  setState(() {
+                    _patientStep = _PatientAuthStep.activate;
+                    _patientSetupNotice = null;
+                    _patientLocalSuccess = null;
+                  });
+                },
+                child: const Text('First time? Activate Account', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              )
+            else
+              TextButton(
+                onPressed: () {
+                  Provider.of<AuthProvider>(context, listen: false).clearError();
+                  setState(() {
+                    _patientStep = _PatientAuthStep.signIn;
+                    _patientSetupNotice = null;
+                  });
+                },
+                child: const Text('Back to Sign In', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            if (_patientStep == _PatientAuthStep.signIn)
+              TextButton(
+                onPressed: () {
+                  Provider.of<AuthProvider>(context, listen: false).clearError();
+                  setState(() {
+                    _patientStep = _PatientAuthStep.resetPassword;
+                    _patientSetupNotice = null;
+                    _patientLocalSuccess = null;
+                  });
+                },
+                child: const Text('Reset Password?', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Consumer<AuthProvider>(
+          builder: (context, auth, child) {
+            if (auth.errorMessage == null) return const SizedBox.shrink();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 18),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.red.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.red.shade200),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      auth.errorMessage!,
+                      style: TextStyle(color: Colors.red.shade900, fontSize: 13.5, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        ElevatedButton(
+          onPressed: isLoading ? null : _handlePatientAction,
+          style: AppTheme.primaryButton.copyWith(
+            minimumSize: MaterialStateProperty.all(const Size(double.infinity, 56)),
+          ),
+          child: isLoading
+              ? const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : Text(submitLabel),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
   Widget _buildForm(BuildContext context, {required bool showMobileHeader, bool isLoading = false}) {
     return AutofillGroup(
       child: Form(
@@ -804,22 +1272,35 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 24),
         ],
 
+        _buildPortalSwitcher(context),
+        const SizedBox(height: 24),
+
         Text(
-          context.tr('welcome', fallback: 'Welcome Back'),
+          _portalMode == _PortalLoginMode.patient
+              ? (_patientStep == _PatientAuthStep.activate
+                  ? 'Activate Patient Account'
+                  : _patientStep == _PatientAuthStep.resetPassword
+                      ? 'Reset Portal Password'
+                      : 'Patient Portal')
+              : context.tr('welcome', fallback: 'Welcome Back'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.displayLarge?.copyWith(
-            fontSize: showMobileHeader ? 28 : 36,
+            fontSize: showMobileHeader ? 26 : 32,
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          context.tr('sign_in_dashboard', fallback: 'Sign in to access your dashboard'),
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTheme.textSecondaryColor,
-              ),
-        ),
-        const SizedBox(height: 48),
+
+        if (_portalMode == _PortalLoginMode.patient) ...[
+          _buildPatientFormFields(context, isLoading: isLoading),
+        ] else ...[
+          Text(
+            context.tr('sign_in_dashboard', fallback: 'Sign in to access your dashboard'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.textSecondaryColor,
+                ),
+          ),
+          const SizedBox(height: 36),
 
         CompositedTransformTarget(
           link: _emailLayerLink,
@@ -1116,7 +1597,7 @@ class _LoginScreenState extends State<LoginScreen> {
             : Text(context.tr('sign_in', fallback: 'Sign In')),
         ),
         const SizedBox(height: 32),
-
+        ],
       ],
       ),
     ),

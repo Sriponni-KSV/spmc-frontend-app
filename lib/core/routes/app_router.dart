@@ -16,6 +16,7 @@ import '../../screens/front_desk_dashboard.dart';
 import '../../screens/lab_dashboard.dart';
 import '../../screens/pharmacy_dashboard.dart';
 import '../../screens/ipd_patient_detail_page.dart';
+import '../../screens/patient_portal_screen.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/logout_helper.dart';
 import '../../utils/modal_history_observer.dart';
@@ -121,6 +122,7 @@ class AppRouter {
           'Reception',
           'Lab',
           'Pharmacy',
+          'Patient',
         ];
 
         if (userRole.isEmpty || !validRoles.contains(userRole)) {
@@ -152,6 +154,8 @@ class AppRouter {
             return AppRoutes.labDashboard;
           } else if (role == 'Pharmacy') {
             return AppRoutes.pharmacyDashboard;
+          } else if (role == 'Patient') {
+            return AppRoutes.patientDashboard;
           } else if (role == 'Doctor' || role == 'Anaesthetist') {
             return AppRoutes.doctorDashboard;
           } else {
@@ -380,6 +384,11 @@ class AppRouter {
         } else if (path.startsWith('/pharmacy')) {
           final isPharmacy = userRole == 'Pharmacy';
           if (!isPharmacy) {
+            return AppRoutes.dashboard;
+          }
+        } else if (path.startsWith('/patient')) {
+          final isPatient = userRole == 'Patient';
+          if (!isPatient) {
             return AppRoutes.dashboard;
           }
         }
@@ -1144,6 +1153,43 @@ class AppRouter {
               initialIndex: 5,
               isEditingProfile: true,
             ),
+          ),
+        ),
+
+        // --- Patient Portal Protected Routes ---
+        GoRoute(
+          path: AppRoutes.patientDashboard,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 0),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientAppointments,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 1),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientPrescriptions,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 2),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientReports,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 3),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientProfile,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 4),
           ),
         ),
       ],
