@@ -28,6 +28,7 @@ import '../widgets/ot_consumables_implants_widget.dart';
 import 'package:go_router/go_router.dart';
 import '../core/routes/route_constants.dart';
 import '../utils/app_notification.dart';
+import '../utils/modal_history_observer.dart';
 
 
 // --- CUSTOM INPUT FORMATTERS ---
@@ -143,6 +144,7 @@ class OtCase {
 
   // WHO Surgical Safety Checklist (Sign-In, Time-Out, Sign-Out)
   Map<String, dynamic> whoChecklist = {};
+  Map<String, dynamic> get whoSafetyChecklist => whoChecklist;
 
   // Step 5: Transfer to OT
   bool patientArrived = false;
@@ -5021,9 +5023,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                   children: [
                                     const Icon(Icons.meeting_room_outlined, size: 12, color: Color(0xFF64748B)),
                                     const SizedBox(width: 3),
-                                    Text(
-                                      c.otRoom ?? 'OT 1',
-                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                    Flexible(
+                                      child: Text(
+                                        c.otRoom ?? 'OT 1',
+                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                     const SizedBox(width: 6),
                                     const Text('•', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
@@ -5409,9 +5415,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                   children: [
                                     const Icon(Icons.meeting_room_outlined, size: 12, color: Color(0xFF64748B)),
                                     const SizedBox(width: 3),
-                                    Text(
-                                      c.otRoom ?? 'OT 1',
-                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                    Flexible(
+                                      child: Text(
+                                        c.otRoom ?? 'OT 1',
+                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                     const SizedBox(width: 6),
                                     const Text('•', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
@@ -5597,22 +5607,24 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
   Widget _buildMobileWorkflowDetails(OtCase otCase) {
     final avatarColors = AppTheme.getAvatarColors(otCase.patientName);
-    
-    return SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Patient Header Details (Mobile)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.borderColor),
-                boxShadow: AppTheme.cardShadow,
-              ),
-              child: Column(
+
+    return NestedScrollView(
+      physics: const BouncingScrollPhysics(),
+      headerSliverBuilder: (context, innerBoxIsScrolled) => [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Patient Header Details (Mobile)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.borderColor),
+                  boxShadow: AppTheme.cardShadow,
+                ),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
@@ -5875,17 +5887,18 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            _buildVerticalWorkflowStepper(otCase),
-            const SizedBox(height: 16),
-            Container(
-              height: 650, // Fixed height on mobile so TabBarView has bounds
-              decoration: AppTheme.cardDecoration,
-              child: _buildTabbedWorkspace(otCase),
+                  const SizedBox(height: 16),
+                  _buildVerticalWorkflowStepper(otCase),
+                  const SizedBox(height: 16),
+                ],
+              ),
             ),
           ],
-        ),
-      );
+      body: Container(
+        decoration: AppTheme.cardDecoration,
+        child: _buildTabbedWorkspace(otCase),
+      ),
+    );
   }
 
   Widget _buildDesktopPatientHeader(OtCase otCase) {
@@ -7634,6 +7647,137 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
           value,
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
         ),
+      ],
+    );
+  }
+
+  Widget _buildStep6IntraOpLogSection(OtCase otCase) {
+    if (otCase.intraOpLogs.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.info_outline, size: 16, color: Color(0xFF64748B)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No intra-operative vitals logged yet. Enter the readings above and click "Record Vitals & Log Entry" to record intra-operative vitals.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Logged Intra-Operative Entries (${otCase.intraOpLogs.length}):',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryColor),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.green.shade200),
+              ),
+              child: Text(
+                '${otCase.intraOpLogs.length} Logged',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green.shade800),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...otCase.intraOpLogs.asMap().entries.map((entry) {
+          final index = entry.key;
+          final log = entry.value;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.02),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '#${index + 1}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.primaryColor),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.access_time, size: 13, color: Color(0xFF64748B)),
+                    const SizedBox(width: 4),
+                    Text(
+                      DateFormat('hh:mm:ss a').format(log.timestamp),
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: Color(0xFF334155)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    _buildVitalMiniBadge('BP', log.bp.contains('mmHg') ? log.bp : '${log.bp} mmHg', AppTheme.primaryColor),
+                    _buildVitalMiniBadge('HR', '${log.pulse} bpm', AppTheme.logoRed),
+                    _buildVitalMiniBadge('Temp', '${log.temp} °F', Colors.orange.shade800),
+                    _buildVitalMiniBadge('SpO2', '${log.spo2}%', Colors.teal),
+                    if (log.instrumentCount > 0)
+                      _buildVitalMiniBadge('Instruments', '${log.instrumentCount}', Colors.indigo),
+                  ],
+                ),
+                if ((log.medications.isNotEmpty && log.medications != 'None') ||
+                    (log.fluids.isNotEmpty && log.fluids != 'None') ||
+                    (log.blood.isNotEmpty && log.blood != 'None')) ...[
+                  const SizedBox(height: 6),
+                  const Divider(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
+                      if (log.medications.isNotEmpty && log.medications != 'None')
+                        Text('Meds: ${log.medications}', style: const TextStyle(fontSize: 11, color: Color(0xFF475569))),
+                      if (log.fluids.isNotEmpty && log.fluids != 'None')
+                        Text('Fluids: ${log.fluids}', style: const TextStyle(fontSize: 11, color: Color(0xFF475569))),
+                      if (log.blood.isNotEmpty && log.blood != 'None')
+                        Text('Blood: ${log.blood}', style: const TextStyle(fontSize: 11, color: Color(0xFF475569))),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          );
+        }).toList(),
       ],
     );
   }
@@ -10067,7 +10211,10 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                     ],
                                   ),
                                   IconButton(
-                                    onPressed: () => Navigator.pop(ctx),
+                                    onPressed: () {
+                                      ModalHistoryHelper.skipNextHistoryBack();
+                                      Navigator.pop(ctx);
+                                    },
                                     icon: const Icon(Icons.close),
                                   ),
                                 ],
@@ -10158,7 +10305,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           maxLength: 7,
                           inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9/]')),
+                            _IntraOpBpInputFormatter(),
                             LengthLimitingTextInputFormatter(7),
                           ],
                           validator: (val) {
@@ -10188,7 +10335,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           maxLength: 3,
                           inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
+                            _IntraOpPulseInputFormatter(),
                             LengthLimitingTextInputFormatter(3),
                           ],
                           validator: (val) {
@@ -10211,7 +10358,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           maxLength: 5,
                           inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                            _IntraOpTempInputFormatter(),
                             LengthLimitingTextInputFormatter(5),
                           ],
                           validator: (val) {
@@ -10234,7 +10381,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           maxLength: 3,
                           inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
+                            _IntraOpSpo2InputFormatter(),
                             LengthLimitingTextInputFormatter(3),
                           ],
                           validator: (val) {
@@ -10255,9 +10402,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                           controller: _intraOpMedsController,
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           maxLength: 100,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%]')),
-                            LengthLimitingTextInputFormatter(100),
+                          inputFormatters: const [
+                            _IntraOpClinicalTextInputFormatter(maxChars: 100),
                           ],
                           validator: (val) => _validateMedicationOrSubstanceText(
                             val,
@@ -10274,9 +10420,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                           controller: _intraOpFluidsController,
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           maxLength: 100,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%]')),
-                            LengthLimitingTextInputFormatter(100),
+                          inputFormatters: const [
+                            _IntraOpClinicalTextInputFormatter(maxChars: 100),
                           ],
                           validator: (val) => _validateMedicationOrSubstanceText(
                             val,
@@ -10375,442 +10520,303 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 children: [
                   const Text('Intra-Operative Vital & Event Logging (Nurse):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   const SizedBox(height: 12),
-                  widget.isMobile
-                      ? Column(
+                  Builder(
+                    builder: (context) {
+                      final bpField = TextFormField(
+                        controller: _intraOpBpController,
+                        keyboardType: TextInputType.text,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 7,
+                        inputFormatters: [
+                          _IntraOpBpInputFormatter(),
+                          LengthLimitingTextInputFormatter(7),
+                        ],
+                        validator: (val) {
+                          final trimmed = val?.trim() ?? '';
+                          if (trimmed.isEmpty) return 'Please enter BP';
+                          final cleaned = trimmed.replaceAll(RegExp(r'\s*mmHg$', caseSensitive: false), '').trim();
+                          if (RegExp(r'[a-zA-Z]').hasMatch(cleaned) || !RegExp(r'^\d{2,3}(/\d{2,3})?$').hasMatch(cleaned)) {
+                            return 'BP format must be valid (e.g. 120/80)';
+                          }
+                          final parts = cleaned.split('/');
+                          final sys = int.tryParse(parts[0]);
+                          if (sys == null || sys < 50 || sys > 260) {
+                            return 'Systolic BP must be 50–260 mmHg';
+                          }
+                          if (parts.length > 1 && parts[1].isNotEmpty) {
+                            final dia = int.tryParse(parts[1]);
+                            if (dia == null || dia < 30 || dia > 160) {
+                              return 'Diastolic BP must be 30–160 mmHg';
+                            }
+                          }
+                          return null;
+                        },
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'BP (mmHg)',
+                          prefixIcon: Icons.monitor_heart_outlined,
+                          hintText: 'e.g. 120/80',
+                        ).copyWith(counterText: ''),
+                      );
+
+                      final hrField = TextFormField(
+                        controller: _intraOpPulseController,
+                        keyboardType: TextInputType.number,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 3,
+                        inputFormatters: [
+                          _IntraOpPulseInputFormatter(),
+                          LengthLimitingTextInputFormatter(3),
+                        ],
+                        validator: (val) {
+                          final trimmed = val?.trim() ?? '';
+                          if (trimmed.isEmpty) return 'Please enter HR';
+                          final cleaned = trimmed.replaceAll(RegExp(r'\s*bpm$', caseSensitive: false), '').trim();
+                          if (!RegExp(r'^\d+$').hasMatch(cleaned)) return 'HR must be a valid numeric value';
+                          final n = int.tryParse(cleaned);
+                          if (n == null) return 'HR must be a valid number';
+                          if (n < 40 || n > 200) return 'HR must be between 40 and 200 bpm';
+                          return null;
+                        },
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'HR (bpm)',
+                          prefixIcon: Icons.favorite_outline,
+                          hintText: '40–200',
+                        ).copyWith(counterText: ''),
+                      );
+
+                      final tempField = TextFormField(
+                        controller: _intraOpTempController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 5,
+                        inputFormatters: [
+                          _IntraOpTempInputFormatter(),
+                          LengthLimitingTextInputFormatter(5),
+                        ],
+                        validator: (val) {
+                          final trimmed = val?.trim() ?? '';
+                          if (trimmed.isEmpty) return 'Please enter Temp';
+                          final cleaned = trimmed.replaceAll(RegExp(r'\s*°?F?$', caseSensitive: false), '').trim();
+                          if (RegExp(r'[a-zA-Z]').hasMatch(cleaned) || !RegExp(r'^\d+(\.\d+)?$').hasMatch(cleaned)) {
+                            return 'Temp must be a valid numeric value';
+                          }
+                          final n = double.tryParse(cleaned);
+                          if (n == null) return 'Temp must be a valid number';
+                          if (n < 90 || n > 115) return 'Temp must be 90–115 °F';
+                          return null;
+                        },
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'Temp (°F)',
+                          prefixIcon: Icons.thermostat_outlined,
+                          hintText: '90–115',
+                        ).copyWith(counterText: ''),
+                      );
+
+                      final spo2Field = TextFormField(
+                        controller: _intraOpSpo2Controller,
+                        keyboardType: TextInputType.number,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 3,
+                        inputFormatters: [
+                          _IntraOpSpo2InputFormatter(),
+                          LengthLimitingTextInputFormatter(3),
+                        ],
+                        validator: (val) {
+                          final trimmed = val?.trim() ?? '';
+                          if (trimmed.isEmpty) return 'Please enter SpO2';
+                          final cleaned = trimmed.replaceAll(RegExp(r'\s*%$'), '').trim();
+                          if (RegExp(r'[a-zA-Z]').hasMatch(cleaned) || !RegExp(r'^\d+$').hasMatch(cleaned)) {
+                            return 'SpO2 must be a valid numeric percentage';
+                          }
+                          final n = int.tryParse(cleaned);
+                          if (n == null) return 'SpO2 must be a valid integer';
+                          if (n < 0 || n > 100) return 'SpO2 must be between 0 and 100%';
+                          return null;
+                        },
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'SpO2 (%)',
+                          prefixIcon: Icons.bloodtype_outlined,
+                          hintText: '0–100',
+                        ).copyWith(counterText: ''),
+                      );
+
+                      final medsField = CustomDropdownSearch(
+                        label: 'Meds Given',
+                        hint: 'Select or enter meds given',
+                        allowFreeText: true,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 60,
+                        inputFormatters: const [
+                          _IntraOpClinicalTextInputFormatter(maxChars: 60),
+                        ],
+                        dropdownItems: standardIntraOpMeds,
+                        value: _intraOpMedsController.text.isEmpty ? null : _intraOpMedsController.text,
+                        onChanged: (val) {
+                          setState(() {
+                            _intraOpMedsController.text = val ?? '';
+                          });
+                        },
+                        validator: (val) {
+                          final text = val ?? _intraOpMedsController.text;
+                          if (text.trim().isEmpty) return null;
+                          return _validateMedicationOrSubstanceText(
+                            text,
+                            'Meds Given',
+                            required: false,
+                            example: 'e.g. Propofol, Cefazolin',
+                          );
+                        },
+                      );
+
+                      final fluidsField = CustomDropdownSearch(
+                        label: 'IV Fluids',
+                        hint: 'Select or enter IV fluids',
+                        allowFreeText: true,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 60,
+                        inputFormatters: const [
+                          _IntraOpClinicalTextInputFormatter(maxChars: 60),
+                        ],
+                        dropdownItems: standardIntraOpIvFluids,
+                        value: _intraOpFluidsController.text.isEmpty ? null : _intraOpFluidsController.text,
+                        onChanged: (val) {
+                          setState(() {
+                            _intraOpFluidsController.text = val ?? '';
+                          });
+                        },
+                        validator: (val) {
+                          final text = val ?? _intraOpFluidsController.text;
+                          if (text.trim().isEmpty) return null;
+                          return _validateMedicationOrSubstanceText(
+                            text,
+                            'IV Fluids',
+                            required: false,
+                            example: 'e.g. Normal Saline, RL, None',
+                          );
+                        },
+                      );
+
+                      final bloodField = CustomDropdownSearch(
+                        label: 'Blood Products',
+                        hint: 'Select or enter blood products',
+                        allowFreeText: true,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 60,
+                        inputFormatters: const [
+                          _IntraOpClinicalTextInputFormatter(maxChars: 60),
+                        ],
+                        dropdownItems: standardBloodProducts,
+                        value: _intraOpBloodController.text.isEmpty ? null : _intraOpBloodController.text,
+                        onChanged: (val) {
+                          setState(() {
+                            _intraOpBloodController.text = val ?? '';
+                          });
+                        },
+                        validator: (val) {
+                          final text = val ?? _intraOpBloodController.text;
+                          if (text.trim().isEmpty) return null;
+                          return _validateMedicationOrSubstanceText(
+                            text,
+                            'Blood Products',
+                            required: false,
+                            example: 'e.g. PRBC, FFP, None',
+                          );
+                        },
+                      );
+
+                      final instrumentField = TextFormField(
+                        controller: _intraOpInstrumentController,
+                        keyboardType: TextInputType.number,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        maxLength: 5,
+                        inputFormatters: [
+                          _IntraOpCountInputFormatter(),
+                          LengthLimitingTextInputFormatter(5),
+                        ],
+                        validator: (val) {
+                          final trimmed = val?.trim() ?? '';
+                          if (trimmed.isEmpty) return null;
+                          if (!RegExp(r'^\d+$').hasMatch(trimmed)) {
+                            return 'Instrument count must be numeric digits only';
+                          }
+                          final count = int.tryParse(trimmed);
+                          if (count == null || count <= 0) {
+                            return 'Count must be a positive integer greater than 0';
+                          }
+                          return null;
+                        },
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'Instrument Count',
+                          prefixIcon: Icons.checklist_outlined,
+                          hintText: 'e.g. 24',
+                        ).copyWith(counterText: ''),
+                      );
+
+                      if (widget.isMobile) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            TextFormField(
-                              controller: _intraOpBpController,
-                              keyboardType: TextInputType.text,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              maxLength: 10,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(10),
-                              ],
-                              validator: (val) {
-                                if (val == null || val.trim().isEmpty) return 'Please enter BP';
-                                final trimmed = val.trim().replaceAll(RegExp(r'\s*mmHg$', caseSensitive: false), '').trim();
-                                if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d{2,3}(/\d{2,3})?$').hasMatch(trimmed)) {
-                                  return 'BP cannot contain letters or invalid symbols (e.g. 120/80)';
-                                }
-                                final parts = trimmed.split('/');
-                                final sys = int.tryParse(parts[0]);
-                                if (sys == null || sys < 50 || sys > 260) {
-                                  return 'Systolic BP must be 50–260 mmHg';
-                                }
-                                if (parts.length > 1) {
-                                  final dia = int.tryParse(parts[1]);
-                                  if (dia == null || dia < 30 || dia > 160) {
-                                    return 'Diastolic BP must be 30–160 mmHg';
-                                  }
-                                }
-                                return null;
-                              },
-                              decoration: AppTheme.standardInputDecoration(
-                                label: 'BP (mmHg)',
-                                prefixIcon: Icons.monitor_heart_outlined,
-                                hintText: 'e.g. 120/80',
-                              ).copyWith(counterText: ''),
-                            ),
+                            bpField,
                             const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _intraOpPulseController,
-                              keyboardType: TextInputType.number,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              maxLength: 6,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(6),
-                              ],
-                              validator: (val) {
-                                if (val == null || val.trim().isEmpty) return 'Please enter HR';
-                                final trimmed = val.trim().replaceAll(RegExp(r'\s*bpm$', caseSensitive: false), '').trim();
-                                if (!RegExp(r'^\d+$').hasMatch(trimmed)) return 'HR must be a valid numeric value';
-                                final n = int.tryParse(trimmed);
-                                if (n == null) return 'HR must be a valid number';
-                                if (n < 40 || n > 200) return 'HR must be between 40 and 200 bpm';
-                                return null;
-                              },
-                              decoration: AppTheme.standardInputDecoration(
-                                label: 'HR (bpm)',
-                                prefixIcon: Icons.favorite_outline,
-                                hintText: '40–200',
-                              ).copyWith(counterText: ''),
-                            ),
+                            hrField,
                             const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _intraOpTempController,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              maxLength: 8,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(8),
-                              ],
-                              validator: (val) {
-                                if (val == null || val.trim().isEmpty) return 'Please enter Temp';
-                                final trimmed = val.trim().replaceAll(RegExp(r'\s*°?F?$', caseSensitive: false), '').trim();
-                                if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d+(\.\d+)?$').hasMatch(trimmed)) {
-                                  return 'Temp must be a valid numeric value';
-                                }
-                                final n = double.tryParse(trimmed);
-                                if (n == null) return 'Temp must be a valid number';
-                                if (n < 90 || n > 115) return 'Temp must be 90–115 °F';
-                                return null;
-                              },
-                              decoration: AppTheme.standardInputDecoration(
-                                label: 'Temp (°F)',
-                                prefixIcon: Icons.thermostat_outlined,
-                                hintText: '90–115',
-                              ).copyWith(counterText: ''),
-                            ),
+                            tempField,
                             const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _intraOpSpo2Controller,
-                              keyboardType: TextInputType.number,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              maxLength: 6,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(6),
-                              ],
-                              validator: (val) {
-                                if (val == null || val.trim().isEmpty) return 'Please enter SpO2';
-                                final trimmed = val.trim().replaceAll(RegExp(r'\s*%$'), '').trim();
-                                if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d+$').hasMatch(trimmed)) {
-                                  return 'SpO2 must be a valid numeric percentage';
-                                }
-                                final n = int.tryParse(trimmed);
-                                if (n == null) return 'SpO2 must be a valid integer';
-                                if (n < 0 || n > 100) return 'SpO2 must be between 0 and 100%';
-                                return null;
-                              },
-                              decoration: AppTheme.standardInputDecoration(
-                                label: 'SpO2 (%)',
-                                prefixIcon: Icons.bloodtype_outlined,
-                                hintText: '0–100',
-                              ).copyWith(counterText: ''),
-                            ),
+                            spo2Field,
+                            const SizedBox(height: 12),
+                            medsField,
+                            const SizedBox(height: 12),
+                            fluidsField,
+                            const SizedBox(height: 12),
+                            bloodField,
+                            const SizedBox(height: 12),
+                            instrumentField,
                           ],
-                        )
-                      : Column(
+                        );
+                      } else {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _intraOpBpController,
-                                    keyboardType: TextInputType.text,
-                                    autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                    maxLength: 10,
-                                    inputFormatters: [
-                                      LengthLimitingTextInputFormatter(10),
-                                    ],
-                                    validator: (val) {
-                                      if (val == null || val.trim().isEmpty) return 'Please enter BP';
-                                      final trimmed = val.trim().replaceAll(RegExp(r'\s*mmHg$', caseSensitive: false), '').trim();
-                                      if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d{2,3}(/\d{2,3})?$').hasMatch(trimmed)) {
-                                        return 'BP cannot contain letters or invalid symbols (e.g. 120/80)';
-                                      }
-                                      final parts = trimmed.split('/');
-                                      final sys = int.tryParse(parts[0]);
-                                      if (sys == null || sys < 50 || sys > 260) {
-                                        return 'Systolic BP must be 50–260 mmHg';
-                                      }
-                                      if (parts.length > 1) {
-                                        final dia = int.tryParse(parts[1]);
-                                        if (dia == null || dia < 30 || dia > 160) {
-                                          return 'Diastolic BP must be 30–160 mmHg';
-                                        }
-                                      }
-                                      return null;
-                                    },
-                                    decoration: AppTheme.standardInputDecoration(
-                                      label: 'BP (mmHg)',
-                                      prefixIcon: Icons.monitor_heart_outlined,
-                                      hintText: 'e.g. 120/80',
-                                    ).copyWith(counterText: ''),
-                                  ),
-                                ),
+                                Expanded(child: bpField),
                                 const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _intraOpPulseController,
-                                    keyboardType: TextInputType.number,
-                                    autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                    maxLength: 6,
-                                    inputFormatters: [
-                                      LengthLimitingTextInputFormatter(6),
-                                    ],
-                                    validator: (val) {
-                                      if (val == null || val.trim().isEmpty) return 'Please enter HR';
-                                      final trimmed = val.trim().replaceAll(RegExp(r'\s*bpm$', caseSensitive: false), '').trim();
-                                      if (!RegExp(r'^\d+$').hasMatch(trimmed)) return 'HR must be a valid numeric value';
-                                      final n = int.tryParse(trimmed);
-                                      if (n == null) return 'HR must be a valid number';
-                                      if (n < 40 || n > 200) return 'HR must be between 40 and 200 bpm';
-                                      return null;
-                                    },
-                                    decoration: AppTheme.standardInputDecoration(
-                                      label: 'HR (bpm)',
-                                      prefixIcon: Icons.favorite_outline,
-                                      hintText: '40–200',
-                                    ).copyWith(counterText: ''),
-                                  ),
-                                ),
+                                Expanded(child: hrField),
                               ],
                             ),
                             const SizedBox(height: 12),
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _intraOpTempController,
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                    autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                    maxLength: 8,
-                                    inputFormatters: [
-                                      LengthLimitingTextInputFormatter(8),
-                                    ],
-                                    validator: (val) {
-                                      if (val == null || val.trim().isEmpty) return 'Please enter Temp';
-                                      final trimmed = val.trim().replaceAll(RegExp(r'\s*°?F?$', caseSensitive: false), '').trim();
-                                      if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d+(\.\d+)?$').hasMatch(trimmed)) {
-                                        return 'Temp must be a valid numeric value';
-                                      }
-                                      final n = double.tryParse(trimmed);
-                                      if (n == null) return 'Temp must be a valid number';
-                                      if (n < 90 || n > 115) return 'Temp must be 90–115 °F';
-                                      return null;
-                                    },
-                                    decoration: AppTheme.standardInputDecoration(
-                                      label: 'Temp (°F)',
-                                      prefixIcon: Icons.thermostat_outlined,
-                                      hintText: '90–115',
-                                    ).copyWith(counterText: ''),
-                                  ),
-                                ),
+                                Expanded(child: tempField),
                                 const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _intraOpSpo2Controller,
-                                    keyboardType: TextInputType.number,
-                                    autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                    maxLength: 6,
-                                    inputFormatters: [
-                                      LengthLimitingTextInputFormatter(6),
-                                    ],
-                                    validator: (val) {
-                                      if (val == null || val.trim().isEmpty) return 'Please enter SpO2';
-                                      final trimmed = val.trim().replaceAll(RegExp(r'\s*%$'), '').trim();
-                                      if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d+$').hasMatch(trimmed)) {
-                                        return 'SpO2 must be a valid numeric percentage';
-                                      }
-                                      final n = int.tryParse(trimmed);
-                                      if (n == null) return 'SpO2 must be a valid integer';
-                                      if (n < 0 || n > 100) return 'SpO2 must be between 0 and 100%';
-                                      return null;
-                                    },
-                                    decoration: AppTheme.standardInputDecoration(
-                                      label: 'SpO2 (%)',
-                                      prefixIcon: Icons.bloodtype_outlined,
-                                      hintText: '0–100',
-                                    ).copyWith(counterText: ''),
-                                  ),
-                                ),
+                                Expanded(child: spo2Field),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: medsField),
+                                const SizedBox(width: 8),
+                                Expanded(child: fluidsField),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: bloodField),
+                                const SizedBox(width: 8),
+                                Expanded(child: instrumentField),
                               ],
                             ),
                           ],
-                        ),
-                  const SizedBox(height: 12),
-                  widget.isMobile
-                      ? Column(
-                          children: [
-                            CustomDropdownSearch(
-                              label: 'Meds Given',
-                              hint: 'Select or enter meds given',
-                              allowFreeText: true,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              dropdownItems: standardIntraOpMeds,
-                              value: _intraOpMedsController.text.isEmpty ? null : _intraOpMedsController.text,
-                              onChanged: (val) {
-                                setState(() {
-                                  _intraOpMedsController.text = val ?? '';
-                                });
-                              },
-                              validator: (val) => _validateMedicationOrSubstanceText(
-                                val ?? _intraOpMedsController.text,
-                                'Meds Given',
-                                example: 'e.g. Propofol, Cefazolin',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            CustomDropdownSearch(
-                              label: 'IV Fluids',
-                              hint: 'Select or enter IV fluids',
-                              allowFreeText: true,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              dropdownItems: standardIntraOpIvFluids,
-                              value: _intraOpFluidsController.text.isEmpty ? null : _intraOpFluidsController.text,
-                              onChanged: (val) {
-                                setState(() {
-                                  _intraOpFluidsController.text = val ?? '';
-                                });
-                              },
-                              validator: (val) => _validateMedicationOrSubstanceText(
-                                val ?? _intraOpFluidsController.text,
-                                'IV Fluids',
-                                example: 'e.g. Normal Saline, RL, None',
-                              ),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(
-                              child: CustomDropdownSearch(
-                                label: 'Meds Given',
-                                hint: 'Select or enter meds given',
-                                allowFreeText: true,
-                                autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                dropdownItems: standardIntraOpMeds,
-                                value: _intraOpMedsController.text.isEmpty ? null : _intraOpMedsController.text,
-                                onChanged: (val) {
-                                  setState(() {
-                                    _intraOpMedsController.text = val ?? '';
-                                  });
-                                },
-                                validator: (val) => _validateMedicationOrSubstanceText(
-                                  val ?? _intraOpMedsController.text,
-                                  'Meds Given',
-                                  example: 'e.g. Propofol, Cefazolin',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: CustomDropdownSearch(
-                                label: 'IV Fluids',
-                                hint: 'Select or enter IV fluids',
-                                allowFreeText: true,
-                                autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                dropdownItems: standardIntraOpIvFluids,
-                                value: _intraOpFluidsController.text.isEmpty ? null : _intraOpFluidsController.text,
-                                onChanged: (val) {
-                                  setState(() {
-                                    _intraOpFluidsController.text = val ?? '';
-                                  });
-                                },
-                                validator: (val) => _validateMedicationOrSubstanceText(
-                                  val ?? _intraOpFluidsController.text,
-                                  'IV Fluids',
-                                  example: 'e.g. Normal Saline, RL, None',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                  const SizedBox(height: 12),
-                  widget.isMobile
-                      ? Column(
-                          children: [
-                            CustomDropdownSearch(
-                              label: 'Blood Products',
-                              hint: 'Select or enter blood products',
-                              allowFreeText: true,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              dropdownItems: standardBloodProducts,
-                              value: _intraOpBloodController.text.isEmpty ? null : _intraOpBloodController.text,
-                              onChanged: (val) {
-                                setState(() {
-                                  _intraOpBloodController.text = val ?? '';
-                                });
-                              },
-                              validator: (val) => _validateMedicationOrSubstanceText(
-                                val ?? _intraOpBloodController.text,
-                                'Blood Products',
-                                example: 'e.g. PRBC, FFP, None',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _intraOpInstrumentController,
-                              keyboardType: TextInputType.number,
-                              autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                              maxLength: 10,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(10),
-                              ],
-                              validator: (val) {
-                                if (val == null || val.trim().isEmpty) return 'Please enter instrument count';
-                                final trimmed = val.trim();
-                                if (!RegExp(r'^\d+$').hasMatch(trimmed)) {
-                                  return 'Instrument count must be numeric digits only';
-                                }
-                                final count = int.tryParse(trimmed);
-                                if (count == null || count <= 0) {
-                                  return 'Count must be a positive integer greater than 0';
-                                }
-                                return null;
-                              },
-                              decoration: AppTheme.standardInputDecoration(
-                                label: 'Instrument Count',
-                                prefixIcon: Icons.checklist_outlined,
-                                hintText: 'e.g. 24',
-                              ).copyWith(counterText: ''),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(
-                              child: CustomDropdownSearch(
-                                label: 'Blood Products',
-                                hint: 'Select or enter blood products',
-                                allowFreeText: true,
-                                autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                dropdownItems: standardBloodProducts,
-                                value: _intraOpBloodController.text.isEmpty ? null : _intraOpBloodController.text,
-                                onChanged: (val) {
-                                  setState(() {
-                                    _intraOpBloodController.text = val ?? '';
-                                  });
-                                },
-                                validator: (val) => _validateMedicationOrSubstanceText(
-                                  val ?? _intraOpBloodController.text,
-                                  'Blood Products',
-                                  example: 'e.g. PRBC, FFP, None',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _intraOpInstrumentController,
-                                keyboardType: TextInputType.number,
-                                autovalidateMode: _intraOpVitalsAutovalidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
-                                maxLength: 10,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(10),
-                                ],
-                                validator: (val) {
-                                  if (val == null || val.trim().isEmpty) return 'Please enter instrument count';
-                                  final trimmed = val.trim();
-                                  if (!RegExp(r'^\d+$').hasMatch(trimmed)) {
-                                    return 'Instrument count must be numeric digits only';
-                                  }
-                                  final count = int.tryParse(trimmed);
-                                  if (count == null || count <= 0) {
-                                    return 'Count must be a positive integer greater than 0';
-                                  }
-                                  return null;
-                                },
-                                decoration: AppTheme.standardInputDecoration(
-                                  label: 'Instrument Count',
-                                  prefixIcon: Icons.checklist_outlined,
-                                  hintText: 'e.g. 24',
-                                ).copyWith(counterText: ''),
-                              ),
-                            ),
-                          ],
-                        ),
+                        );
+                      }
+                    },
+                  ),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
                     onPressed: () {
@@ -10829,6 +10835,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     label: const Text('Record Vitals & Log Entry'),
                     style: AppTheme.secondaryButton,
                   ),
+                  const SizedBox(height: 16),
+                  _buildStep6IntraOpLogSection(otCase),
                 ],
               ),
             ),
@@ -12334,16 +12342,22 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header with sorting toggle and count
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.history_toggle_off, color: AppTheme.primaryColor, size: 20),
                   const SizedBox(width: 8),
-                  Text(
-                    'Audit Trail & Workflow History (${logs.length} events)',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                  Flexible(
+                    child: Text(
+                      'Audit Trail & Workflow History (${logs.length} events)',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                    ),
                   ),
                 ],
               ),
@@ -12486,20 +12500,34 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                         ],
                                       ),
                                       const SizedBox(height: 6),
-                                      Row(
+                                      Wrap(
+                                        spacing: 12,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          const Icon(Icons.person_outline, size: 12, color: Color(0xFF64748B)),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'User: ${log.actorName} (${log.role})',
-                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.person_outline, size: 12, color: Color(0xFF64748B)),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  'User: ${log.actorName} (${log.role})',
+                                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                          const SizedBox(width: 12),
-                                          const Icon(Icons.schedule, size: 12, color: Color(0xFF64748B)),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            DateFormat('dd/MM/yyyy • hh:mm a').format(log.timestamp),
-                                            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.schedule, size: 12, color: Color(0xFF64748B)),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                DateFormat('dd/MM/yyyy • hh:mm a').format(log.timestamp),
+                                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
@@ -13910,7 +13938,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 // ── AI DICTATION ASSISTANT DIALOG WIDGET ──────────────────────────────
 
 class OtDictationDialog extends StatefulWidget {
-  const OtDictationDialog({Key? key}) : super(key: key);
+  final String? initialSection;
+  const OtDictationDialog({Key? key, this.initialSection}) : super(key: key);
 
   @override
   State<OtDictationDialog> createState() => _OtDictationDialogState();
@@ -14125,7 +14154,10 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
             ),
             IconButton(
               icon: const Icon(Icons.close),
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                ModalHistoryHelper.skipNextHistoryBack();
+                Navigator.pop(context);
+              },
             )
           ],
         ),
@@ -14251,7 +14283,10 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             OutlinedButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                ModalHistoryHelper.skipNextHistoryBack();
+                Navigator.pop(context);
+              },
               style: AppTheme.cancelButton,
               child: const Text('Cancel'),
             ),
@@ -14280,8 +14315,11 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
   }
 
   Widget _buildReviewView(ThemeData theme) {
-    final section = _parsedResult!['section'] as String;
-    final fields = _parsedResult!['fields'] as Map<String, dynamic>;
+    final parsedSec = _parsedResult?['section']?.toString();
+    final section = (parsedSec != null && parsedSec.isNotEmpty && parsedSec != 'unknown')
+        ? parsedSec
+        : (widget.initialSection ?? 'surgery_procedure');
+    final fields = (_parsedResult?['fields'] as Map<String, dynamic>?) ?? {};
     final hasFields = fields.values.any((v) => v != null);
 
     return Column(
@@ -14303,7 +14341,10 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
             ),
             IconButton(
               icon: const Icon(Icons.close),
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                ModalHistoryHelper.skipNextHistoryBack();
+                Navigator.pop(context);
+              },
             )
           ],
         ),
@@ -14407,7 +14448,10 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
             Row(
               children: [
                 OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(context);
+                  },
                   style: AppTheme.cancelButton,
                   child: const Text('Cancel'),
                 ),
@@ -14420,6 +14464,7 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
                         appliedFields[k] = v;
                       }
                     });
+                    ModalHistoryHelper.skipNextHistoryBack();
                     Navigator.pop(context, {
                       'section': section,
                       'fields': appliedFields,
@@ -14440,5 +14485,94 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
         )
       ],
     );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CUSTOM ON-INPUT FORMATTERS FOR INTRA-OPERATIVE VITALS & CLINICAL FIELDS
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _IntraOpBpInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    // Allow only digits and slash
+    if (!RegExp(r'^[\d/]*$').hasMatch(text)) return oldValue;
+    // Disallow leading slash
+    if (text.startsWith('/')) return oldValue;
+    // Disallow more than one slash
+    if ('/'.allMatches(text).length > 1) return oldValue;
+    final parts = text.split('/');
+    // Max 3 digits for systolic
+    if (parts[0].length > 3) return oldValue;
+    // Max 3 digits for diastolic
+    if (parts.length > 1 && parts[1].length > 3) return oldValue;
+    return newValue;
+  }
+}
+
+class _IntraOpPulseInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    if (!RegExp(r'^\d*$').hasMatch(text)) return oldValue;
+    if (text.length > 3) return oldValue;
+    return newValue;
+  }
+}
+
+class _IntraOpTempInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    if (!RegExp(r'^[\d.]*$').hasMatch(text)) return oldValue;
+    if (text.startsWith('.')) return oldValue;
+    if ('.'.allMatches(text).length > 1) return oldValue;
+    final parts = text.split('.');
+    if (parts[0].length > 3) return oldValue;
+    if (parts.length > 1 && parts[1].length > 2) return oldValue;
+    return newValue;
+  }
+}
+
+class _IntraOpSpo2InputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    if (!RegExp(r'^\d*$').hasMatch(text)) return oldValue;
+    if (text.length > 3) return oldValue;
+    final val = int.tryParse(text);
+    if (val != null && val > 100) return oldValue;
+    return newValue;
+  }
+}
+
+class _IntraOpClinicalTextInputFormatter extends TextInputFormatter {
+  final int maxChars;
+  const _IntraOpClinicalTextInputFormatter({this.maxChars = 60});
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    // Disallow special characters like @, #, $, %, ^, &, *, !
+    if (!RegExp(r'^[a-zA-Z0-9\s.,/\-+%()]*$').hasMatch(text)) return oldValue;
+    if (text.length > maxChars) return oldValue;
+    return newValue;
+  }
+}
+
+class _IntraOpCountInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.isEmpty) return newValue;
+    if (!RegExp(r'^\d*$').hasMatch(text)) return oldValue;
+    if (text.length > 5) return oldValue;
+    return newValue;
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../utils/app_theme.dart';
 import '../utils/receipt_printer.dart';
+import '../utils/modal_history_helper.dart';
 import '../controllers/billing_controller.dart';
 
 /// Professional, reusable dialog for displaying an official itemized hospital receipt
@@ -58,6 +59,11 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
   void initState() {
     super.initState();
     _loadInvoice();
+  }
+
+  void _closeDialog() {
+    ModalHistoryHelper.skipNextHistoryBack();
+    Navigator.of(context).pop();
   }
 
   @override
@@ -202,7 +208,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.close, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeDialog,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             tooltip: 'Close',
@@ -554,21 +560,14 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 30,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.tag, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 2),
-                              Text(
-                                '#',
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11),
-                              ),
-                            ],
+                          width: 24,
+                          child: Text(
+                            '#',
+                            style: AppTheme.tableHeadingTextStyle(context, fontSize: 11),
                           ),
                         ),
                         Expanded(
-                          flex: 5,
+                          flex: 4,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -585,19 +584,14 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                           ),
                         ),
                         Expanded(
-                          flex: 1,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.format_list_numbered, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Qty',
-                                textAlign: TextAlign.center,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.center),
-                              ),
-                            ],
+                          flex: 2,
+                          child: Center(
+                            child: Text(
+                              'Qty',
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.center),
+                            ),
                           ),
                         ),
                         Expanded(
@@ -606,12 +600,15 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(Icons.currency_rupee, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
+                              Icon(Icons.currency_rupee, size: 11, color: AppTheme.getTableHeadingIconColor(context)),
                               const SizedBox(width: 2),
-                              Text(
-                                'Rate',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                              Flexible(
+                                child: Text(
+                                  'Rate',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                                ),
                               ),
                             ],
                           ),
@@ -622,12 +619,15 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(Icons.payments_outlined, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Subtotal',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                              Icon(Icons.payments_outlined, size: 11, color: AppTheme.getTableHeadingIconColor(context)),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  'Subtotal',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                                ),
                               ),
                             ],
                           ),
@@ -662,16 +662,16 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                         ),
                         child: Row(
                           children: [
-                            SizedBox(width: 30, child: Text('${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
+                            SizedBox(width: 24, child: Text('${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
                             Expanded(
-                              flex: 5,
+                              flex: 4,
                               child: Text(
                                 itemName,
                                 style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
                               ),
                             ),
                             Expanded(
-                              flex: 1,
+                              flex: 2,
                               child: Text(
                                 '$qty',
                                 textAlign: TextAlign.center,
@@ -997,7 +997,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
     if (_isLoading || _errorMessage != null || _invoiceData == null) {
       return [
         OutlinedButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _closeDialog,
           child: const Text('Close'),
         ),
       ];
@@ -1021,7 +1021,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         runSpacing: 8,
         children: [
           OutlinedButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeDialog,
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF64748B),
               side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),

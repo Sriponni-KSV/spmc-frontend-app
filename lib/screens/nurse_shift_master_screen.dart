@@ -906,17 +906,20 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                                   ],
                                 ),
                               ),
-                              const PopupMenuDivider(),
-                              const PopupMenuItem(
-                                value: 'delete',
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.delete_outline, size: 16, color: Color(0xFFDC2626)),
-                                    SizedBox(width: 8),
-                                    Text('Delete Shift', style: TextStyle(fontSize: 12.5, color: Color(0xFFDC2626))),
-                                  ],
+                              if (!['morning', 'evening', 'night'].contains(shift.name.trim().toLowerCase()) &&
+                                  !['MOR', 'EVE', 'NIG'].contains(shift.code.trim().toUpperCase())) ...[
+                                const PopupMenuDivider(),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.delete_outline, size: 16, color: Color(0xFFDC2626)),
+                                      SizedBox(width: 8),
+                                      Text('Delete Shift', style: TextStyle(fontSize: 12.5, color: Color(0xFFDC2626))),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ],
@@ -1020,13 +1023,15 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                     tooltip: s.isOperational ? 'Deactivate' : 'Activate',
                     onPressed: () => _handleToggleStatus(s),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    tooltip: 'Delete',
-                    onPressed: () => _handleDeleteShift(s),
-                  ),
+                  if (!['morning', 'evening', 'night'].contains(s.name.trim().toLowerCase()) &&
+                      !['MOR', 'EVE', 'NIG'].contains(s.code.trim().toUpperCase()))
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                      tooltip: 'Delete',
+                      onPressed: () => _handleDeleteShift(s),
+                    ),
                 ],
               ),
             ],
@@ -1804,6 +1809,16 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
 
   // ─── DELETE SHIFT ────────────────────────────────────────────────────────────
   void _handleDeleteShift(NurseShiftModel shift) async {
+    final sName = shift.name.trim().toLowerCase();
+    final sCode = shift.code.trim().toUpperCase();
+    if (['morning', 'evening', 'night'].contains(sName) || ['mor', 'eve', 'nig'].contains(sCode.toLowerCase())) {
+      _showNotification(
+        'Predefined main shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.',
+        isSuccess: false,
+      );
+      return;
+    }
+
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

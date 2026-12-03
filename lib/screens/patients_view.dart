@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../core/routes/route_constants.dart';
 import '../widgets/custom_dropdown_search.dart';
 import '../utils/app_theme.dart';
 import 'package:flutter/services.dart';
@@ -65,6 +66,7 @@ class _PatientsViewState extends State<PatientsView> {
   String _selectedStatus = 'All Status';
   int _currentPage = 0;
   final int _itemsPerPage = 10;
+  bool _isNavigating = false;
 
   @override
   void initState() {
@@ -83,29 +85,122 @@ class _PatientsViewState extends State<PatientsView> {
     }
   }
 
+  void _resetNavigationGuard() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _isNavigating = false;
+    });
+  }
+
+  void _navigateSafely(
+    String route, {
+    Object? extra,
+    VoidCallback? fallback,
+  }) {
+    try {
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        router.go(route, extra: extra);
+        return;
+      }
+    } catch (e) {
+      debugPrint('Navigation error for $route: $e');
+    }
+    if (!mounted) return;
+    if (fallback != null) {
+      fallback();
+      return;
+    }
+    try {
+      GoRouter.maybeOf(context)?.go(AppRoutes.adminDashboard);
+    } catch (_) {
+      setState(() => _selectedPatient = null);
+    }
+  }
+
+  String _currentLocationSafely() {
+    try {
+      return GoRouterState.of(context).matchedLocation;
+    } catch (_) {
+      try {
+        return GoRouter.maybeOf(context)
+                ?.routerDelegate
+                .currentConfiguration
+                .uri
+                .path ??
+            '';
+      } catch (_) {
+        return '';
+      }
+    }
+  }
+
   void _viewPatient(PatientModel patient) {
-    final path = GoRouterState.of(context).matchedLocation;
-    if (path.startsWith('/nurse')) {
-      context.go('/nurse/patients/view', extra: patient);
-    } else if (path.startsWith('/reception')) {
-      context.go('/reception/patients/view', extra: patient);
-    } else if (path.startsWith('/admin')) {
-      context.go('/admin/patients/view', extra: patient);
-    } else {
-      setState(() => _selectedPatient = patient);
+    if (_isNavigating || !mounted) return;
+    _isNavigating = true;
+    try {
+      final path = _currentLocationSafely();
+      if (path.startsWith('/nurse')) {
+        _navigateSafely(
+          AppRoutes.nurseViewPatient,
+          extra: patient,
+          fallback: () => setState(() => _selectedPatient = patient),
+        );
+      } else if (path.startsWith('/reception')) {
+        _navigateSafely(
+          '/reception/patients/view',
+          extra: patient,
+          fallback: () => setState(() => _selectedPatient = patient),
+        );
+      } else if (path.startsWith('/admin')) {
+        _navigateSafely(
+          AppRoutes.adminViewPatient,
+          extra: patient,
+          fallback: () => setState(() => _selectedPatient = patient),
+        );
+      } else {
+        setState(() => _selectedPatient = patient);
+      }
+    } finally {
+      _resetNavigationGuard();
     }
   }
 
   void _goBack() {
-    final path = GoRouterState.of(context).matchedLocation;
-    if (path == '/nurse/patients/view') {
-      context.go('/nurse/patients');
-    } else if (path == '/reception/patients/view') {
-      context.go('/reception/patients');
-    } else if (path == '/admin/patients/view') {
-      context.go('/admin/patients');
-    } else {
-      setState(() => _selectedPatient = null);
+    if (_isNavigating || !mounted) return;
+    _isNavigating = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+
+      final path = _currentLocationSafely();
+      if (path == AppRoutes.nurseViewPatient) {
+        _navigateSafely(
+          AppRoutes.nursePatients,
+          fallback: () => setState(() => _selectedPatient = null),
+        );
+      } else if (path == '/reception/patients/view') {
+        _navigateSafely(
+          '/reception/patients',
+          fallback: () => setState(() => _selectedPatient = null),
+        );
+      } else if (path == AppRoutes.adminViewPatient) {
+        setState(() => _selectedPatient = null);
+        _navigateSafely(
+          AppRoutes.adminPatients,
+          fallback: () => _navigateSafely(
+            AppRoutes.adminDashboard,
+            fallback: () => setState(() => _selectedPatient = null),
+          ),
+        );
+      } else if (_selectedPatient != null) {
+        setState(() => _selectedPatient = null);
+      } else if (path.startsWith('/admin')) {
+        _navigateSafely(AppRoutes.adminDashboard);
+      }
+    } finally {
+      _resetNavigationGuard();
     }
   }
 
@@ -197,11 +292,16 @@ class _PatientsViewState extends State<PatientsView> {
 
     EdgeInsets padding;
     if (isMobile) {
-      padding = EdgeInsets.all(isSmallMobile ? 10.0 : 12.0);
+      padding = EdgeInsets.fromLTRB(
+        isSmallMobile ? 10.0 : 12.0,
+        10.0,
+        isSmallMobile ? 10.0 : 12.0,
+        84.0,
+      );
     } else if (isTablet) {
-      padding = const EdgeInsets.all(16.0);
+      padding = const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 84.0);
     } else {
-      padding = const EdgeInsets.all(24.0);
+      padding = const EdgeInsets.fromLTRB(20.0, 14.0, 20.0, 84.0);
     }
 
     final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -221,21 +321,21 @@ class _PatientsViewState extends State<PatientsView> {
 
     final List<Widget> children = [
       _buildPatientsHeader(isMobile, isTablet),
-      const SizedBox(height: 16),
+      const SizedBox(height: 10),
       _buildPatientsSearch(isMobile, isTablet),
       if (_isFilterVisible) ...[
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         _buildFilterPanel(isMobile, isTablet),
       ],
       if (!hideRecentAndQuick) ...[
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         _buildRecentPatientsHeader(isMobile),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _buildRecentPatientsRow(isMobile, isTablet),
       ],
-      const SizedBox(height: 24),
+      const SizedBox(height: 16),
       _buildTableHeading(isMobile),
-      const SizedBox(height: 12),
+      const SizedBox(height: 10),
       _buildPatientsTable(isMobile, isTablet),
     ];
 
@@ -276,69 +376,37 @@ class _PatientsViewState extends State<PatientsView> {
 
   Widget _buildPatientsHeader(bool isMobile, bool isTablet) {
     final user = Provider.of<AuthProvider>(context, listen: false).user;
-    final double fontSize = isMobile ? 20 : (isTablet ? 24 : 28);
-    final double subtitleSize = isMobile ? 11 : (isTablet ? 12 : 14);
-
-    if (isMobile) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            context.tr('patients', fallback: 'Patients'),
-            style: const TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.textPrimaryColor,
-              letterSpacing: -1,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            context.tr('manage_patient_records', fallback: 'Manage patient records and hospital information'),
-            style: const TextStyle(color: AppTheme.textSecondaryColor, fontSize: 13),
-          ),
-          const SizedBox(height: 16),
-          if (user?.hasPermission('add_patient') ?? false)
-            ElevatedButton.icon(
-              onPressed: widget.onRegisterPatient,
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(
-                context.tr('new_patient_registration', fallback: 'New Patient Registration'),
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.dangerColor,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 54),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-        ],
-      );
-    }
+    final bool canAddPatient = user?.hasPermission('add_patient') ?? false;
+    final double fontSize = isMobile ? 22 : (isTablet ? 22 : 24);
+    final double subtitleSize = isMobile ? 11.5 : 12.5;
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                context.tr('patient_records', fallback: 'Patients'),
+                isMobile
+                    ? context.tr('patients', fallback: 'Patients')
+                    : context.tr('patient_records', fallback: 'Patients'),
                 style: TextStyle(
                   fontSize: fontSize,
                   fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimaryColor,
+                  letterSpacing: -0.5,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
-                context.tr('manage_patient_records', fallback: 'Manage patient records and information'),
+                context.tr(
+                  'manage_patient_records',
+                  fallback: 'Manage patient records and hospital information',
+                ),
                 style: TextStyle(
                   color: AppTheme.textSecondaryColor,
                   fontSize: subtitleSize,
@@ -349,24 +417,30 @@ class _PatientsViewState extends State<PatientsView> {
             ],
           ),
         ),
-        if (user?.hasPermission('add_patient') ?? false)
+        if (canAddPatient) ...[
+          const SizedBox(width: 12),
           ElevatedButton.icon(
             onPressed: widget.onRegisterPatient,
-            icon: const Icon(Icons.add, size: 20),
-            label: Text(context.tr('new_patient', fallback: 'New Patient')),
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(
+              context.tr('new_patient', fallback: 'New Patient'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.dangerColor,
               foregroundColor: Colors.white,
-              minimumSize: Size(isTablet ? 100 : 120, 48),
+              elevation: 0,
+              minimumSize: Size(isMobile ? 0 : 110, isMobile ? 38 : 40),
               padding: EdgeInsets.symmetric(
-                horizontal: isTablet ? 16 : 24,
-                vertical: 12,
+                horizontal: isMobile ? 12 : 16,
+                vertical: 8,
               ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
           ),
+        ],
       ],
     );
   }
@@ -377,263 +451,147 @@ class _PatientsViewState extends State<PatientsView> {
       'Admin',
       'Super Admin',
     ].contains(user?.role);
+    final bool showQuickRegister =
+        !hideRecentAndQuick && (user?.hasPermission('add_patient') ?? false);
+
+    final Widget searchField = Container(
+      height: 42,
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.search,
+            color: AppTheme.primaryColor,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: (val) => setState(() {
+                _searchQuery = val;
+                _currentPage = 0;
+              }),
+              style: TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.getTextPrimaryColor(context),
+              ),
+              decoration: InputDecoration(
+                hintText: context.tr(
+                  'search_patients_hint',
+                  fallback: 'Search by Patient ID, name, or mobile number...',
+                ),
+                hintStyle: const TextStyle(
+                  color: AppTheme.textSecondaryColor,
+                  fontSize: 13,
+                  fontWeight: FontWeight.normal,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          if (_searchCtrl.text.isNotEmpty)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () {
+                  _searchCtrl.clear();
+                  setState(() {
+                    _searchQuery = '';
+                    _currentPage = 0;
+                  });
+                },
+                child: const Padding(
+                  padding: EdgeInsets.only(left: 6),
+                  child: Icon(
+                    Icons.close,
+                    size: 16,
+                    color: AppTheme.textSecondaryColor,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    final Widget quickRegisterButton = ElevatedButton.icon(
+      onPressed: () => _showQuickRegisterDialog(context),
+      icon: const Icon(Icons.flash_on, size: 16),
+      label: Text(
+        context.tr('register_patient', fallback: 'Quick Register'),
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        overflow: TextOverflow.ellipsis,
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: const Color(0xFF0D5D9A),
+        foregroundColor: Colors.white,
+        minimumSize: Size(isMobile ? 0 : 128, isMobile ? 38 : 42),
+        padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+        elevation: 0,
+      ),
+    );
+
+    final Widget filterButton = ElevatedButton.icon(
+      onPressed: _toggleFilterVisibility,
+      icon: Icon(
+        _isFilterVisible ? Icons.filter_list_off : Icons.filter_list,
+        size: 16,
+        color: _isFilterVisible ? AppTheme.primaryColor : null,
+      ),
+      label: Text(
+        context.tr('filter', fallback: 'Filter'),
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: _isFilterVisible ? AppTheme.primaryColor : null,
+        ),
+        overflow: TextOverflow.ellipsis,
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: _isFilterVisible
+            ? AppTheme.primaryColor.withOpacity(0.08)
+            : AppTheme.getCardColor(context),
+        foregroundColor: AppTheme.getTextPrimaryColor(context),
+        minimumSize: Size(isMobile ? 0 : 96, isMobile ? 38 : 42),
+        padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: _isFilterVisible
+                ? AppTheme.primaryColor
+                : AppTheme.getBorderColor(context),
+          ),
+        ),
+        elevation: 0,
+      ),
+    );
+
     if (isMobile) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            height: 54,
-            decoration: BoxDecoration(
-              color: AppTheme.getCardColor(context),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.getBorderColor(context)),
-              boxShadow: AppTheme.isDark(context)
-                  ? []
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.03),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.search,
-                  color: AppTheme.primaryColor,
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (val) => setState(() {
-                      _searchQuery = val;
-                      _currentPage = 0;
-                    }),
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.getTextPrimaryColor(context),
-                    ),
-                    decoration: InputDecoration(
-                      hintText: context.tr('search_patients_hint', fallback: 'Search by Patient ID, name, or phone...'),
-                      hintStyle: const TextStyle(
-                        color: AppTheme.textSecondaryColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.normal,
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                if (_searchCtrl.text.isNotEmpty)
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () {
-                        _searchCtrl.clear();
-                        setState(() {
-                          _searchQuery = '';
-                          _currentPage = 0;
-                        });
-                      },
-                      child: const Icon(
-                        Icons.close,
-                        size: 18,
-                        color: AppTheme.textSecondaryColor,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              if (!hideRecentAndQuick &&
-                  (user?.hasPermission('add_patient') ?? false))
-                SizedBox(
-                  width: MediaQuery.of(context).size.width < 450
-                      ? double.infinity
-                      : (MediaQuery.of(context).size.width - 34) / 2,
-                  child: ElevatedButton.icon(
-                    onPressed: () => _showQuickRegisterDialog(context),
-                    icon: const Icon(Icons.flash_on, size: 16),
-                    label: Text(
-                      context.tr('register_patient', fallback: 'Quick Register'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0D5D9A),
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      elevation: 0,
-                    ),
-                  ),
-                ),
-              SizedBox(
-                width: MediaQuery.of(context).size.width < 450
-                    ? double.infinity
-                    : (MediaQuery.of(context).size.width - 34) / 2,
-                child: ElevatedButton.icon(
-                  onPressed: _toggleFilterVisibility,
-                  icon: Icon(
-                    _isFilterVisible
-                        ? Icons.filter_list_off
-                        : Icons.filter_list,
-                    size: 16,
-                  ),
-                  label: Text(context.tr('filter', fallback: 'Filter'), style: const TextStyle(fontSize: 13)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.getCardColor(context),
-                    foregroundColor: AppTheme.getTextPrimaryColor(context),
-                    minimumSize: const Size(0, 48),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    elevation: 0,
-                    side: BorderSide(color: AppTheme.getBorderColor(context)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
-    }
-
-    if (isTablet) {
-      return Column(
-        children: [
+          searchField,
+          const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(
-                flex: 3,
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: AppTheme.getCardColor(context),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.getBorderColor(context)),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.search,
-                        color: AppTheme.getTextSecondaryColor(context),
-                        size: 18,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchCtrl,
-                          onChanged: (val) => setState(() {
-                            _searchQuery = val;
-                            _currentPage = 0;
-                          }),
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.getTextPrimaryColor(context),
-                          ),
-                          decoration: InputDecoration(
-                            hintText:
-                                context.tr('search_patients_hint', fallback: 'Search by Patient ID, name, mobile number...'),
-                            hintStyle: const TextStyle(
-                              color: AppTheme.textSecondaryColor,
-                              fontSize: 13,
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ),
-                      if (_searchCtrl.text.isNotEmpty)
-                        MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            onTap: () {
-                              _searchCtrl.clear();
-                              setState(() {
-                                _searchQuery = '';
-                                _currentPage = 0;
-                              });
-                            },
-                            child: const Padding(
-                              padding: EdgeInsets.only(left: 6),
-                              child: Icon(
-                                Icons.close,
-                                size: 16,
-                                color: AppTheme.textSecondaryColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              if (!hideRecentAndQuick &&
-                  (user?.hasPermission('add_patient') ?? false))
-                ElevatedButton.icon(
-                  onPressed: () => _showQuickRegisterDialog(context),
-                  icon: const Icon(Icons.flash_on, size: 16),
-                  label: Text(
-                    context.tr('register_patient', fallback: 'Quick Register'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0D5D9A),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(130, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                onPressed: () =>
-                    _toggleFilterVisibility(),
-                icon: Icon(
-                  _isFilterVisible ? Icons.filter_list_off : Icons.filter_list,
-                  size: 16,
-                ),
-                label: Text(context.tr('filter', fallback: 'Filter'), style: const TextStyle(fontSize: 12)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.getCardColor(context),
-                  foregroundColor: AppTheme.getTextPrimaryColor(context),
-                  minimumSize: const Size(100, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(color: AppTheme.getBorderColor(context)),
-                  ),
-                  elevation: 0,
-                ),
-              ),
+              if (showQuickRegister) ...[
+                Expanded(child: quickRegisterButton),
+                const SizedBox(width: 8),
+              ],
+              Expanded(child: filterButton),
             ],
           ),
         ],
@@ -642,118 +600,13 @@ class _PatientsViewState extends State<PatientsView> {
 
     return Row(
       children: [
-        Expanded(
-          flex: 4,
-          child: Container(
-            height: 52,
-            decoration: BoxDecoration(
-              color: AppTheme.getCardColor(context),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.getBorderColor(context)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.search,
-                  color: AppTheme.primaryColor,
-                  size: 22,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: (val) => setState(() {
-                      _searchQuery = val;
-                      _currentPage = 0;
-                    }),
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppTheme.getTextPrimaryColor(context),
-                    ),
-                    decoration: InputDecoration(
-                      hintText:
-                          context.tr('search_patients_hint', fallback: 'Search by Patient ID, name, or mobile number...'),
-                      hintStyle: const TextStyle(
-                        color: AppTheme.textSecondaryColor,
-                        fontSize: 14,
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                if (_searchCtrl.text.isNotEmpty)
-                  MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () {
-                        _searchCtrl.clear();
-                        setState(() {
-                          _searchQuery = '';
-                          _currentPage = 0;
-                        });
-                      },
-                      child: const Padding(
-                        padding: EdgeInsets.only(left: 8),
-                        child: Icon(
-                          Icons.close,
-                          size: 18,
-                          color: AppTheme.textSecondaryColor,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        if (!hideRecentAndQuick &&
-            (user?.hasPermission('add_patient') ?? false))
-          ElevatedButton.icon(
-            onPressed: () => _showQuickRegisterDialog(context),
-            icon: const Icon(Icons.flash_on, size: 18),
-            label: Text(
-              context.tr('register_patient', fallback: 'Quick Register'),
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0D5D9A),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(160, 52),
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              elevation: 0,
-            ),
-          ),
-        const SizedBox(width: 12),
-        ElevatedButton.icon(
-          onPressed: _toggleFilterVisibility,
-          icon: Icon(
-            _isFilterVisible ? Icons.filter_list_off : Icons.filter_list,
-            size: 18,
-          ),
-          label: Text(
-            context.tr('filter', fallback: 'Filter'),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.getCardColor(context),
-            foregroundColor: AppTheme.getTextPrimaryColor(context),
-            minimumSize: const Size(120, 52),
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: AppTheme.getBorderColor(context)),
-            ),
-            elevation: 0,
-          ),
-        ),
+        Expanded(child: searchField),
+        if (showQuickRegister) ...[
+          const SizedBox(width: 8),
+          quickRegisterButton,
+        ],
+        const SizedBox(width: 8),
+        filterButton,
       ],
     );
   }
@@ -774,18 +627,15 @@ class _PatientsViewState extends State<PatientsView> {
     }
 
     final recentPatients = widget.patients.take(3).toList();
-    List<Widget> cards = [];
     final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
 
-    for (int i = 0; i < recentPatients.length; i++) {
-      final patient = recentPatients[i];
+    final List<Widget> cardWidgets = recentPatients.map((patient) {
       final String name = patient.name;
       final String displayName = TamilTransliterationHelper.formatName(
         name,
         isTamil: isTamil,
         showBoth: true,
       );
-      final String age = patient.age.toString();
       final String gender = _formatGender(context, patient.gender);
 
       String initials = '?';
@@ -801,61 +651,55 @@ class _PatientsViewState extends State<PatientsView> {
         }
       }
 
-      cards.add(
-        isMobile
-            ? SizedBox(
-                width: 240,
-                child: PatientInfoCard(
-                  name: displayName,
-                  info: '${patient.shortDisplayAge} • $gender',
-                  initials: initials,
-                  tags: patient.isQuickRegister ? [context.tr('quick_tag', fallback: 'Quick')] : [],
-                  onView: () => _viewPatient(patient),
-                  onBook: () => widget.onBookAppointment(patient),
-                ),
-              )
-            : isTablet
-            ? SizedBox(
-                width: 280,
-                child: PatientInfoCard(
-                  name: displayName,
-                  info: '${patient.shortDisplayAge} • $gender',
-                  initials: initials,
-                  tags: patient.isQuickRegister ? [context.tr('quick_tag', fallback: 'Quick')] : [],
-                  onView: () => _viewPatient(patient),
-                  onBook: () => widget.onBookAppointment(patient),
-                ),
-              )
-            : PatientInfoCard(
-                name: displayName,
-                info: '${patient.shortDisplayAge} • $gender',
-                initials: initials,
-                tags: patient.isQuickRegister ? [context.tr('quick_tag', fallback: 'Quick')] : [],
-                onView: () => _viewPatient(patient),
-                onBook: () => widget.onBookAppointment(patient),
-              ),
+      return PatientInfoCard(
+        name: displayName,
+        info: '${patient.shortDisplayAge} • $gender',
+        initials: initials,
+        tags: patient.isQuickRegister
+            ? [context.tr('quick_tag', fallback: 'Quick')]
+            : [],
+        onView: () => _viewPatient(patient),
+        onBook: () => widget.onBookAppointment(patient),
       );
+    }).toList();
 
-      if (i < recentPatients.length - 1) {
-        cards.add(SizedBox(width: isMobile ? 12 : 16));
-      }
-    }
-
-    if (isMobile || isTablet) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: IntrinsicHeight(child: Row(children: cards)),
-        ),
+    if (isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (int i = 0; i < cardWidgets.length; i++) ...[
+            cardWidgets[i],
+            if (i < cardWidgets.length - 1) const SizedBox(height: 10),
+          ],
+        ],
       );
     }
+
+    if (isTablet) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          const double spacing = 12;
+          final double cardWidth = (constraints.maxWidth - spacing) / 2;
+          return Wrap(
+            spacing: spacing,
+            runSpacing: spacing,
+            children: cardWidgets
+                .map((card) => SizedBox(width: cardWidth, child: card))
+                .toList(),
+          );
+        },
+      );
+    }
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: cards
-            .map((c) => c is SizedBox ? c : Expanded(child: c))
-            .toList(),
+        children: [
+          for (int i = 0; i < cardWidgets.length; i++) ...[
+            Expanded(child: cardWidgets[i]),
+            if (i < cardWidgets.length - 1) const SizedBox(width: 16),
+          ],
+        ],
       ),
     );
   }
@@ -1724,64 +1568,20 @@ class _PatientsViewState extends State<PatientsView> {
 
   Widget _buildFilterPanel(bool isMobile, bool isTablet) {
     return Container(
-      padding: EdgeInsets.all(isMobile ? 14 : 20),
+      padding: EdgeInsets.all(isMobile ? 10 : 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
-      child: isMobile
-          ? Column(
-              children: [
-                _buildFilterDropdown(
-                  'Age Range',
-                  _selectedAgeRange,
-                  ['All Ages', 'Under 18', '18-35', '36-60', 'Over 60'],
-                  (val) => setState(() {
-                    _selectedAgeRange = val!;
-                    _currentPage = 0;
-                  }),
-                ),
-                const SizedBox(height: 14),
-                _buildFilterDropdown(
-                  'Gender',
-                  _selectedGender,
-                  ['All Genders', 'Male', 'Female', 'Other'],
-                  (val) => setState(() {
-                    _selectedGender = val!;
-                    _currentPage = 0;
-                  }),
-                ),
-                const SizedBox(height: 14),
-                _buildFilterDropdown(
-                  'Last Visit',
-                  _selectedLastVisit,
-                  ['Any Time', 'Last 7 Days', 'Last 30 Days', 'This Year'],
-                  (val) => setState(() {
-                    _selectedLastVisit = val!;
-                    _currentPage = 0;
-                  }),
-                ),
-                const SizedBox(height: 14),
-                _buildFilterDropdown(
-                  'Status',
-                  _selectedStatus,
-                  ['All Status', 'Active', 'Inactive'],
-                  (val) => setState(() {
-                    _selectedStatus = val!;
-                    _currentPage = 0;
-                  }),
-                ),
-              ],
-            )
-          : isTablet
+      child: (isMobile || isTablet)
           ? Column(
               children: [
                 Row(
@@ -1797,7 +1597,7 @@ class _PatientsViewState extends State<PatientsView> {
                         }),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    SizedBox(width: isMobile ? 8 : 10),
                     Expanded(
                       child: _buildFilterDropdown(
                         'Gender',
@@ -1811,25 +1611,21 @@ class _PatientsViewState extends State<PatientsView> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: isMobile ? 8 : 10),
                 Row(
                   children: [
                     Expanded(
                       child: _buildFilterDropdown(
                         'Last Visit',
                         _selectedLastVisit,
-                        [
-                          'Any Time',
-                          'Last 7 Days',
-                          'Last 30 Days',
-                          'This Year',
-                        ],
+                        ['Any Time', 'Last 7 Days', 'Last 30 Days', 'This Year'],
                         (val) => setState(() {
                           _selectedLastVisit = val!;
                           _currentPage = 0;
                         }),
                       ),
                     ),
+                    SizedBox(width: isMobile ? 8 : 10),
                     Expanded(
                       child: _buildFilterDropdown(
                         'Status',
@@ -1858,7 +1654,7 @@ class _PatientsViewState extends State<PatientsView> {
                     }),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   child: _buildFilterDropdown(
                     'Gender',
@@ -1870,7 +1666,7 @@ class _PatientsViewState extends State<PatientsView> {
                     }),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   child: _buildFilterDropdown(
                     'Last Visit',
@@ -1882,7 +1678,7 @@ class _PatientsViewState extends State<PatientsView> {
                     }),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   child: _buildFilterDropdown(
                     'Status',
@@ -3204,8 +3000,25 @@ class _PatientDetailViewState extends State<PatientDetailView>
   bool _isLoadingHomeVisits = true;
   bool _isShowingInsights = false;
   bool _isSavingInsights = false;
+  bool _isNavigatingBack = false;
   final GlobalKey<PatientInsightsFormState> _insightsFormKey =
       GlobalKey<PatientInsightsFormState>();
+
+  void _handleBackNavigation() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_isShowingInsights) {
+      setState(() => _isShowingInsights = false);
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      widget.onBack();
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -3215,9 +3028,11 @@ class _PatientDetailViewState extends State<PatientDetailView>
   }
 
   Future<void> _fetchData() async {
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    final isDoctor = user?.role.toLowerCase() == 'doctor';
     await Future.wait([
       _fetchConsultations(),
-      _fetchPatientAppointments(),
+      if (isDoctor) _fetchPatientAppointments(),
       _fetchPatientHomeVisits(),
     ]);
   }
@@ -3424,15 +3239,24 @@ class _PatientDetailViewState extends State<PatientDetailView>
     final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
     final p = widget.patient;
 
-    if (_isShowingInsights) {
-      return SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(isMobile ? 12.0 : (isTablet ? 16.0 : 24.0)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkWell(
-                onTap: () => setState(() => _isShowingInsights = false),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleBackNavigation();
+      },
+      child: Builder(
+        builder: (context) {
+          if (_isShowingInsights) {
+            final double insightsPad = isMobile ? 12.0 : (isTablet ? 16.0 : 24.0);
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(insightsPad, insightsPad, insightsPad, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: _handleBackNavigation,
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
@@ -3599,9 +3423,8 @@ class _PatientDetailViewState extends State<PatientDetailView>
                         ),
                       ],
                     ),
-              const SizedBox(height: 20),
-              Container(
-                height: 600, // Fixed height for the scrollable form
+              const SizedBox(height: 16),
+              Expanded(
                 child: PatientInsightsForm(key: _insightsFormKey, patient: p),
               ),
             ],
@@ -3610,56 +3433,170 @@ class _PatientDetailViewState extends State<PatientDetailView>
       );
     }
 
+    final double pagePad = isMobile ? 12.0 : (isTablet ? 16.0 : 24.0);
+    final isDoctor = (Provider.of<AuthProvider>(context, listen: false).user?.role ?? '').toLowerCase() == 'doctor';
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.all(isMobile ? 12.0 : (isTablet ? 16.0 : 24.0)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Back button
-            InkWell(
-              onTap: widget.onBack,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+      child: Column(
+        children: [
+          Expanded(
+            child: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) {
+          return [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(pagePad, pagePad, pagePad, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.arrow_back,
-                      size: 18,
-                      color: AppTheme.primaryColor,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      context.tr('back_to_patients', fallback: 'Back to Patients'),
-                      style: const TextStyle(
-                        color: AppTheme.primaryColor,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
+                    // Back button
+                    InkWell(
+                      onTap: _handleBackNavigation,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 0),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.arrow_back,
+                              size: 18,
+                              color: AppTheme.primaryColor,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              context.tr('back_to_patients', fallback: 'Back to Patients'),
+                              style: const TextStyle(
+                                color: AppTheme.primaryColor,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                    SizedBox(height: isMobile ? 14 : 20),
+
+                    // Patient Header Card
+                    _buildHeaderCard(p, isMobile, isTablet),
+                    SizedBox(height: isMobile ? 14 : 20),
+
+                    // Current Vitals
+                    _buildVitalsCard(p, isMobile),
+                    SizedBox(height: isMobile ? 14 : 20),
                   ],
                 ),
               ),
             ),
-            SizedBox(height: isMobile ? 14 : 20),
-
-            // Patient Header Card
-            _buildHeaderCard(p, isMobile, isTablet),
-            SizedBox(height: isMobile ? 14 : 20),
-
-            // Current Vitals
-            _buildVitalsCard(p, isMobile),
-            SizedBox(height: isMobile ? 14 : 20),
-
-            // Tabs Section
-            _buildTabsSection(p, isMobile),
-
-            // Start Consultation Button (Only for Doctors with pending appts)
-            _buildStartConsultationButton(isMobile),
-          ],
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: pagePad),
+              sliver: SliverPersistentHeader(
+                pinned: true,
+                delegate: _SliverTabBarDelegate(
+                  TabBar(
+                    controller: _tabController,
+                    isScrollable: true,
+                    labelColor: AppTheme.primaryColor,
+                    unselectedLabelColor: AppTheme.textSecondaryColor,
+                    indicatorColor: AppTheme.primaryColor,
+                    indicatorWeight: 2,
+                    labelStyle: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                    tabs: [
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.description_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Text(context.tr('medical_history', fallback: 'Medical History')),
+                          ],
+                        ),
+                      ),
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.timeline_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Text(context.tr('visits_timeline', fallback: 'Visits Timeline')),
+                          ],
+                        ),
+                      ),
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.home_work_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Text(context.tr('home_visit_timeline', fallback: 'Home Visit Timeline')),
+                          ],
+                        ),
+                      ),
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.medical_services_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Text(context.tr('consultations', fallback: 'Consultations')),
+                          ],
+                        ),
+                      ),
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.self_improvement_outlined, size: 16),
+                            const SizedBox(width: 8),
+                            Text(context.tr('lifestyle_data', fallback: 'Lifestyle Data')),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ];
+        },
+        body: Padding(
+          padding: EdgeInsets.fromLTRB(pagePad, 0, pagePad, pagePad),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(12),
+              ),
+              border: Border.all(
+                color: AppTheme.borderColor.withOpacity(0.5),
+              ),
+            ),
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildMedicalHistoryTab(p),
+                _buildVisitsTimelineTab(p),
+                _buildHomeVisitTimelineTab(p),
+                _buildConsultationsTab(p),
+                _buildLifestyleTab(p),
+              ],
+            ),
+          ),
         ),
+      ),
+          ),
+          if (isDoctor)
+            Padding(
+              padding: EdgeInsets.fromLTRB(pagePad, 8, pagePad, pagePad),
+              child: _buildStartConsultationButton(isMobile),
+            ),
+        ],
+      ),
+    );
+        },
       ),
     );
   }
@@ -3725,10 +3662,9 @@ class _PatientDetailViewState extends State<PatientDetailView>
           )
         : <String, dynamic>{};
 
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      margin: const EdgeInsets.only(top: 24),
-      height: 52,
+      height: 48,
       child: ElevatedButton.icon(
         onPressed: () {
           _showConsultationDialog(resolvedAppt);
@@ -4386,107 +4322,6 @@ class _PatientDetailViewState extends State<PatientDetailView>
     );
   }
 
-  Widget _buildTabsSection(PatientModel p, bool isMobile) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
-      ),
-      child: Column(
-        children: [
-          // Tab Bar
-          Container(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppTheme.borderColor)),
-            ),
-            child: TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              labelColor: AppTheme.primaryColor,
-              unselectedLabelColor: AppTheme.textSecondaryColor,
-              indicatorColor: AppTheme.primaryColor,
-              indicatorWeight: 2,
-              labelStyle: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-              ),
-              tabs: [
-                Tab(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.description_outlined, size: 16),
-                      const SizedBox(width: 8),
-                      Text(context.tr('medical_history', fallback: 'Medical History')),
-                    ],
-                  ),
-                ),
-                Tab(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.timeline_outlined, size: 16),
-                      const SizedBox(width: 8),
-                      Text(context.tr('visits_timeline', fallback: 'Visits Timeline')),
-                    ],
-                  ),
-                ),
-                Tab(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.home_work_outlined, size: 16),
-                      const SizedBox(width: 8),
-                      Text(context.tr('home_visit_timeline', fallback: 'Home Visit Timeline')),
-                    ],
-                  ),
-                ),
-                Tab(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.medical_services_outlined, size: 16),
-                      const SizedBox(width: 8),
-                      Text(context.tr('consultations', fallback: 'Consultations')),
-                    ],
-                  ),
-                ),
-                Tab(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.self_improvement_outlined, size: 16),
-                      const SizedBox(width: 8),
-                      Text(context.tr('lifestyle_data', fallback: 'Lifestyle Data')),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Tab Content
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: 200,
-              maxHeight: isMobile ? 850 : 550,
-            ),
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildMedicalHistoryTab(p),
-                _buildVisitsTimelineTab(p),
-                _buildHomeVisitTimelineTab(p),
-                _buildConsultationsTab(p),
-                _buildLifestyleTab(p),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildMedicalHistoryTab(PatientModel p) {
     if (_isLoadingConsultations) {
       return const Center(
@@ -4626,15 +4461,23 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     if (complaintItems.isEmpty && historyItems.isEmpty) {
-      return Center(
-        child: Text(
-          context.tr('no_data', fallback: 'No medical history recorded.'),
-          style: const TextStyle(color: AppTheme.textSecondaryColor),
-        ),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SizedBox(height: 60),
+          Center(
+            child: Text(
+              context.tr('no_data', fallback: 'No medical history recorded.'),
+              style: const TextStyle(color: AppTheme.textSecondaryColor),
+            ),
+          ),
+        ],
       );
     }
 
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4742,107 +4585,103 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
+    // item 0: header row, items 1..N: consultations, last item: registration visit
+    final int totalCount = _consultations.length + 2;
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isTamil
-                    ? 'மொத்தம் ${_consultations.length + 1} பதிவுகள்'
-                    : '${_consultations.length + 1} Total Records',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textSecondaryColor,
-                  fontSize: 13,
-                ),
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.refresh,
-                  size: 20,
-                  color: AppTheme.primaryColor,
-                ),
-                onPressed: _fetchData,
-                tooltip: context.tr('refresh_timeline', fallback: 'Refresh Timeline'),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      itemCount: totalCount,
+      itemBuilder: (context, itemIndex) {
+        if (itemIndex == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Consultations
-                ..._consultations.asMap().entries.map((entry) {
-                  final index = entry.key;
-                  final c = entry.value;
-
-                  // Safe parsing of medications
-                  List medsList = [];
-                  if (c['medications'] != null) {
-                    if (c['medications'] is String) {
-                      try {
-                        medsList = jsonDecode(c['medications']);
-                      } catch (e) {
-                        medsList = [];
-                      }
-                    } else if (c['medications'] is List) {
-                      medsList = c['medications'];
-                    }
-                  }
-
-                  final meds = medsList.isNotEmpty
-                      ? medsList
-                            .map((m) {
-                              if (m is Map) {
-                                return '${m['name']} (${m['dosage']})';
-                              }
-                              return m.toString();
-                            })
-                            .join(', ')
-                      : (isTamil ? 'மருந்துகள் இல்லை' : 'No medications');
-
-                  final doctor = c['doctor_name'] ?? (isTamil ? 'மருத்துவர்' : 'Doctor');
-                  final symptoms = c['symptoms'] ?? (isTamil ? 'இல்லை' : 'None');
-                  final diagnosis = c['diagnosis'] ?? (isTamil ? 'இல்லை' : 'None');
-
-                  return _buildTimelineItem(
-                    date: _formatConsultationDateText(c),
-                    time: _formatConsultationTimeText(c),
-                    dept: _translateDepartment(c['department'] ?? 'General', isTamil),
-                    doctor: doctor,
-                    complaint: symptoms,
-                    diagnosis: diagnosis,
-                    prescription: meds,
-                    isFirst: index == 0,
-                  );
-                }).toList(),
-
-                // Registration Visit (Always show at the end)
-                _buildTimelineItem(
-                  date: p.createdAt ?? (isTamil ? 'பதிவு வருகை' : 'Registration Visit'),
-                  time: isTamil ? 'ஆரம்ப பதிவு' : 'Initial Entry',
-                  dept: isTamil ? 'பதிவு' : 'Registration',
-                  doctor: isTamil ? 'ஊழியர்' : 'Staff',
-                  complaint: p.complaints.isNotEmpty
-                      ? p.complaints
-                      : (isTamil ? 'ஆரம்ப பதிவு' : 'Initial registration'),
-                  diagnosis: isTamil ? 'பொது சுகாதார பரிசோதனை' : 'General Health Check',
-                  prescription: 'N/A',
-                  isFirst: _consultations.isEmpty,
-                  isLast: true,
+                Text(
+                  isTamil
+                      ? 'மொத்தம் ${_consultations.length + 1} பதிவுகள்'
+                      : '${_consultations.length + 1} Total Records',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textSecondaryColor,
+                    fontSize: 13,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.refresh,
+                    size: 20,
+                    color: AppTheme.primaryColor,
+                  ),
+                  onPressed: _fetchData,
+                  tooltip: context.tr('refresh_timeline', fallback: 'Refresh Timeline'),
                 ),
               ],
             ),
-          ),
-        ),
-      ],
+          );
+        }
+
+        if (itemIndex == totalCount - 1) {
+          return _buildTimelineItem(
+            date: p.createdAt ?? (isTamil ? 'பதிவு வருகை' : 'Registration Visit'),
+            time: isTamil ? 'ஆரம்ப பதிவு' : 'Initial Entry',
+            dept: isTamil ? 'பதிவு' : 'Registration',
+            doctor: isTamil ? 'ஊழியர்' : 'Staff',
+            complaint: p.complaints.isNotEmpty
+                ? p.complaints
+                : (isTamil ? 'ஆரம்ப பதிவு' : 'Initial registration'),
+            diagnosis: isTamil ? 'பொது சுகாதார பரிசோதனை' : 'General Health Check',
+            prescription: 'N/A',
+            isFirst: _consultations.isEmpty,
+            isLast: true,
+          );
+        }
+
+        final index = itemIndex - 1;
+        final c = _consultations[index];
+
+        // Safe parsing of medications
+        List medsList = [];
+        if (c['medications'] != null) {
+          if (c['medications'] is String) {
+            try {
+              medsList = jsonDecode(c['medications']);
+            } catch (e) {
+              medsList = [];
+            }
+          } else if (c['medications'] is List) {
+            medsList = c['medications'];
+          }
+        }
+
+        final meds = medsList.isNotEmpty
+            ? medsList
+                  .map((m) {
+                    if (m is Map) {
+                      return '${m['name']} (${m['dosage']})';
+                    }
+                    return m.toString();
+                  })
+                  .join(', ')
+            : (isTamil ? 'மருந்துகள் இல்லை' : 'No medications');
+
+        final doctor = c['doctor_name'] ?? (isTamil ? 'மருத்துவர்' : 'Doctor');
+        final symptoms = c['symptoms'] ?? (isTamil ? 'இல்லை' : 'None');
+        final diagnosis = c['diagnosis'] ?? (isTamil ? 'இல்லை' : 'None');
+
+        return _buildTimelineItem(
+          date: _formatConsultationDateText(c),
+          time: _formatConsultationTimeText(c),
+          dept: _translateDepartment(c['department'] ?? 'General', isTamil),
+          doctor: doctor,
+          complaint: symptoms,
+          diagnosis: diagnosis,
+          prescription: meds,
+          isFirst: index == 0,
+        );
+      },
     );
   }
 
@@ -5021,10 +4860,11 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     if (_patientHomeVisits.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(32),
+        children: [
+          Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
@@ -5059,59 +4899,55 @@ class _PatientDetailViewState extends State<PatientDetailView>
               ),
             ],
           ),
-        ),
+        ],
       );
     }
 
     final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isTamil
-                    ? 'மொத்தம் ${_patientHomeVisits.length} வீட்டுப் பராமரிப்பு வருகைப் பதிவுகள்'
-                    : '${_patientHomeVisits.length} Home Visit Record${_patientHomeVisits.length > 1 ? 's' : ''}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textSecondaryColor,
-                  fontSize: 13,
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      itemCount: _patientHomeVisits.length + 1,
+      itemBuilder: (context, itemIndex) {
+        if (itemIndex == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  isTamil
+                      ? 'மொத்தம் ${_patientHomeVisits.length} வீட்டுப் பராமரிப்பு வருகைப் பதிவுகள்'
+                      : '${_patientHomeVisits.length} Home Visit Record${_patientHomeVisits.length > 1 ? 's' : ''}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textSecondaryColor,
+                    fontSize: 13,
+                  ),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.refresh,
-                  size: 20,
-                  color: AppTheme.primaryColor,
+                IconButton(
+                  icon: const Icon(
+                    Icons.refresh,
+                    size: 20,
+                    color: AppTheme.primaryColor,
+                  ),
+                  onPressed: _fetchPatientHomeVisits,
+                  tooltip: context.tr('refresh_home_visits', fallback: 'Refresh Home Visits'),
                 ),
-                onPressed: _fetchPatientHomeVisits,
-                tooltip: context.tr('refresh_home_visits', fallback: 'Refresh Home Visits'),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: _patientHomeVisits.asMap().entries.map((entry) {
-                final index = entry.key;
-                final visit = entry.value;
-                return _buildHomeVisitTimelineItem(
-                  visit,
-                  index == 0,
-                  index == _patientHomeVisits.length - 1,
-                );
-              }).toList(),
+              ],
             ),
-          ),
-        ),
-      ],
+          );
+        }
+
+        final index = itemIndex - 1;
+        final visit = _patientHomeVisits[index];
+        return _buildHomeVisitTimelineItem(
+          visit,
+          index == 0,
+          index == _patientHomeVisits.length - 1,
+        );
+      },
     );
   }
 
@@ -5416,100 +5252,101 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     if (_consultations.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(40.0),
-          child: Text(
-            context.tr('no_consultations_recorded', fallback: 'No consultations recorded'),
-            style: const TextStyle(color: AppTheme.textSecondaryColor, fontSize: 14),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(24.0),
+        children: [
+          const SizedBox(height: 40),
+          Center(
+            child: Text(
+              context.tr('no_consultations_recorded', fallback: 'No consultations recorded'),
+              style: const TextStyle(color: AppTheme.textSecondaryColor, fontSize: 14),
+            ),
           ),
-        ),
+        ],
       );
     }
 
-    return SingleChildScrollView(
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.tr('date_and_time_header', fallback: 'Date & Time'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor,
-                  fontSize: 13,
-                ),
-              ),
-              Text(
-                context.tr('consultation_details_header', fallback: 'Consultation Details'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _consultations.length,
-            itemBuilder: (context, index) {
-              final c = _consultations[index];
-              return Card(
-                elevation: 0,
-                margin: const EdgeInsets.only(bottom: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                  side: BorderSide(color: Colors.grey.shade200),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Theme(
-                  data: Theme.of(
-                    context,
-                  ).copyWith(dividerColor: Colors.transparent),
-                  child: ExpansionTile(
-                    backgroundColor: const Color(0xFFF7FAFC),
-                    collapsedBackgroundColor: const Color(0xFFF7FAFC),
-                    iconColor: AppTheme.primaryColor,
-                    collapsedIconColor: AppTheme.primaryColor,
-                    title: Builder(
-                      builder: (context) {
-                        final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
-                        final docName =
-                            c['doctor_name'] ?? (isTamil ? 'பொது மருத்துவர்' : 'General Practitioner');
-                        final displayDoc =
-                            docName.toString().toLowerCase().startsWith('dr')
-                            ? docName
-                            : 'Dr. $docName';
-                        final dept = _translateDepartment(c['department'] ?? 'General Medicine', isTamil);
-                        return Text(
-                          '${_formatConsultationDateText(c)} / ${_formatConsultationTimeText(c)} - $displayDoc ($dept)',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF2D3748),
-                            fontSize: 13,
-                          ),
-                        );
-                      },
-                    ),
-                    childrenPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 16,
-                    ),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    children: [_buildConsultationGrid(c)],
+      itemCount: _consultations.length + 1,
+      itemBuilder: (context, itemIndex) {
+        if (itemIndex == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  context.tr('date_and_time_header', fallback: 'Date & Time'),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primaryColor,
+                    fontSize: 13,
                   ),
                 ),
-              );
-            },
+                Text(
+                  context.tr('consultation_details_header', fallback: 'Consultation Details'),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primaryColor,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final c = _consultations[itemIndex - 1];
+        return Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
+            side: BorderSide(color: Colors.grey.shade200),
           ),
-        ],
-      ),
+          clipBehavior: Clip.antiAlias,
+          child: Theme(
+            data: Theme.of(
+              context,
+            ).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              backgroundColor: const Color(0xFFF7FAFC),
+              collapsedBackgroundColor: const Color(0xFFF7FAFC),
+              iconColor: AppTheme.primaryColor,
+              collapsedIconColor: AppTheme.primaryColor,
+              title: Builder(
+                builder: (context) {
+                  final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
+                  final docName =
+                      c['doctor_name'] ?? (isTamil ? 'பொது மருத்துவர்' : 'General Practitioner');
+                  final displayDoc =
+                      docName.toString().toLowerCase().startsWith('dr')
+                      ? docName
+                      : 'Dr. $docName';
+                  final dept = _translateDepartment(c['department'] ?? 'General Medicine', isTamil);
+                  return Text(
+                    '${_formatConsultationDateText(c)} / ${_formatConsultationTimeText(c)} - $displayDoc ($dept)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2D3748),
+                      fontSize: 13,
+                    ),
+                  );
+                },
+              ),
+              childrenPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 16,
+              ),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [_buildConsultationGrid(c)],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -6792,4 +6629,37 @@ class _VitalItem {
     required this.color,
     required this.textColor,
   });
+}
+
+class _SliverTabBarDelegate extends SliverPersistentHeaderDelegate {
+  final TabBar _tabBar;
+
+  _SliverTabBarDelegate(this._tabBar);
+
+  @override
+  double get minExtent => _tabBar.preferredSize.height + 1;
+
+  @override
+  double get maxExtent => _tabBar.preferredSize.height + 1;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+        border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
+      ),
+      child: _tabBar,
+    );
+  }
+
+  @override
+  bool shouldRebuild(_SliverTabBarDelegate oldDelegate) {
+    return _tabBar != oldDelegate._tabBar;
+  }
 }

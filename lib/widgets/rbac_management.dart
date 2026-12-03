@@ -1533,16 +1533,17 @@ class _RbacManagementWidgetState extends State<RbacManagementWidget> {
                       ),
                     ),
                     child: const Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.verified_user_outlined, size: 14, color: AppTheme.primaryColor),
                         SizedBox(width: 6),
-                        Text(
-                          'Full Operational Access: Unrestricted permissions across all 27 hospital capabilities.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryColor,
+                        Expanded(
+                          child: Text(
+                            'Full Operational Access: Unrestricted permissions across all 27 hospital capabilities.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primaryColor,
+                            ),
                           ),
                         ),
                       ],
@@ -1572,76 +1573,91 @@ class _RbacManagementWidgetState extends State<RbacManagementWidget> {
                       final catKey = cat.isNotEmpty ? cat : 'General';
                       roleGrouped.putIfAbsent(catKey, () => []).add(p);
                     }
+                    final isCompact = MediaQuery.of(context).size.width < 600;
                     return roleGrouped.entries.map((entry) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
+                      final catBadge = Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        constraints: isCompact ? null : const BoxConstraints(minWidth: 140),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
                         child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              constraints: const BoxConstraints(minWidth: 140),
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade100,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: Colors.grey.shade300),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(_getCategoryIcon(entry.key), size: 11, color: AppTheme.primaryColor),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    entry.key,
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.black87,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: entry.value.map<Widget>((p) {
-                                  return Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: AppTheme.primaryColor.withValues(alpha: 0.2),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.check,
-                                          size: 11,
-                                          color: AppTheme.primaryColor,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          p['display_name'] ?? p['permission_name'],
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            color: AppTheme.primaryColor,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }).toList(),
+                            Icon(_getCategoryIcon(entry.key), size: 11, color: AppTheme.primaryColor),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                entry.key,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.black87,
+                                ),
                               ),
                             ),
                           ],
                         ),
+                      );
+                      final chipsWrap = Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: entry.value.map<Widget>((p) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: AppTheme.primaryColor.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.check,
+                                  size: 11,
+                                  color: AppTheme.primaryColor,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    p['display_name'] ?? p['permission_name'],
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      color: AppTheme.primaryColor,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      );
+
+                      return Padding(
+                        padding: EdgeInsets.only(bottom: isCompact ? 10 : 6),
+                        child: isCompact
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  catBadge,
+                                  const SizedBox(height: 6),
+                                  chipsWrap,
+                                ],
+                              )
+                            : Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  catBadge,
+                                  const SizedBox(width: 8),
+                                  Expanded(child: chipsWrap),
+                                ],
+                              ),
                       );
                     }).toList();
                   }(),

@@ -168,7 +168,15 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
 
   void _validateAndSyncInput(FormFieldState<String> field) {
     if (_isSelecting) return;
-    if (widget.allowFreeText) return;
+    if (widget.allowFreeText) {
+      final text = _textEditingController.text.trim();
+      final valToSync = text.isEmpty ? null : text;
+      if (valToSync != field.value) {
+        field.didChange(valToSync);
+        widget.onChanged?.call(valToSync);
+      }
+      return;
+    }
 
     final text = _textEditingController.text.trim();
 
@@ -191,6 +199,25 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
     }
 
     if (matchedEntry != null) {
+      if (widget.disabledKeys?.contains(matchedEntry.key) == true) {
+        _textEditingController.clear();
+        field.didChange(null);
+        if (_lastCommittedValue != null && _lastCommittedValue!.isNotEmpty) {
+          _lastCommittedValue = null;
+          widget.onChanged?.call(null);
+        }
+        final msg = widget.disabledItemMessage ??
+            '${matchedEntry.key} is occupied and unavailable for conflicting schedules.';
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Colors.red.shade700,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+        return;
+      }
       if (_lastCommittedValue != matchedEntry.key) {
         _lastCommittedValue = matchedEntry.key;
         field.didChange(matchedEntry.key);
@@ -870,7 +897,11 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                   }
                 }
                 if (widget.validator != null) {
-                  return widget.validator!(val);
+                  final rawText = _textEditingController.text.trim();
+                  final effectiveVal = widget.allowFreeText
+                      ? (rawText.isNotEmpty ? rawText : val)
+                      : val;
+                  return widget.validator!(effectiveVal);
                 }
                 return null;
               },

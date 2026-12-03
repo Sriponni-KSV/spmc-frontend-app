@@ -50,13 +50,16 @@ import '../widgets/admin_specializations_catalog_view.dart';
 import '../widgets/admin_db_initialization_view.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import '../widgets/app_settings_dialog.dart';
 import '../providers/language_provider.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../controllers/notification_controller.dart';
+import '../widgets/notifications_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../widgets/admin_global_search_overlay.dart';
 import '../utils/unsaved_changes_helper.dart';
 import '../utils/sidebar_state.dart';
+import '../utils/modal_history_observer.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -82,7 +85,9 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _selectedIndex = 0;
-  bool _isCatalogMenuExpanded = false;
+  final Set<String> _expandedNavGroups = {};
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
   String _selectedRoleFilter = 'All';
   String _selectedStatusFilter = 'All';
   final AdminController _adminController = AdminController();
@@ -106,9 +111,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final ScrollController _shiftAllocHorizontalScrollController =
       ScrollController();
   final FocusNode _mainFocusNode = FocusNode();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   List<PatientModel> _dbPatients = [];
   final PatientController _patientController = PatientController();
   bool _isRegisteringPatient = false;
+  bool _isNavigatingBack = false;
+  int _previousTabIndex = 0;
   PatientModel? _patientToComplete;
   PatientModel? _viewPatient;
   UserModel? _viewingStaffProfile;
@@ -134,11 +142,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   DateTimeRange? _allocLogDateRangeFilter;
   DateTime? _allocLogWeekFilter;
   String _allocLogWeekPreset = 'All';
+  String _allocLogViewMode = 'table'; // 'table' or 'timetable'
+  DateTime _timetableCurrentWeekMonday = () {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+  }();
   String _allocLogSearchQuery = '';
   final TextEditingController _allocLogSearchCtrl = TextEditingController();
 
   List<Map<String, dynamic>> get _filteredAllocations {
+    final seenIds = <dynamic>{};
     return _allocations.where((alloc) {
+      // Defensive deduplication by allocation id
+      if (alloc['id'] != null && !seenIds.add(alloc['id'])) {
+        return false;
+      }
+
       // 1. Nurse filter
       if (_allocLogNurseFilter != 'All') {
         final nurseName = alloc['nurse_name']?.toString() ?? '';
@@ -324,15 +343,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     int shiftId,
     String wardType,
   ) async {
-    if (_isPastRosterWeek) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cannot allocate shifts for past weeks. Past rosters are locked in read-only mode.'),
-          backgroundColor: AppTheme.dangerColor,
-        ),
-      );
-      return;
-    }
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedRosterWeekStart);
 
     // Optimistic UI update: instantly reflect the assigned nurse in the slot (0ms delay)
@@ -382,16 +392,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _deleteRosterEntry(int id) async {
-    if (_isPastRosterWeek) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cannot remove shifts from past weeks. Past rosters are locked in read-only mode.'),
-          backgroundColor: AppTheme.dangerColor,
-        ),
-      );
-      return;
-    }
-
     // Optimistic removal: instantly remove from _rosters in UI (0ms delay)
     final target = _rosters.firstWhere((r) => r['id'] == id, orElse: () => {});
     final targetWard = target['ward_type'];
@@ -449,6 +449,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     super.dispose();
   }
 
+  void _syncExpandedGroupsForIndex(int index) {
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    for (final section in AdminNavConfig.getCategorizedSections(user)) {
+      for (final entry in section.entries) {
+        if (entry.isGroup && entry.containsIndex(index)) {
+          _expandedNavGroups.add(entry.groupKey!);
+        }
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -457,11 +468,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _patientToComplete = widget.existingPatient;
     _viewPatient = widget.viewPatient;
     _viewingStaffProfile = widget.viewingStaffProfile;
-    _isCatalogMenuExpanded = widget.initialIndex == 11 ||
-        widget.initialIndex == 13 ||
-        widget.initialIndex == 14 ||
-        widget.initialIndex == 15 ||
-        widget.initialIndex == 16;
+    _syncExpandedGroupsForIndex(widget.initialIndex);
     _loadStaff();
     _loadRbacData();
     _fetchPatients();
@@ -480,14 +487,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         widget.viewPatient != oldWidget.viewPatient ||
         widget.viewingStaffProfile != oldWidget.viewingStaffProfile ||
         widget.selectedHomeVisitId != oldWidget.selectedHomeVisitId) {
-      _selectedIndex = widget.initialIndex;
-      if (widget.initialIndex == 11 ||
-          widget.initialIndex == 13 ||
-          widget.initialIndex == 14 ||
-          widget.initialIndex == 15 ||
-          widget.initialIndex == 16) {
-        _isCatalogMenuExpanded = true;
+      if ((widget.isRegisteringPatient && !oldWidget.isRegisteringPatient) ||
+          (widget.viewPatient != null && oldWidget.viewPatient == null)) {
+        _previousTabIndex = oldWidget.initialIndex;
       }
+      if (!_isRestoringHistory &&
+          widget.initialIndex != oldWidget.initialIndex) {
+        if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+          _tabHistory.add(oldWidget.initialIndex);
+          if (_tabHistory.length > 20) {
+            _tabHistory.removeAt(0);
+          }
+        }
+      }
+      _isRestoringHistory = false;
+      _selectedIndex = widget.initialIndex;
+      _syncExpandedGroupsForIndex(widget.initialIndex);
       _isRegisteringPatient = widget.isRegisteringPatient;
       _patientToComplete = widget.existingPatient;
       _viewPatient = widget.viewPatient;
@@ -580,9 +595,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return AdminGlobalSearchOverlay(
           patients: _dbPatients,
           staff: _allStaffList,
-          onNavigate: (route, index) {
+          onNavigate: (route, index, {Object? extra}) {
             Navigator.of(dialogCtx).pop();
-            context.go(route);
+            if (!mounted) return;
+            setState(() {
+              _selectedIndex = index;
+              _syncExpandedGroupsForIndex(index);
+              _isRegisteringPatient = false;
+              _patientToComplete = null;
+              _viewPatient = extra is PatientModel ? extra : null;
+              _viewingStaffProfile = extra is UserModel ? extra : null;
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                context.go(route, extra: extra);
+              }
+            });
           },
         );
       },
@@ -932,32 +960,160 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  void _safeGoRoute(String route, {Object? extra}) {
+    if (!mounted) return;
+    try {
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        router.go(route, extra: extra);
+      } else {
+        setState(() {
+          _isRegisteringPatient = false;
+          _patientToComplete = null;
+          _viewPatient = null;
+          _viewingStaffProfile = null;
+          _selectedHomeVisitId = null;
+          _selectedIndex = route == AppRoutes.adminPatients ? 2 : 0;
+        });
+      }
+    } catch (e) {
+      debugPrint('Safe navigation fallback triggered for $route: $e');
+      if (!mounted) return;
+      setState(() {
+        _isRegisteringPatient = false;
+        _patientToComplete = null;
+        _viewPatient = null;
+        _viewingStaffProfile = null;
+        _selectedHomeVisitId = null;
+        _selectedIndex = 0;
+      });
+      try {
+        GoRouter.maybeOf(context)?.go(AppRoutes.adminDashboard);
+      } catch (_) {}
+    }
+  }
+
+  void _handleRegistrationBack() {
+    if (_isNavigatingBack || !mounted) return;
+    _isNavigatingBack = true;
+    try {
+      UnsavedChangesHelper.clear();
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      final patientToReturn = _patientToComplete;
+      setState(() {
+        _isRegisteringPatient = false;
+        _patientToComplete = null;
+        if (patientToReturn != null && patientToReturn.id != null) {
+          _viewPatient = patientToReturn;
+        }
+      });
+      if (patientToReturn != null && patientToReturn.id != null) {
+        _safeGoRoute(AppRoutes.adminViewPatient, extra: patientToReturn);
+      } else if (_previousTabIndex == 0 && !widget.isRegisteringPatient) {
+        _safeGoRoute(AppRoutes.adminDashboard);
+      } else {
+        _safeGoRoute(AppRoutes.adminPatients);
+      }
+      _fetchPatients();
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
+  void _handleAdminBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_viewingStaffProfile != null) {
+        setState(() => _viewingStaffProfile = null);
+        _safeGoRoute(AppRoutes.adminUsers);
+        return;
+      }
+      if (_isRegisteringPatient) {
+        _handleRegistrationBack();
+        return;
+      }
+      if (_viewPatient != null) {
+        setState(() => _viewPatient = null);
+        _safeGoRoute(AppRoutes.adminPatients);
+        return;
+      }
+      if (_selectedHomeVisitId != null) {
+        setState(() => _selectedHomeVisitId = null);
+        _safeGoRoute(AppRoutes.adminHomeVisits);
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final previousIndex = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _navigateAdminByIndex(previousIndex);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        setState(() => _selectedIndex = 0);
+        _safeGoRoute(AppRoutes.adminDashboard);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
+    final bool isAtRootDashboard = _selectedIndex == 0 &&
+        !_isRegisteringPatient &&
+        _viewingStaffProfile == null &&
+        _viewPatient == null &&
+        _selectedHomeVisitId == null;
 
-    return Scaffold(
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
-      body: SafeArea(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Sidebar (only on desktop)
-            if (!isMobile) _buildSidebar(context, isMobile: false),
+    return PopScope(
+      canPop: isAtRootDashboard,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleAdminBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile
+            ? Drawer(child: _buildSidebar(context, isMobile: true))
+            : null,
+        body: SafeArea(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Sidebar (only on desktop)
+              if (!isMobile) _buildSidebar(context, isMobile: false),
 
-            // Main Content Area
-            Expanded(
-              child: Column(
-                children: [
-                  if (_selectedIndex != 0) _buildHeader(context, isMobile),
-                  Expanded(
-                    child: ClipRRect(child: _buildBodyContent(isMobile)),
-                  ),
-                ],
+              // Main Content Area
+              Expanded(
+                child: Column(
+                  children: [
+                    if (_selectedIndex != 0) _buildHeader(context, isMobile),
+                    Expanded(
+                      child: ClipRRect(child: _buildBodyContent(isMobile)),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -971,7 +1127,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         user: _viewingStaffProfile!,
         onBack: () {
           setState(() => _viewingStaffProfile = null);
-          context.go(AppRoutes.adminUsers);
+          _safeGoRoute(AppRoutes.adminUsers);
         },
       );
     }
@@ -980,22 +1136,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       return NewPatientRegistrationView(
         key: ValueKey('admin_reg_${_patientToComplete?.id ?? 'new'}'),
         existingPatient: _patientToComplete,
-        onBack: () {
-          final patientToReturn = _patientToComplete;
-          setState(() {
-            _isRegisteringPatient = false;
-            _patientToComplete = null;
-            if (patientToReturn != null && patientToReturn.id != null) {
-              _viewPatient = patientToReturn;
-            }
-          });
-          if (patientToReturn != null && patientToReturn.id != null) {
-            context.go(AppRoutes.adminViewPatient, extra: patientToReturn);
-          } else {
-            context.go(AppRoutes.adminPatients);
-          }
-          _fetchPatients();
-        },
+        onBack: _handleRegistrationBack,
       );
     }
 
@@ -2564,33 +2705,60 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           : Row(
                               children: [
                                 Expanded(
-                                  child: Center(
+                                  child: Align(
+                                    alignment: isMobile
+                                        ? Alignment.centerLeft
+                                        : Alignment.center,
                                     child: Image.asset(
                                       'assets/image/full_logo.png',
-                                      width: 110,
-                                      height: 80,
+                                      width: isMobile ? 96 : 110,
+                                      height: isMobile ? 52 : 80,
                                       fit: BoxFit.contain,
                                     ),
                                   ),
                                 ),
-                                if (!isMobile)
+                                if (isMobile)
                                   IconButton(
-                                    onPressed: () => SidebarState.setCollapsed(true),
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(),
+                                    tooltip: 'Close Menu',
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      color: AppTheme.getTextSecondaryColor(
+                                        context,
+                                      ),
+                                      size: 22,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 36,
+                                      minHeight: 36,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                  )
+                                else
+                                  IconButton(
+                                    onPressed: () =>
+                                        SidebarState.setCollapsed(true),
                                     tooltip: 'Collapse Sidebar',
                                     icon: Icon(
                                       Icons.chevron_left_rounded,
-                                      color: AppTheme.getTextSecondaryColor(context),
+                                      color: AppTheme.getTextSecondaryColor(
+                                        context,
+                                      ),
                                       size: 20,
                                     ),
                                     visualDensity: VisualDensity.compact,
-                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
                                     padding: EdgeInsets.zero,
                                   ),
                               ],
                             ),
                     ),
 
-                    // Navigation Items (Scrollable driven by AdminNavConfig)
+                    // Navigation Items (Categorized by AdminNavConfig)
                     Expanded(
                       child: ListView(
                         physics: const ClampingScrollPhysics(),
@@ -2599,21 +2767,75 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           vertical: 10,
                         ),
                         children: [
-                          ...AdminNavConfig.getVisibleNavItems(user).map(
-                            (item) => _buildSidebarItem(
-                              item.index,
-                              item.icon,
-                              item.label,
-                              isMobile: isMobile,
-                              isCollapsed: showCollapsed,
-                            ),
-                          ),
-                          if (AdminNavConfig.showMasterCatalog &&
-                              (user?.hasPermission('manage_catalogs') ?? false))
-                            _buildCatalogParentMenu(
-                              isMobile: isMobile,
-                              isCollapsed: showCollapsed,
-                            ),
+                          ...() {
+                            final sections =
+                                AdminNavConfig.getCategorizedSections(user);
+                            final List<Widget> widgets = [];
+                            for (int i = 0; i < sections.length; i++) {
+                              final section = sections[i];
+                              if (showCollapsed) {
+                                if (i > 0) {
+                                  widgets.add(
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 4,
+                                      ),
+                                      child: Divider(
+                                        height: 1,
+                                        color: AppTheme.getBorderColor(context)
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } else {
+                                widgets.add(
+                                  Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      18,
+                                      i == 0 ? 4 : 14,
+                                      16,
+                                      6,
+                                    ),
+                                    child: Text(
+                                      section.title,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.8,
+                                        color: AppTheme.getTextSecondaryColor(
+                                          context,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                              for (final entry in section.entries) {
+                                if (entry.isGroup) {
+                                  widgets.add(
+                                    _buildExpandableModuleGroup(
+                                      entry,
+                                      isMobile: isMobile,
+                                      isCollapsed: showCollapsed,
+                                    ),
+                                  );
+                                } else if (entry.index != null) {
+                                  widgets.add(
+                                    _buildSidebarItem(
+                                      entry.index!,
+                                      entry.icon,
+                                      entry.label,
+                                      isMobile: isMobile,
+                                      isCollapsed: showCollapsed,
+                                    ),
+                                  );
+                                }
+                              }
+                            }
+                            return widgets;
+                          }(),
                         ],
                       ),
                     ),
@@ -2796,23 +3018,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildCatalogParentMenu({bool isMobile = false, bool isCollapsed = false}) {
-    bool isChildSelected =
-        _selectedIndex == 11 ||
-        _selectedIndex == 13 ||
-        _selectedIndex == 14 ||
-        _selectedIndex == 15 ||
-        _selectedIndex == 16;
+  Widget _buildExpandableModuleGroup(
+    AdminNavEntry group, {
+    bool isMobile = false,
+    bool isCollapsed = false,
+  }) {
+    final String groupKey = group.groupKey!;
+    final bool isExpanded = _expandedNavGroups.contains(groupKey);
+    final bool isChildSelected = group.containsIndex(_selectedIndex) ||
+        (_isRegisteringPatient && group.containsIndex(2));
 
     if (isCollapsed) {
       return Tooltip(
-        message: 'Master Catalog',
+        message: group.label,
         preferBelow: false,
         child: InkWell(
           onTap: () {
             setState(() {
               SidebarState.setCollapsed(false);
-              _isCatalogMenuExpanded = true;
+              _expandedNavGroups.add(groupKey);
             });
           },
           borderRadius: BorderRadius.circular(10),
@@ -2822,16 +3046,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             padding: const EdgeInsets.symmetric(vertical: 10),
             decoration: BoxDecoration(
               color: isChildSelected
-                  ? AppTheme.primaryColor.withOpacity(0.08)
+                  ? AppTheme.primaryColor.withValues(alpha: 0.1)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Center(
               child: Icon(
-                Icons.menu_book_outlined,
+                group.icon,
                 color: isChildSelected
                     ? AppTheme.primaryColor
-                    : const Color(0xFF4A5568),
+                    : AppTheme.getTextSecondaryColor(context),
                 size: 20,
               ),
             ),
@@ -2840,22 +3064,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       );
     }
 
-        _selectedIndex == 16 ||
-        _selectedIndex == 17 ||
-        _selectedIndex == 18 ||
-        _selectedIndex == 19 ||
-        _selectedIndex == 20 ||
-        _selectedIndex == 21 ||
-        _selectedIndex == 22 ||
-        _selectedIndex == 23 ||
-        _selectedIndex == 24;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
           onTap: () {
             setState(() {
-              _isCatalogMenuExpanded = !_isCatalogMenuExpanded;
+              if (isExpanded) {
+                _expandedNavGroups.remove(groupKey);
+              } else {
+                _expandedNavGroups.add(groupKey);
+              }
             });
           },
           borderRadius: BorderRadius.circular(10),
@@ -2865,51 +3084,54 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
               color: isChildSelected
-                  ? AppTheme.primaryColor.withOpacity(0.08)
+                  ? AppTheme.primaryColor.withValues(alpha: 0.08)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
               children: [
                 Icon(
-                  Icons.menu_book_outlined,
+                  group.icon,
                   color: isChildSelected
                       ? AppTheme.primaryColor
-                      : const Color(0xFF4A5568),
+                      : AppTheme.getTextSecondaryColor(context),
                   size: 20,
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Text(
-                    'Master Catalog',
+                    group.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: isChildSelected
                           ? AppTheme.primaryColor
-                          : const Color(0xFF4A5568),
+                          : AppTheme.getTextPrimaryColor(context),
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
                     ),
                   ),
                 ),
                 Icon(
-                  _isCatalogMenuExpanded
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
+                  isExpanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
                   color: isChildSelected
                       ? AppTheme.primaryColor
-                      : const Color(0xFF718096),
+                      : AppTheme.getTextSecondaryColor(context),
                   size: 18,
                 ),
               ],
             ),
           ),
         ),
-        if (_isCatalogMenuExpanded)
+        if (isExpanded)
           Column(
-            children: AdminNavConfig.getVisibleCatalogSubItems()
+            children: group.children
+                .where((child) => child.index != null)
                 .map(
                   (subItem) => _buildSidebarItem(
-                    subItem.index,
+                    subItem.index!,
                     subItem.icon,
                     subItem.label,
                     isSubItem: true,
@@ -2921,6 +3143,89 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
       ],
     );
+  }
+
+  void _navigateAdminByIndex(int index) {
+    switch (index) {
+      case 0:
+        _safeGoRoute(AppRoutes.adminDashboard);
+        break;
+      case 1:
+        _safeGoRoute(AppRoutes.adminUsers);
+        break;
+      case 2:
+        _safeGoRoute(AppRoutes.adminPatients);
+        break;
+      case 3:
+        _safeGoRoute(AppRoutes.adminSettings);
+        break;
+      case 4:
+        _safeGoRoute(AppRoutes.adminAppointments);
+        break;
+      case 5:
+        _safeGoRoute(AppRoutes.adminOpd);
+        break;
+      case 6:
+        _safeGoRoute(AppRoutes.adminIpd);
+        break;
+      case 7:
+        _safeGoRoute(AppRoutes.adminOt);
+        break;
+      case 8:
+        _safeGoRoute(AppRoutes.adminShifts);
+        break;
+      case 9:
+        _safeGoRoute(AppRoutes.adminIcu);
+        break;
+      case 10:
+        _safeGoRoute(AppRoutes.adminBilling);
+        break;
+      case 11:
+        _safeGoRoute(AppRoutes.adminInventory);
+        break;
+      case 12:
+        _safeGoRoute(AppRoutes.adminHomeVisits);
+        break;
+      case 13:
+        _safeGoRoute(AppRoutes.adminMedicationCatalog);
+        break;
+      case 14:
+        _safeGoRoute(AppRoutes.adminHomeVisitConsumables);
+        break;
+      case 15:
+        _safeGoRoute(AppRoutes.adminCarriedKitItems);
+        break;
+      case 16:
+        _safeGoRoute(AppRoutes.adminIpdBeds);
+        break;
+      case 17:
+        _safeGoRoute(AppRoutes.adminBillingServices);
+        break;
+      case 18:
+        _safeGoRoute(AppRoutes.adminLabTestsMaster);
+        break;
+      case 19:
+        _safeGoRoute(AppRoutes.adminSpecializations);
+        break;
+      case 20:
+        _safeGoRoute(AppRoutes.adminDbInitialization);
+        break;
+      case 21:
+        _safeGoRoute(AppRoutes.adminDepartments);
+        break;
+      case 22:
+        _safeGoRoute(AppRoutes.adminOperationTheatres);
+        break;
+      case 23:
+        _safeGoRoute(AppRoutes.adminNurseShifts);
+        break;
+      case 24:
+        _safeGoRoute(AppRoutes.adminRegionalAddress);
+        break;
+      default:
+        _safeGoRoute(AppRoutes.adminDashboard);
+        break;
+    }
   }
 
   String _translateAdminLabel(BuildContext context, String label, {bool isSubItem = false}) {
@@ -2947,9 +3252,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     bool isMobile = false,
     bool isCollapsed = false,
   }) {
+    final bool inPatientOverlay =
+        (_isRegisteringPatient || _viewPatient != null) && index == 2;
+    final bool inStaffOverlay = _viewingStaffProfile != null && index == 1;
+    final bool inHomeVisitOverlay = _selectedHomeVisitId != null && index == 12;
     bool isSelected =
-        (_selectedIndex == index && !_isRegisteringPatient) ||
-        (_isRegisteringPatient && index == 2);
+        (_selectedIndex == index &&
+            !_isRegisteringPatient &&
+            _viewingStaffProfile == null) ||
+        inPatientOverlay ||
+        inStaffOverlay ||
+        inHomeVisitOverlay;
     final displayLabel = _translateAdminLabel(context, label, isSubItem: isSubItem);
     return Tooltip(
       message: displayLabel,
@@ -2992,88 +3305,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             });
           }
           if (!mounted) return;
-          switch (index) {
-            case 0:
-              context.go(AppRoutes.adminDashboard);
-            break;
-          case 1:
-            context.go(AppRoutes.adminUsers);
-            break;
-          case 2:
-            context.go(AppRoutes.adminPatients);
-            break;
-          case 3:
-            context.go(AppRoutes.adminSettings);
-            break;
-          case 4:
-            context.go(AppRoutes.adminAppointments);
-            break;
-          case 5:
-            context.go(AppRoutes.adminOpd);
-            break;
-          case 6:
-            context.go(AppRoutes.adminIpd);
-            break;
-          case 7:
-            context.go(AppRoutes.adminOt);
-            break;
-          case 8:
-            context.go(AppRoutes.adminShifts);
-            break;
-          case 9:
-            context.go(AppRoutes.adminIcu);
-            break;
-          case 10:
-            context.go(AppRoutes.adminBilling);
-            break;
-          case 11:
-            context.go(AppRoutes.adminInventory);
-            break;
-          case 12:
-            context.go(AppRoutes.adminHomeVisits);
-            break;
-          case 13:
-            context.go(AppRoutes.adminMedicationCatalog);
-            break;
-          case 14:
-            context.go(AppRoutes.adminHomeVisitConsumables);
-            break;
-          case 15:
-            context.go(AppRoutes.adminCarriedKitItems);
-            break;
-          case 16:
-            context.go(AppRoutes.adminIpdBeds);
-            break;
-          case 17:
-            context.go(AppRoutes.adminBillingServices);
-            break;
-          case 18:
-            context.go(AppRoutes.adminLabTestsMaster);
-            break;
-          case 19:
-            context.go(AppRoutes.adminSpecializations);
-            break;
-          case 20:
-            context.go(AppRoutes.adminDbInitialization);
-            break;
-          case 21:
-            context.go(AppRoutes.adminDepartments);
-            break;
-          case 22:
-            context.go(AppRoutes.adminOperationTheatres);
-            break;
-          case 23:
-            context.go(AppRoutes.adminNurseShifts);
-            break;
-          case 24:
-            context.go(AppRoutes.adminRegionalAddress);
-            break;
-
-          default:
-            context.go(AppRoutes.adminDashboard);
-            break;
-        }
-      },
+          _navigateAdminByIndex(index);
+        },
       borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -3135,65 +3368,77 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           Builder(
             builder: (context) => IconButton(
               icon: Icon(Icons.menu, color: AppTheme.getTextPrimaryColor(context)),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: () => Scaffold.of(context).openDrawer(),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
         ],
 
         Expanded(
-          child: InkWell(
-            onTap: _showSearchOverlay,
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppTheme.getCardColor(context),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppTheme.getBorderColor(context), width: 1.2),
-                boxShadow: isDark
-                    ? []
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.04),
-                          blurRadius: 4,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: isMobile ? double.infinity : 520,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.search,
-                    size: 18,
-                    color: AppTheme.getTextSecondaryColor(context),
+              child: InkWell(
+                onTap: _showSearchOverlay,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppTheme.getCardColor(context),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppTheme.getBorderColor(context),
+                      width: 1.2,
+                    ),
+                    boxShadow: isDark
+                        ? []
+                        : [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.tr(
-                        'search_anything',
-                        fallback: isMobile
-                            ? 'Search modules, beds...'
-                            : 'Search modules, IPD beds, staff, patients (e.g. IPD Beds, Rice, Doctor)...',
-                      ),
-                      style: TextStyle(
-                        fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.search,
+                        size: 18,
                         color: AppTheme.getTextSecondaryColor(context),
                       ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          context.tr(
+                            'search_anything',
+                            fallback: isMobile
+                                ? 'Search modules, beds...'
+                                : 'Search modules, IPD beds, staff, patients (e.g. IPD Beds, Rice, Doctor)...',
+                          ),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: AppTheme.getTextSecondaryColor(context),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
 
         if (!isMobile) ...[
-          const SizedBox(width: 24),
-          const Spacer(),
+          const SizedBox(width: 16),
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -3242,7 +3487,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                 ],
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               // Help / Question Mark icon button
               IconButton(
                 icon: Icon(
@@ -3253,7 +3498,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 tooltip: context.tr('help', fallback: 'Help & Operational Guide'),
                 onPressed: _showAdminHelpDialog,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               // Share button with share icon
               ElevatedButton.icon(
                 onPressed: _showAdminShareDialog,
@@ -3265,8 +3510,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
                   foregroundColor: Colors.white,
-                  minimumSize: const Size(90, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  minimumSize: const Size(86, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -3275,15 +3520,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
             ],
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
+          const AdminLiveClock(),
+          const SizedBox(width: 10),
           const AppTopBarActions(
-            showClock: true,
-            liveClockWidget: AdminLiveClock(),
+            showClock: false,
             showLanguageToggle: false,
           ),
+          const SizedBox(width: 10),
+          _buildHeaderProfileMenu(context, false),
         ],
         if (isMobile) ...[
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           IconButton(
             icon: Icon(
               _adminNotifications.any((n) => n['is_read'] == false)
@@ -3299,7 +3547,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             tooltip: 'Notifications',
             onPressed: _showAdminNotificationsDialog,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           PopupMenuButton<String>(
             icon: Icon(
               Icons.more_vert,
@@ -3341,8 +3589,246 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             showClock: false,
             showLanguageToggle: false,
           ),
+          const SizedBox(width: 8),
+          _buildHeaderProfileMenu(context, true),
         ],
       ],
+    );
+  }
+
+  Widget _buildHeaderProfileMenu(BuildContext context, bool isMobile) {
+    final isDark = AppTheme.isDark(context);
+    final double width = MediaQuery.of(context).size.width;
+    final bool showNameLabel = !isMobile && width >= 1120;
+
+    return Consumer<AuthProvider>(
+      builder: (context, auth, _) {
+        final user = auth.user;
+        if (user == null) return const SizedBox.shrink();
+
+        final displayName = (user.rawFullname != null &&
+                user.rawFullname!.trim().isNotEmpty)
+            ? user.rawFullname!.trim()
+            : (user.fullname.trim().isNotEmpty ? user.fullname.trim() : 'Admin');
+        final String initial = displayName[0].toUpperCase();
+        final String roleLabel = context.translateRole(user.role);
+
+        return PopupMenuButton<String>(
+          key: const Key('admin_header_profile_menu'),
+          tooltip: '$displayName ($roleLabel)',
+          offset: const Offset(0, 44),
+          color: AppTheme.getCardColor(context),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: AppTheme.getBorderColor(context)),
+          ),
+          onSelected: (value) {
+            if (value == 'profile') {
+              UserProfileDialog.show(context, user);
+            } else if (value == 'settings') {
+              AppSettingsDialog.show(context);
+            } else if (value == 'logout') {
+              LogoutHelper.showLogoutConfirmation(context, auth);
+            }
+          },
+          itemBuilder: (menuCtx) => [
+            PopupMenuItem<String>(
+              enabled: false,
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: AppTheme.primaryColor,
+                    child: Text(
+                      initial,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppTheme.getTextPrimaryColor(context),
+                          ),
+                        ),
+                        Text(
+                          roleLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.getTextSecondaryColor(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              value: 'profile',
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.person_outline_rounded,
+                    size: 18,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    context.tr('profile', fallback: 'View Profile'),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.getTextPrimaryColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuItem<String>(
+              value: 'settings',
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.settings_outlined,
+                    size: 18,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    context.tr('settings', fallback: 'Settings'),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.getTextPrimaryColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              value: 'logout',
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.logout_rounded,
+                    size: 18,
+                    color: AppTheme.dangerColor,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    context.tr('logout', fallback: 'Logout'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.dangerColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: Container(
+            height: isMobile ? 34 : 38,
+            padding: isMobile
+                ? const EdgeInsets.all(2)
+                : const EdgeInsets.fromLTRB(4, 3, 8, 3),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.darkCardColor : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isDark
+                    ? AppTheme.darkBorderColor
+                    : const Color(0xFFCBD5E1),
+                width: 1.2,
+              ),
+              boxShadow: isDark
+                  ? []
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: isMobile ? 14 : 15,
+                  backgroundColor: AppTheme.primaryColor,
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                if (showNameLabel) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            height: 1.1,
+                            color: AppTheme.getTextPrimaryColor(context),
+                          ),
+                        ),
+                        Text(
+                          roleLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            height: 1.1,
+                            color: AppTheme.getTextSecondaryColor(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (!isMobile) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                    color: AppTheme.getTextSecondaryColor(context),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -3382,246 +3868,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _showAdminNotificationsDialog() {
-    _fetchAdminNotifications();
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (modalCtx, setDialogState) {
-            final unread = _adminNotifications.where((n) => n['is_read'] == false).toList();
-            final read = _adminNotifications.where((n) => n['is_read'] == true).toList();
-
-            return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: Container(
-                width: 520,
-                height: 520,
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.notifications_active_outlined, color: AppTheme.primaryColor, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Notifications & Alerts',
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Hospital updates, catalog alerts & system logs',
-                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (unread.isNotEmpty)
-                          TextButton(
-                            onPressed: () async {
-                              for (final n in unread) {
-                                final id = n['id'];
-                                if (id is int) {
-                                  await NotificationController().markAsRead(id);
-                                }
-                              }
-                              await _fetchAdminNotifications();
-                              setDialogState(() {});
-                              setState(() {});
-                            },
-                            child: const Text('Mark all as read', style: TextStyle(fontSize: 12, color: AppTheme.primaryColor, fontWeight: FontWeight.bold)),
-                          ),
-                        IconButton(
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    const Divider(height: 1),
-                    const SizedBox(height: 10),
-
-                    // Notification list / Empty state
-                    Expanded(
-                      child: _adminNotifications.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.notifications_off_outlined, size: 54, color: Colors.grey.shade400),
-                                  const SizedBox(height: 14),
-                                  const Text(
-                                    'No Notifications Right Now',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimaryColor),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  const Text(
-                                    'You\'re all caught up! New operational updates,\nbed alerts, and system notices will appear here.',
-                                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            )
-                          : ListView(
-                              children: [
-                                if (unread.isNotEmpty) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 6.0),
-                                    child: Row(
-                                      children: [
-                                        const Text('NEW ALERTS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.dangerColor)),
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                          decoration: BoxDecoration(color: AppTheme.dangerBg, borderRadius: BorderRadius.circular(10)),
-                                          child: Text('${unread.length}', style: const TextStyle(color: AppTheme.dangerColor, fontSize: 10, fontWeight: FontWeight.bold)),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  ...unread.map((n) => _buildAdminNotificationTile(n, setDialogState)),
-                                ],
-                                if (read.isNotEmpty) ...[
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 6.0),
-                                    child: Text('EARLIER', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.textSecondaryColor)),
-                                  ),
-                                  ...read.map((n) => _buildAdminNotificationTile(n, setDialogState)),
-                                ],
-                              ],
-                            ),
-                    ),
-
-                    const Divider(height: 1),
-                    const SizedBox(height: 10),
-
-                    // Bottom Bar
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () async {
-                            await _fetchAdminNotifications();
-                            setDialogState(() {});
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.refresh, size: 16),
-                          label: const Text('Refresh', style: TextStyle(fontSize: 12)),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
-                          style: AppTheme.cancelButton,
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+    NotificationsDialog.show(
+      context,
+      subtitle: 'Hospital updates, catalog alerts & system logs',
+      initialNotifications: _adminNotifications,
+      onNotificationsUpdated: (list) {
+        if (mounted) {
+          setState(() => _adminNotifications = list);
+        }
       },
-    );
-  }
-
-  Widget _buildAdminNotificationTile(Map<String, dynamic> n, StateSetter setDialogState) {
-    final bool isUnread = n['is_read'] == false;
-    final title = n['title']?.toString() ?? 'Hospital Notification';
-    final message = n['message']?.toString() ?? '';
-    final createdAt = n['created_at']?.toString();
-    String formattedDate = '-';
-    if (createdAt != null && createdAt.isNotEmpty) {
-      try {
-        final dt = DateTime.parse(createdAt).toLocal();
-        formattedDate = DateFormat('dd MMM yyyy, hh:mm a').format(dt);
-      } catch (_) {
-        formattedDate = createdAt;
-      }
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isUnread ? AppTheme.primaryColor.withValues(alpha: 0.05) : Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isUnread ? AppTheme.primaryColor.withValues(alpha: 0.25) : Colors.grey.shade200,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isUnread ? AppTheme.dangerBg : Colors.grey.shade200,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              isUnread ? Icons.notifications_active : Icons.notifications_none,
-              color: isUnread ? AppTheme.dangerColor : AppTheme.textSecondaryColor,
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 13,
-                    color: AppTheme.textPrimaryColor,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  message,
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  formattedDate,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
-                ),
-              ],
-            ),
-          ),
-          if (isUnread) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              icon: const Icon(Icons.check_circle_outline, size: 18, color: AppTheme.primaryColor),
-              tooltip: 'Mark as read',
-              onPressed: () async {
-                final id = n['id'];
-                if (id is int) {
-                  await NotificationController().markAsRead(id);
-                  await _fetchAdminNotifications();
-                  setDialogState(() {});
-                  setState(() {});
-                }
-              },
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -4046,7 +4301,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         OutlinedButton(
-                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                          onPressed: () {
+                            ModalHistoryHelper.skipNextHistoryBack();
+                            Navigator.of(dialogCtx).pop();
+                          },
                           style: AppTheme.cancelButton,
                           child: const Text('Close'),
                         ),
@@ -6036,6 +6294,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   'Substitute nurse or mark leave for a specific day only without resetting the full week',
                   style: TextStyle(fontSize: 11)),
               onTap: () {
+                ModalHistoryHelper.skipNextHistoryBack();
                 Navigator.pop(ctx);
                 _showSlotDaysManagementDialog(ward, shift, rosterId);
               },
@@ -6058,6 +6317,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   'Removes nurse assignment across all 7 days of this week',
                   style: TextStyle(fontSize: 11)),
               onTap: () {
+                ModalHistoryHelper.skipNextHistoryBack();
                 Navigator.pop(ctx);
                 _deleteRosterEntry(rosterId);
               },
@@ -6066,7 +6326,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx);
+            },
             child: const Text('Cancel'),
           ),
         ],
@@ -6128,6 +6391,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20, color: AppTheme.textSecondaryColor),
+                    tooltip: 'Close',
+                    onPressed: () {
+                      ModalHistoryHelper.skipNextHistoryBack();
+                      Navigator.pop(dialogCtx);
+                    },
                   ),
                 ],
               ),
@@ -6282,66 +6553,64 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         ],
                                       ),
                               ),
-                              if (!_isPastRosterWeek) ...[
-                                if (hasAlloc) ...[
-                                  IconButton(
-                                    icon: const Icon(Icons.swap_horiz_rounded,
-                                        size: 18, color: AppTheme.primaryColor),
-                                    tooltip:
-                                        'Substitute Nurse (Single-Day Leave)',
-                                    onPressed: () async {
-                                      final updated =
-                                          await _showSingleDaySubstitutionDialog(
-                                        ward,
-                                        shift,
-                                        dayDate,
-                                        currentAlloc: dayAlloc,
-                                      );
-                                      if (updated == true && dialogCtx.mounted) {
-                                        setStfState(() {});
-                                      }
-                                    },
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(
-                                        Icons.person_off_outlined,
-                                        size: 18,
-                                        color: Colors.redAccent),
-                                    tooltip:
-                                        'Mark Leave (Unassign Day Only)',
-                                    onPressed: () async {
-                                      final removed =
-                                          await _unassignSingleDayAllocation(
-                                        dayAlloc['id'],
-                                        '$dayName ($displayDate)',
-                                        nurseName,
-                                      );
-                                      if (removed == true && dialogCtx.mounted) {
-                                        setStfState(() {});
-                                      }
-                                    },
-                                  ),
-                                ] else ...[
-                                  TextButton.icon(
-                                    icon: const Icon(
-                                        Icons.person_add_alt_1_rounded,
-                                        size: 15),
-                                    label: const Text('Assign',
-                                        style: TextStyle(fontSize: 12)),
-                                    onPressed: () async {
-                                      final updated =
-                                          await _showSingleDaySubstitutionDialog(
-                                        ward,
-                                        shift,
-                                        dayDate,
-                                        currentAlloc: null,
-                                      );
-                                      if (updated == true && dialogCtx.mounted) {
-                                        setStfState(() {});
-                                      }
-                                    },
-                                  ),
-                                ],
+                              if (hasAlloc) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.swap_horiz_rounded,
+                                      size: 18, color: AppTheme.primaryColor),
+                                  tooltip:
+                                      'Substitute Nurse (Single-Day Leave)',
+                                  onPressed: () async {
+                                    final updated =
+                                        await _showSingleDaySubstitutionDialog(
+                                      ward,
+                                      shift,
+                                      dayDate,
+                                      currentAlloc: dayAlloc,
+                                    );
+                                    if (updated == true && dialogCtx.mounted) {
+                                      setStfState(() {});
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                      Icons.person_off_outlined,
+                                      size: 18,
+                                      color: Colors.redAccent),
+                                  tooltip:
+                                      'Mark Leave (Unassign Day Only)',
+                                  onPressed: () async {
+                                    final removed =
+                                        await _unassignSingleDayAllocation(
+                                      dayAlloc['id'],
+                                      '$dayName ($displayDate)',
+                                      nurseName,
+                                    );
+                                    if (removed == true && dialogCtx.mounted) {
+                                      setStfState(() {});
+                                    }
+                                  },
+                                ),
+                              ] else ...[
+                                TextButton.icon(
+                                  icon: const Icon(
+                                      Icons.person_add_alt_1_rounded,
+                                      size: 15),
+                                  label: const Text('Assign',
+                                      style: TextStyle(fontSize: 12)),
+                                  onPressed: () async {
+                                    final updated =
+                                        await _showSingleDaySubstitutionDialog(
+                                      ward,
+                                      shift,
+                                      dayDate,
+                                      currentAlloc: null,
+                                    );
+                                    if (updated == true && dialogCtx.mounted) {
+                                      setStfState(() {});
+                                    }
+                                  },
+                                ),
                               ],
                             ],
                           ),
@@ -6352,19 +6621,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               actions: [
-                if (!_isPastRosterWeek)
-                  TextButton.icon(
-                    icon: const Icon(Icons.delete_sweep_rounded,
-                        color: Colors.redAccent, size: 16),
-                    label: const Text('Clear Entire Week',
-                        style: TextStyle(color: Colors.redAccent)),
-                    onPressed: () {
-                      Navigator.pop(dialogCtx);
-                      _deleteRosterEntry(rosterId);
-                    },
-                  ),
+                TextButton.icon(
+                  icon: const Icon(Icons.delete_sweep_rounded,
+                      color: Colors.redAccent, size: 16),
+                  label: const Text('Clear Entire Week',
+                      style: TextStyle(color: Colors.redAccent)),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                    _deleteRosterEntry(rosterId);
+                  },
+                ),
                 ElevatedButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                  },
                   style: AppTheme.primaryButton,
                   child: const Text('Close'),
                 ),
@@ -6603,6 +6875,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                               ward,
                                               dateStr);
                                           if (dialogCtx.mounted) {
+                                            ModalHistoryHelper.skipNextHistoryBack();
                                             Navigator.pop(dialogCtx, true);
                                           }
                                           await _loadShiftData();
@@ -6719,7 +6992,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 TextButton(
                   onPressed: isSaving
                       ? null
-                      : () => Navigator.pop(dialogCtx, false),
+                      : () {
+                          ModalHistoryHelper.skipNextHistoryBack();
+                          Navigator.pop(dialogCtx, false);
+                        },
                   child: const Text('Cancel'),
                 ),
               ],
@@ -6747,11 +7023,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             style: AppTheme.dangerButton,
             child: const Text('Confirm Leave'),
           ),
@@ -6902,15 +7184,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _showNurseSelectionDialog(String ward, int shiftId) {
-    if (_isPastRosterWeek) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cannot assign shifts for past weeks. Past rosters are locked in read-only mode.'),
-          backgroundColor: AppTheme.dangerColor,
-        ),
-      );
-      return;
-    }
     showDialog(
       context: context,
       builder: (ctx) {
@@ -7082,6 +7355,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         try {
                                           await _saveRosterEntry(nurse.id, shiftId, ward);
                                           if (dialogCtx.mounted) {
+                                            ModalHistoryHelper.skipNextHistoryBack();
                                             Navigator.pop(dialogCtx);
                                           }
                                         } catch (e) {
@@ -7218,7 +7492,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(ctx),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(ctx);
+                  },
                   child: const Text('Cancel'),
                 ),
               ],
@@ -7297,7 +7574,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -7305,7 +7585,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               backgroundColor: AppTheme.primaryColor,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             child: const Text('Allocate Automatically'),
           ),
         ],
@@ -7444,7 +7727,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -7452,7 +7738,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               backgroundColor: AppTheme.primaryColor,
               foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             child: Text(
               isEmptyRoster ? 'Allocate Automatically' : 'Shuffle & Assign',
             ),
@@ -8369,69 +8658,134 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: Colors.grey.shade200),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    child: () {
+                      final sName = (shift['name'] ?? shift['shift_name'] ?? '').toString().trim().toLowerCase();
+                      final sCode = (shift['code'] ?? '').toString().trim().toUpperCase();
+                      final isPredefined = ['morning', 'evening', 'night'].contains(sName) ||
+                          ['MOR', 'EVE', 'NIG'].contains(sCode) ||
+                          shift['is_predefined'] == true;
+
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        shift['name'] ?? '',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (isPredefined) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.blue.shade50,
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: Colors.blue.shade200),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.lock_outline, size: 11, color: Colors.blue.shade700),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              'Mandatory',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.blue.shade700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Timings: ${_formatTo12Hour(shift['start_time'])} - ${_formatTo12Hour(shift['end_time'])}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondaryColor,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                shift['name'] ?? '',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: AppTheme.primaryColor,
                                 ),
-                                overflow: TextOverflow.ellipsis,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Edit Shift',
+                                onPressed: () => _showShiftDialog(shift),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Timings: ${_formatTo12Hour(shift['start_time'])} - ${_formatTo12Hour(shift['end_time'])}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondaryColor,
+                              const SizedBox(width: 4),
+                              if (isPredefined)
+                                Tooltip(
+                                  message: 'Predefined mandatory shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.',
+                                  child: IconButton(
+                                    icon: Icon(
+                                      Icons.lock,
+                                      size: 16,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Predefined main shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.'),
+                                          backgroundColor: AppTheme.dangerColor,
+                                          duration: Duration(seconds: 3),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                )
+                              else
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
+                                    color: Colors.redAccent,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Delete Shift',
+                                  onPressed: () => _deleteShift(shift['id']),
                                 ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                size: 16,
-                                color: AppTheme.primaryColor,
-                              ),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Edit Shift',
-                              onPressed: () => _showShiftDialog(shift),
-                            ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                size: 16,
-                                color: Colors.redAccent,
-                              ),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Delete Shift',
-                              onPressed: () => _deleteShift(shift['id']),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                        ],
+                      );
+                    }(),
                   );
                 },
               ),
@@ -8758,7 +9112,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     minimumSize: const Size(130, 48),
                   ),
-                  onPressed: () => Navigator.pop(dialogCtx),
+                  onPressed: () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                  },
                   child: const Text(
                     'Cancel',
                     style: TextStyle(fontWeight: FontWeight.bold),
@@ -8824,6 +9181,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               dateStr,
                             );
                             if (mounted) {
+                              ModalHistoryHelper.skipNextHistoryBack();
                               Navigator.pop(dialogCtx);
                               setState(() {
                                 _selectedAllocNurse = null;
@@ -8931,7 +9289,81 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                   ),
                 ),
-                if (_allocations.isNotEmpty)
+                Container(
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () => setState(() => _allocLogViewMode = 'table'),
+                        borderRadius: BorderRadius.circular(7),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _allocLogViewMode == 'table' ? AppTheme.primaryColor : Colors.transparent,
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.table_chart_outlined,
+                                size: 14,
+                                color: _allocLogViewMode == 'table' ? Colors.white : AppTheme.textSecondaryColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Table View',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: _allocLogViewMode == 'table' ? Colors.white : AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => setState(() => _allocLogViewMode = 'timetable'),
+                        borderRadius: BorderRadius.circular(7),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _allocLogViewMode == 'timetable' ? AppTheme.primaryColor : Colors.transparent,
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.calendar_view_week,
+                                size: 14,
+                                color: _allocLogViewMode == 'timetable' ? Colors.white : AppTheme.textSecondaryColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Weekly Timetable',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: _allocLogViewMode == 'timetable' ? Colors.white : AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!isMobile && _allocations.isNotEmpty) ...[
+                  const SizedBox(width: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
@@ -8947,6 +9379,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
             const Divider(height: 24),
@@ -9201,7 +9634,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (filteredList.isEmpty)
+            if (_allocLogViewMode == 'timetable')
+              _buildWeeklyTimetableView(filteredList)
+            else if (filteredList.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Center(
@@ -9286,14 +9721,88 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text(dateStr)),
                                     DataCell(
-                                      Text(alloc['nurse_name'] ?? 'Unknown'),
+                                      Text(
+                                        dateStr,
+                                        style: const TextStyle(fontWeight: FontWeight.w500),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 12,
+                                            backgroundColor: AppTheme.primaryColor.withOpacity(0.12),
+                                            child: Text(
+                                              (alloc['nurse_name']?.toString().trim().isNotEmpty == true)
+                                                  ? alloc['nurse_name'].toString().trim().substring(0, 1).toUpperCase()
+                                                  : 'N',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.primaryColor,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            alloc['nurse_name'] ?? 'Unknown',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                     DataCell(
                                       Text('${alloc['ward_type'] ?? ''} Ward'),
                                     ),
-                                    DataCell(Text(alloc['shift_name'] ?? '')),
+                                    DataCell(
+                                      Builder(
+                                        builder: (context) {
+                                          final sName = (alloc['shift_name'] ?? '').toString();
+                                          final sLower = sName.toLowerCase();
+                                          final Color shiftColor = sLower.contains('morn')
+                                              ? Colors.orange.shade800
+                                              : sLower.contains('even')
+                                                  ? Colors.indigo.shade700
+                                                  : sLower.contains('night')
+                                                      ? Colors.blueGrey.shade800
+                                                      : AppTheme.primaryColor;
+                                          final IconData shiftIcon = sLower.contains('morn')
+                                              ? Icons.wb_sunny_outlined
+                                              : sLower.contains('even')
+                                                  ? Icons.nights_stay_outlined
+                                                  : sLower.contains('night')
+                                                      ? Icons.bedtime_outlined
+                                                      : Icons.schedule_outlined;
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: shiftColor.withOpacity(0.08),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(color: shiftColor.withOpacity(0.25)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(shiftIcon, size: 12, color: shiftColor),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  sName,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: shiftColor,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
                                     DataCell(Text(timings)),
                                     DataCell(
                                       Container(
@@ -9361,6 +9870,311 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildWeeklyTimetableView(List<Map<String, dynamic>> filteredList) {
+    final daysOfWeek = List.generate(7, (i) => _timetableCurrentWeekMonday.add(Duration(days: i)));
+    final weekStartStr = DateFormat('dd MMM').format(daysOfWeek.first);
+    final weekEndStr = DateFormat('dd MMM yyyy').format(daysOfWeek.last);
+
+    // Collect nurses for the timetable rows
+    final Set<String> nurseNames = {};
+    for (final a in filteredList) {
+      final name = a['nurse_name']?.toString().trim();
+      if (name != null && name.isNotEmpty) nurseNames.add(name);
+    }
+    for (final n in _nurses) {
+      if (_allocLogNurseFilter == 'All' || _allocLogNurseFilter == n.fullname.trim()) {
+        if (_allocLogSearchQuery.isEmpty || n.fullname.toLowerCase().contains(_allocLogSearchQuery.toLowerCase())) {
+          nurseNames.add(n.fullname.trim());
+        }
+      }
+    }
+    final sortedNurses = nurseNames.toList()..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Week Navigation Header
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _timetableCurrentWeekMonday = _timetableCurrentWeekMonday.subtract(const Duration(days: 7));
+                      });
+                    },
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Previous Week'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: () {
+                      final now = DateTime.now();
+                      setState(() {
+                        _timetableCurrentWeekMonday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+                      });
+                    },
+                    icon: const Icon(Icons.today, size: 16),
+                    label: const Text('This Week'),
+                    style: TextButton.styleFrom(
+                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _timetableCurrentWeekMonday = _timetableCurrentWeekMonday.add(const Duration(days: 7));
+                      });
+                    },
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    label: const Text('Next Week'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  const Icon(Icons.calendar_month, size: 16, color: AppTheme.primaryColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$weekStartStr – $weekEndStr',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryColor),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // School Timetable Grid
+        if (sortedNurses.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: Text(
+                'No nurses or shift records found for this week.',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              ),
+            ),
+          )
+        else
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  horizontalMargin: 12,
+                  columnSpacing: 8,
+                  headingRowHeight: 48,
+                  dataRowMinHeight: 70,
+                  dataRowMaxHeight: 100,
+                  headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                  columns: [
+                    const DataColumn(
+                      label: SizedBox(
+                        width: 150,
+                        child: Text(
+                          'Nurse Staff',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF334155)),
+                        ),
+                      ),
+                    ),
+                    ...daysOfWeek.map((day) {
+                      final dayName = DateFormat('EEE').format(day);
+                      final dayNum = DateFormat('dd/MM').format(day);
+                      final isToday = day.year == DateTime.now().year && day.month == DateTime.now().month && day.day == DateTime.now().day;
+                      return DataColumn(
+                        label: SizedBox(
+                          width: 130,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                dayName.toUpperCase(),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                  color: isToday ? AppTheme.primaryColor : const Color(0xFF475569),
+                                ),
+                              ),
+                              Text(
+                                dayNum,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: isToday ? AppTheme.primaryColor : const Color(0xFF64748B),
+                                  fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ],
+                  rows: sortedNurses.map((nurseName) {
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          SizedBox(
+                            width: 150,
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: AppTheme.primaryColor.withOpacity(0.12),
+                                  child: Text(
+                                    nurseName.isNotEmpty ? nurseName[0].toUpperCase() : 'N',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.primaryColor),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    nurseName,
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        ...daysOfWeek.map((day) {
+                          final dayIso = DateFormat('yyyy-MM-dd').format(day);
+                          // Find allocations for this nurse on this day
+                          final allocsForDay = _allocations.where((a) {
+                            final aName = a['nurse_name']?.toString().trim();
+                            if (aName != nurseName) return false;
+                            final aDate = a['allocation_date']?.toString();
+                            if (aDate == null) return false;
+                            return aDate.startsWith(dayIso);
+                          }).toList();
+
+                          if (allocsForDay.isEmpty) {
+                            return DataCell(
+                              SizedBox(
+                                width: 130,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: const Text(
+                                    'Off / Free',
+                                    style: TextStyle(fontSize: 10, color: Color(0xFF94A3B8), fontStyle: FontStyle.italic),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
+                          final alloc = allocsForDay.first;
+                          final shiftName = alloc['shift_name'] ?? 'Duty';
+                          final wardName = alloc['ward_name'] ?? 'Ward';
+                          final startTime = alloc['start_time'] ?? '';
+                          final endTime = alloc['end_time'] ?? '';
+                          final timeStr = startTime.isNotEmpty && endTime.isNotEmpty
+                              ? '${_formatTo12Hour(startTime)} - ${_formatTo12Hour(endTime)}'
+                              : '';
+
+                          final sLower = shiftName.toString().toLowerCase();
+                          Color badgeBg = const Color(0xFFEFF6FF);
+                          Color badgeText = const Color(0xFF1D4ED8);
+                          if (sLower.contains('morning')) {
+                            badgeBg = const Color(0xFFFEF3C7);
+                            badgeText = const Color(0xFFB45309);
+                          } else if (sLower.contains('evening')) {
+                            badgeBg = const Color(0xFFF3E8FF);
+                            badgeText = const Color(0xFF7E22CE);
+                          } else if (sLower.contains('night')) {
+                            badgeBg = const Color(0xFFE0E7FF);
+                            badgeText = const Color(0xFF3730A3);
+                          }
+
+                          return DataCell(
+                            SizedBox(
+                              width: 130,
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: badgeBg,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: badgeText.withOpacity(0.3)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            shiftName,
+                                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: badgeText),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      wardName,
+                                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 10, color: Colors.grey.shade800),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    if (timeStr.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        timeStr,
+                                        style: TextStyle(fontSize: 9, color: Colors.grey.shade600),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -9602,15 +10416,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     String selectedShiftKey = 'morning';
 
-    final _adminDialogLocale = Provider.of<LanguageProvider>(context, listen: false).locale;
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (dialogCtx) => Localizations.override(
-        context: dialogCtx,
-        locale: _adminDialogLocale,
-        child: Consumer<LanguageProvider>(
-          builder: (context, langProvider, child) => StatefulBuilder(
+      builder: (dialogCtx) => Consumer<LanguageProvider>(
+        builder: (consumerCtx, langProvider, child) => Localizations.override(
+          context: dialogCtx,
+          locale: langProvider.locale,
+          child: StatefulBuilder(
             builder: (context, setDialogState) {
               final bool isTamil = langProvider.isTamil;
             final homeVisitCtrl = Provider.of<HomeVisitController>(
@@ -9688,6 +10501,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                   InkWell(
                     onTap: () {
+                      FocusScope.of(context).unfocus();
                       final auth = Provider.of<AuthProvider>(context, listen: false);
                       langProvider.toggleLanguage(userId: auth.user?.id);
                     },
@@ -10312,7 +11126,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     minimumSize: const Size(130, 48),
                   ),
-                  onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                  onPressed: isSaving ? null : () {
+                    ModalHistoryHelper.skipNextHistoryBack();
+                    Navigator.pop(dialogCtx);
+                  },
                   child: const Text(
                     'Cancel',
                     style: TextStyle(fontWeight: FontWeight.bold),
@@ -10411,6 +11228,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 endStr,
                               );
                             }
+                            ModalHistoryHelper.skipNextHistoryBack();
                             Navigator.pop(dialogCtx);
                             // Partial async update of shifts without full page reload
                             _shiftCtrl.fetchShifts().then((shifts) {
@@ -10461,6 +11279,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _deleteShift(int id) async {
+    final shiftToDelete = _shifts.firstWhere((s) => s['id'] == id, orElse: () => {});
+    final delName = (shiftToDelete['name'] ?? shiftToDelete['shift_name'] ?? '').toString().trim().toLowerCase();
+    final delCode = (shiftToDelete['code'] ?? '').toString().trim().toUpperCase();
+    if (['morning', 'evening', 'night'].contains(delName) || ['MOR', 'EVE', 'NIG'].contains(delCode)) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Predefined main shift schedules (Morning, Evening, Night) cannot be deleted as they are required for regular hospital operations.'),
+          backgroundColor: AppTheme.dangerColor,
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -10480,12 +11312,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             style: AppTheme.cancelButton,
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             style: AppTheme.dangerButton,
             child: const Text('Delete'),
           ),
@@ -10579,12 +11417,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, false);
+            },
             style: AppTheme.cancelButton,
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.pop(ctx, true);
+            },
             style: AppTheme.dangerButton,
             child: const Text('Delete'),
           ),
@@ -11539,6 +12383,466 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  int _medStockQty(Map<String, dynamic> med) =>
+      int.tryParse(med['stock_quantity']?.toString() ?? '0') ?? 0;
+
+  int _medThreshold(Map<String, dynamic> med) =>
+      int.tryParse(med['threshold']?.toString() ?? '10') ?? 10;
+
+  bool _isMedLowStock(Map<String, dynamic> med) {
+    final qty = _medStockQty(med);
+    final thresh = _medThreshold(med);
+    return qty > 0 && qty <= thresh;
+  }
+
+  Future<void> _showRestockMedicationDialog(Map<String, dynamic> med) async {
+    final formKey = GlobalKey<FormState>();
+    final qtyCtrl = TextEditingController();
+    final supplierCtrl = TextEditingController();
+    final batchCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime? expiryDate;
+    DateTime receivedDate = today;
+    bool isSubmitting = false;
+    String? dialogError;
+
+    final int currentQty = _medStockQty(med);
+    final int threshold = _medThreshold(med);
+    final String unit = med['default_unit']?.toString() ?? 'tabs';
+    final String medName = med['name']?.toString() ?? 'Medicine';
+
+    final result = await showDialog<Map<String, dynamic>?>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final int addQty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+          final int newTotal = currentQty + addQty;
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.local_shipping_outlined, color: AppTheme.primaryColor),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Restock: $medName',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (dialogError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFF87171)),
+                          ),
+                          child: Text(
+                            dialogError!,
+                            style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppTheme.borderColor),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Current Stock: $currentQty $unit', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            Text('Min Level: $threshold $unit', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: qtyCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        maxLength: 7,
+                        onChanged: (_) => setD(() => dialogError = null),
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'Restock Quantity ($unit) *',
+                          prefixIcon: Icons.add_box_outlined,
+                          hintText: 'Enter quantity received',
+                        ).copyWith(counterText: ''),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Restock quantity is required';
+                          final val = int.tryParse(v.trim());
+                          if (val == null || val <= 0) return 'Quantity must be greater than zero';
+                          if (val > 1000000) return 'Quantity cannot exceed 1,000,000';
+                          if (currentQty + val > 1000000) return 'Total stock cannot exceed 1,000,000';
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Updated Stock After Restock: $newTotal $unit',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: newTotal <= threshold ? Colors.orange.shade800 : AppTheme.secondaryColor,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: supplierCtrl,
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'Supplier Name *',
+                          prefixIcon: Icons.business_outlined,
+                          hintText: 'e.g. MedPlus Distributors',
+                        ),
+                        validator: (v) => v == null || v.trim().isEmpty ? 'Supplier name is required' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: batchCtrl,
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'Batch Number *',
+                          prefixIcon: Icons.qr_code_2_outlined,
+                          hintText: 'e.g. B-2026-041',
+                        ),
+                        validator: (v) => v == null || v.trim().isEmpty ? 'Batch number is required' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: dialogCtx,
+                                  initialDate: expiryDate ?? today.add(const Duration(days: 365)),
+                                  firstDate: today,
+                                  lastDate: today.add(const Duration(days: 3650)),
+                                );
+                                if (picked != null) {
+                                  setD(() {
+                                    expiryDate = picked;
+                                    dialogError = null;
+                                  });
+                                }
+                              },
+                              child: InputDecorator(
+                                decoration: AppTheme.standardInputDecoration(
+                                  label: 'Expiry Date *',
+                                  prefixIcon: Icons.event_outlined,
+                                ),
+                                child: Text(
+                                  expiryDate == null
+                                      ? 'Select expiry date'
+                                      : DateFormat('dd MMM yyyy').format(expiryDate!),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: expiryDate == null ? Colors.grey.shade500 : AppTheme.textPrimaryColor,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: dialogCtx,
+                                  initialDate: receivedDate,
+                                  firstDate: today.subtract(const Duration(days: 365)),
+                                  lastDate: today,
+                                );
+                                if (picked != null) {
+                                  setD(() {
+                                    receivedDate = picked;
+                                    dialogError = null;
+                                  });
+                                }
+                              },
+                              child: InputDecorator(
+                                decoration: AppTheme.standardInputDecoration(
+                                  label: 'Received Date *',
+                                  prefixIcon: Icons.calendar_today_outlined,
+                                ),
+                                child: Text(
+                                  DateFormat('dd MMM yyyy').format(receivedDate),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppTheme.textPrimaryColor,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: notesCtrl,
+                        decoration: AppTheme.standardInputDecoration(
+                          label: 'Remarks (Optional)',
+                          prefixIcon: Icons.notes_outlined,
+                          hintText: 'Invoice no. or delivery notes',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx, null),
+                style: AppTheme.cancelButton,
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                style: AppTheme.primaryButton,
+                icon: isSubmitting
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.check_circle_outline, size: 16),
+                label: const Text('Confirm Restock'),
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        if (expiryDate == null) {
+                          setD(() => dialogError = 'Please select an expiry date.');
+                          return;
+                        }
+                        if (expiryDate!.isBefore(today)) {
+                          setD(() => dialogError = 'Expiry date cannot be a past date.');
+                          return;
+                        }
+                        setD(() {
+                          isSubmitting = true;
+                          dialogError = null;
+                        });
+                        try {
+                          final userName = Provider.of<AuthProvider>(context, listen: false).user?.fullname ?? 'Admin';
+                          final resp = await ApiService.post(
+                            '$_medBaseUrl/inventory/medicine-catalog/${med['id']}/restock',
+                            {
+                              'quantity_added': int.parse(qtyCtrl.text.trim()),
+                              'supplier_name': supplierCtrl.text.trim(),
+                              'batch_number': batchCtrl.text.trim(),
+                              'expiry_date': expiryDate!.toIso8601String().split('T').first,
+                              'received_date': receivedDate.toIso8601String().split('T').first,
+                              'restocked_by': userName,
+                              'notes': notesCtrl.text.trim(),
+                            },
+                          );
+                          final body = ApiService.decodeJsonResponse(resp);
+                          if ((resp.statusCode == 200 || resp.statusCode == 201) && body['success'] == true) {
+                            if (dialogCtx.mounted) {
+                              Navigator.pop(dialogCtx, Map<String, dynamic>.from(body['data'] ?? {}));
+                            }
+                          } else {
+                            throw Exception(body['message'] ?? 'Failed to restock medicine');
+                          }
+                        } catch (e) {
+                          setD(() {
+                            isSubmitting = false;
+                            dialogError = e.toString().replaceFirst('Exception: ', '').replaceFirst('Error: ', '');
+                          });
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (result != null && result.isNotEmpty && mounted) {
+      final newQty = result['new_quantity'];
+      final newExpiry = result['expiry_date'];
+      setState(() {
+        final idx = _medicationCatalog.indexWhere((m) => m['id'] == med['id']);
+        if (idx != -1) {
+          _medicationCatalog[idx] = {
+            ..._medicationCatalog[idx],
+            'stock_quantity': newQty,
+            'in_stock': (int.tryParse(newQty?.toString() ?? '0') ?? 0) > 0,
+            if (newExpiry != null) 'expiry_date': newExpiry,
+          };
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Restocked $medName successfully. Updated stock: $newQty $unit'),
+          backgroundColor: AppTheme.secondaryColor,
+        ),
+      );
+      await _loadMedicationCatalog();
+    }
+  }
+
+  Future<void> _showRestockHistoryDialog(Map<String, dynamic> med) async {
+    final String medName = med['name']?.toString() ?? 'Medicine';
+    final String unit = med['default_unit']?.toString() ?? 'tabs';
+    List<dynamic> history = [];
+    String? errorMsg;
+    bool isLoading = true;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          if (isLoading && errorMsg == null && history.isEmpty) {
+            ApiService.get('$_medBaseUrl/inventory/medicine-catalog/${med['id']}/restock-history')
+                .then((resp) {
+              final body = ApiService.decodeJsonResponse(resp);
+              if (!dialogCtx.mounted) return;
+              setD(() {
+                isLoading = false;
+                if (resp.statusCode == 200 && body['success'] == true) {
+                  history = body['data'] ?? [];
+                } else {
+                  errorMsg = body['message'] ?? 'Failed to load restock history';
+                }
+              });
+            }).catchError((e) {
+              if (!dialogCtx.mounted) return;
+              setD(() {
+                isLoading = false;
+                errorMsg = e.toString().replaceFirst('Exception: ', '');
+              });
+            });
+          }
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.history_rounded, color: AppTheme.primaryColor),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Restock History: $medName',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 560,
+              height: 360,
+              child: isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : errorMsg != null
+                      ? Center(child: Text(errorMsg!, style: const TextStyle(color: AppTheme.dangerColor)))
+                      : history.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.inventory_2_outlined, size: 42, color: Colors.grey.shade400),
+                                  const SizedBox(height: 10),
+                                  const Text('No restock transactions recorded yet.', style: TextStyle(color: AppTheme.textSecondaryColor)),
+                                ],
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: history.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              itemBuilder: (_, idx) {
+                                final h = history[idx];
+                                final recDate = DateTime.tryParse(h['received_date']?.toString() ?? '');
+                                final expDate = DateTime.tryParse(h['expiry_date']?.toString() ?? '');
+                                return Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: AppTheme.borderColor),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            '+${h['quantity_added']} $unit (${h['previous_quantity']} → ${h['new_quantity']} $unit)',
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.secondaryColor),
+                                          ),
+                                          Text(
+                                            recDate != null ? DateFormat('dd MMM yyyy').format(recDate) : '-',
+                                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 14,
+                                        runSpacing: 4,
+                                        children: [
+                                          Text('Supplier: ${h['supplier_name'] ?? '-'}', style: const TextStyle(fontSize: 12)),
+                                          Text('Batch: ${h['batch_number'] ?? '-'}', style: const TextStyle(fontSize: 12)),
+                                          Text('Expiry: ${expDate != null ? DateFormat('dd MMM yyyy').format(expDate) : '-'}', style: const TextStyle(fontSize: 12)),
+                                        ],
+                                      ),
+                                      if ((h['restocked_by'] ?? '').toString().isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Recorded by: ${h['restocked_by']}',
+                                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Close'),
+              ),
+              ElevatedButton.icon(
+                style: AppTheme.primaryButton,
+                onPressed: () {
+                  Navigator.pop(dialogCtx);
+                  _showRestockMedicationDialog(med);
+                },
+                icon: const Icon(Icons.add_box_outlined, size: 16),
+                label: const Text('Restock Now'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildMedicationCatalog(bool isMobile) {
     // Load on first access
     if (_medicationCatalog.isEmpty &&
@@ -11567,12 +12871,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           return m['is_controlled'] == true;
         }
         if (_selectedMedCategoryFilter == 'In Stock') {
-          final qty = int.tryParse(m['stock_quantity']?.toString() ?? '0') ?? 0;
-          return qty > 0;
+          final qty = _medStockQty(m);
+          final thresh = _medThreshold(m);
+          return qty > thresh;
+        }
+        if (_selectedMedCategoryFilter == 'Low Stock') {
+          return _isMedLowStock(m);
         }
         if (_selectedMedCategoryFilter == 'Out of Stock') {
-          final qty = int.tryParse(m['stock_quantity']?.toString() ?? '0') ?? 0;
-          return qty == 0;
+          return _medStockQty(m) == 0;
         }
         return m['category'] == _selectedMedCategoryFilter;
       }();
@@ -11671,7 +12978,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             AppTheme.secondaryColor,
                             'In Stock',
                             context.tr('med_in_stock', fallback: 'In Stock'),
-                            '${_medicationCatalog.where((m) => (int.tryParse(m['stock_quantity']?.toString() ?? '0') ?? 0) > 0).length}',
+                            '${_medicationCatalog.where((m) => _medStockQty(m) > _medThreshold(m)).length}',
+                          ),
+                          const SizedBox(width: 8),
+                          _buildMedStatChip(
+                            Icons.warning_amber_rounded,
+                            Colors.orange.shade800,
+                            'Low Stock',
+                            'Low Stock',
+                            '${_medicationCatalog.where(_isMedLowStock).length}',
                           ),
                           const SizedBox(width: 8),
                           _buildMedStatChip(
@@ -11679,7 +12994,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             AppTheme.dangerColor,
                             'Out of Stock',
                             context.tr('med_out_of_stock', fallback: 'Out of Stock'),
-                            '${_medicationCatalog.where((m) => (int.tryParse(m['stock_quantity']?.toString() ?? '0') ?? 0) == 0).length}',
+                            '${_medicationCatalog.where((m) => _medStockQty(m) == 0).length}',
                           ),
                           const SizedBox(width: 8),
                           _buildMedStatChip(
@@ -11764,7 +13079,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               AppTheme.secondaryColor,
                               'In Stock',
                               context.tr('med_in_stock', fallback: 'In Stock'),
-                              '${_medicationCatalog.where((m) => (int.tryParse(m['stock_quantity']?.toString() ?? '0') ?? 0) > 0).length}',
+                              '${_medicationCatalog.where((m) => _medStockQty(m) > _medThreshold(m)).length}',
+                            ),
+                            const SizedBox(width: 8),
+                            _buildMedStatChip(
+                              Icons.warning_amber_rounded,
+                              Colors.orange.shade800,
+                              'Low Stock',
+                              'Low Stock',
+                              '${_medicationCatalog.where(_isMedLowStock).length}',
                             ),
                             const SizedBox(width: 8),
                             _buildMedStatChip(
@@ -11772,7 +13095,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               AppTheme.dangerColor,
                               'Out of Stock',
                               context.tr('med_out_of_stock', fallback: 'Out of Stock'),
-                              '${_medicationCatalog.where((m) => (int.tryParse(m['stock_quantity']?.toString() ?? '0') ?? 0) == 0).length}',
+                              '${_medicationCatalog.where((m) => _medStockQty(m) == 0).length}',
                             ),
                             const SizedBox(width: 8),
                             _buildMedStatChip(
@@ -11814,7 +13137,49 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ],
                 ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+
+        // ── Low Stock Alert Banner ───────────────────────────────────────────
+        if (!_isMedCatalogLoading && _medicationCatalog.any(_isMedLowStock))
+          Padding(
+            padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 0, isMobile ? 16 : 24, 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.orange.shade300),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Low Stock Alert: ${_medicationCatalog.where(_isMedLowStock).length} medicine(s) are at or below minimum stock level and require restocking.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.orange.shade900,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _selectedMedCategoryFilter = _selectedMedCategoryFilter == 'Low Stock' ? 'Total' : 'Low Stock';
+                        _medCatalogCurrentPage = 0;
+                      });
+                    },
+                    child: Text(
+                      _selectedMedCategoryFilter == 'Low Stock' ? 'Show All' : 'View Low Stock',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange.shade900),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
 
         // ── Content ──────────────────────────────────────────────────────────
         Expanded(
@@ -12121,7 +13486,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     flex: 2,
                   ),
                   SizedBox(
-                    width: 88,
+                    width: 210,
                     child: AppTheme.tableHeaderCell(
                       context: context,
                       label: context.tr('med_actions', fallback: 'Actions'),
@@ -12150,8 +13515,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       : category == 'ICU Consumable'
                       ? const Color(0xFF7C3AED)
                       : const Color(0xFFF59E0B);
-                  final stockQty = int.tryParse(med['stock_quantity']?.toString() ?? '0') ?? 0;
-                  final inStock = stockQty > 0;
+                  final stockQty = _medStockQty(med);
+                  final threshold = _medThreshold(med);
+                  final isOutOfStock = stockQty <= 0;
+                  final isLowStock = stockQty > 0 && stockQty <= threshold;
+                  final statusColor = isOutOfStock
+                      ? AppTheme.dangerColor
+                      : (isLowStock ? Colors.orange.shade800 : AppTheme.secondaryColor);
+                  final statusLabel = isOutOfStock
+                      ? context.tr('med_out_of_stock', fallback: 'Out of Stock')
+                      : (isLowStock
+                          ? 'Low Stock ($stockQty / Min $threshold)'
+                          : '${context.tr('med_in_stock', fallback: 'In Stock')} ($stockQty)');
                   return Container(
                     color: i.isEven ? Colors.white : const Color(0xFFFAFBFC),
                     padding: const EdgeInsets.symmetric(
@@ -12216,36 +13591,58 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: inStock
-                                    ? AppTheme.secondaryColor.withOpacity(0.1)
-                                    : AppTheme.dangerColor.withOpacity(0.08),
+                                color: statusColor.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                  color: inStock
-                                      ? AppTheme.secondaryColor.withOpacity(0.3)
-                                      : AppTheme.dangerColor.withOpacity(0.2),
+                                  color: statusColor.withValues(alpha: 0.3),
                                 ),
                               ),
                               child: Text(
-                                inStock
-                                    ? '${context.tr('med_in_stock', fallback: 'In Stock')} ($stockQty)'
-                                    : context.tr('med_out_of_stock', fallback: 'Out of Stock'),
+                                statusLabel,
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: inStock
-                                      ? AppTheme.secondaryColor
-                                      : AppTheme.dangerColor,
+                                  color: statusColor,
                                 ),
                               ),
                             ),
                           ),
                         ),
                         SizedBox(
-                          width: 88,
+                          width: 210,
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
+                              SizedBox(
+                                height: 28,
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: (isOutOfStock || isLowStock)
+                                        ? Colors.orange.shade700
+                                        : AppTheme.primaryColor,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                  ),
+                                  onPressed: () => _showRestockMedicationDialog(med),
+                                  icon: const Icon(Icons.add_box_outlined, size: 13),
+                                  label: const Text('Restock', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.history_rounded,
+                                  size: 18,
+                                  color: AppTheme.textSecondaryColor,
+                                ),
+                                tooltip: 'Restock History',
+                                padding: const EdgeInsets.all(4),
+                                constraints: const BoxConstraints(),
+                                onPressed: () => _showRestockHistoryDialog(med),
+                              ),
+                              const SizedBox(width: 4),
                               IconButton(
                                 icon: const Icon(
                                   Icons.edit_outlined,
@@ -12258,7 +13655,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 onPressed: () =>
                                     _showEditMedicationDialog(med, false),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 4),
                               IconButton(
                                 icon: const Icon(
                                   Icons.delete_outline,
@@ -12413,32 +13810,34 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 ),
                               Builder(
                                 builder: (_) {
-                                  final stockQty = int.tryParse(med['stock_quantity']?.toString() ?? '0') ?? 0;
-                                  final inStock = stockQty > 0;
+                                  final stockQty = _medStockQty(med);
+                                  final threshold = _medThreshold(med);
+                                  final isOut = stockQty <= 0;
+                                  final isLow = stockQty > 0 && stockQty <= threshold;
+                                  final statusColor = isOut
+                                      ? AppTheme.dangerColor
+                                      : (isLow ? Colors.orange.shade800 : AppTheme.secondaryColor);
+                                  final statusLabel = isOut
+                                      ? 'Out of Stock'
+                                      : (isLow ? 'Low Stock ($stockQty)' : 'In Stock ($stockQty)');
                                   return Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: inStock
-                                          ? AppTheme.secondaryColor.withOpacity(0.1)
-                                          : AppTheme.dangerColor.withOpacity(0.08),
+                                      color: statusColor.withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(6),
                                       border: Border.all(
-                                        color: inStock
-                                            ? AppTheme.secondaryColor.withOpacity(0.3)
-                                            : AppTheme.dangerColor.withOpacity(0.2),
+                                        color: statusColor.withValues(alpha: 0.3),
                                       ),
                                     ),
                                     child: Text(
-                                      inStock ? 'In Stock ($stockQty)' : 'Out of Stock',
+                                      statusLabel,
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
-                                        color: inStock
-                                            ? AppTheme.secondaryColor
-                                            : AppTheme.dangerColor,
+                                        color: statusColor,
                                       ),
                                     ),
                                   );
@@ -12452,6 +13851,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        IconButton(
+                          icon: const Icon(
+                            Icons.add_box_outlined,
+                            size: 18,
+                            color: Colors.orange,
+                          ),
+                          tooltip: 'Restock',
+                          onPressed: () => _showRestockMedicationDialog(med),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.history_rounded,
+                            size: 18,
+                            color: AppTheme.textSecondaryColor,
+                          ),
+                          tooltip: 'Restock History',
+                          onPressed: () => _showRestockHistoryDialog(med),
+                        ),
                         IconButton(
                           icon: const Icon(
                             Icons.edit_outlined,

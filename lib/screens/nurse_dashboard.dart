@@ -27,6 +27,7 @@ import '../utils/logout_helper.dart';
 import '../models/user_model.dart';
 import '../controllers/nurse_shift_controller.dart';
 import '../controllers/notification_controller.dart';
+import '../widgets/notifications_dialog.dart';
 import '../widgets/user_profile_dialog.dart';
 import '../utils/modal_history_helper.dart';
 import '../config/nurse_nav_config.dart';
@@ -73,6 +74,10 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
   PatientModel? _selectedPatientForBooking;
   UserModel? _selectedDoctorForBooking;
   final FocusNode _mainFocusNode = FocusNode();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
   List<PatientModel> _dbPatients = [];
   String? _patientError;
   final PatientController _patientController = PatientController();
@@ -121,6 +126,13 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         widget.selectedHomeVisitId != oldWidget.selectedHomeVisitId ||
         widget.isReadOnlyHomeVisit != oldWidget.isReadOnlyHomeVisit) {
       setState(() {
+        if (!_isRestoringHistory && widget.initialIndex != oldWidget.initialIndex) {
+          if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
         _selectedHomeVisitId = widget.selectedHomeVisitId;
         _isReadOnlyHomeVisit = widget.isReadOnlyHomeVisit;
@@ -603,15 +615,88 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
     return false;
   }
 
+  void _handleNurseBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_isRegisteringPatient) {
+        final patientToReturn = _patientToComplete;
+        setState(() {
+          _isRegisteringPatient = false;
+          _patientToComplete = null;
+          if (patientToReturn != null && patientToReturn.id != null) {
+            _viewPatient = patientToReturn;
+          }
+        });
+        if (patientToReturn != null && patientToReturn.id != null) {
+          context.go(AppRoutes.nurseViewPatient, extra: patientToReturn);
+        } else {
+          context.go(AppRoutes.nursePatients);
+        }
+        return;
+      }
+      if (_viewPatient != null) {
+        setState(() => _viewPatient = null);
+        context.go(AppRoutes.nursePatients);
+        return;
+      }
+      if (_selectedHomeVisitId != null) {
+        setState(() => _selectedHomeVisitId = null);
+        context.go(AppRoutes.nurseHomeVisits);
+        return;
+      }
+      if (_forceBookingForm || widget.forceBooking) {
+        setState(() => _forceBookingForm = false);
+        context.go(AppRoutes.nurseAppointments);
+        return;
+      }
+      if (widget.isEditingProfile) {
+        context.go(AppRoutes.nurseProfile);
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _changePage(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _changePage(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     final bool isFormActive = _isFormActive();
+    final bool isAtRootDashboard = _selectedIndex == 0 &&
+        !isFormActive &&
+        _viewPatient == null;
 
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
+    return PopScope(
+      canPop: isAtRootDashboard,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleNurseBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
       floatingActionButton: null,
       body: SafeArea(
         child: Stack(
@@ -662,6 +747,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
               ],
             ),
         ],
+      ),
       ),
       ),
     );
@@ -1384,6 +1470,17 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         ),
 
         const SizedBox(width: 8),
+        NotificationBellButton(
+          notifications: _liveNotifications,
+          subtitle: 'Shift handovers, ward alerts & patient updates',
+          onNotificationsUpdated: (list) {
+            if (mounted) {
+              setState(() => _liveNotifications = list);
+            }
+          },
+          onNotificationTap: _handleNurseNotificationTap,
+        ),
+        const SizedBox(width: 4),
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),
@@ -1745,9 +1842,17 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       );
     }
 
-    // 2. Live Pending Handovers
-    final pendingHandovers =
-        _handovers.where((h) => h['status'] != 'Acknowledged').toList();
+    // 2. Live Pending Handovers (scoped strictly to the logged-in nurse)
+    final currentNurseId =
+        Provider.of<AuthProvider>(context, listen: false).user?.id.toString();
+    final pendingHandovers = _handovers
+        .where(
+          (h) =>
+              currentNurseId != null &&
+              h['incoming_nurse_id']?.toString() == currentNurseId &&
+              h['status'] == 'Pending',
+        )
+        .toList();
     if (pendingHandovers.isNotEmpty) {
       liveAlertWidgets.add(
         _buildAlertItem(
@@ -1928,77 +2033,24 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
 
   void _showAllAlertsDialog() {
     final isDark = AppTheme.isDark(context);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: AppTheme.getCardColor(ctx),
-        title: Row(
-          children: [
-            const Icon(Icons.notifications_active_outlined, color: AppTheme.primaryColor),
-            const SizedBox(width: 8),
-            Text(
-              context.tr('critical_alerts', fallback: 'Alerts & Notifications'),
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.getTextPrimaryColor(ctx),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 500,
-          child: _liveNotifications.isEmpty && _handovers.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'No additional notifications.',
-                    style: TextStyle(color: AppTheme.getTextSecondaryColor(ctx)),
-                  ),
-                )
-              : ListView(
-                  shrinkWrap: true,
-                  children: [
-                    if (_activeShiftData == null)
-                      _buildAlertItem(
-                        isDark ? AppTheme.darkSurfaceColor : AppTheme.alertBgColor,
-                        AppTheme.alertTextColor,
-                        'Active Shift: No active shift assignment today (Applicable only for IPD)',
-                        'Today',
-                      ),
-                    ..._liveNotifications.map((n) {
-                      final title =
-                          n['title']?.toString() ?? n['message']?.toString() ?? '';
-                      final timeStr = _formatTimeAgo(n['created_at']?.toString());
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: _buildAlertItem(
-                          isDark ? AppTheme.darkSurfaceColor : AppTheme.infoBgColor,
-                          AppTheme.infoColor,
-                          title,
-                          timeStr,
-                          onTap: () {
-                            ModalHistoryHelper.skipNextHistoryBack();
-                            Navigator.of(ctx).pop();
-                            if (n['is_read'] != true) {
-                              _notificationCtrl.markAsRead(n['id']).then((_) => _fetchNotifications());
-                            }
-                            _handleNurseNotificationTap(n);
-                          },
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(context.tr('close', fallback: 'Close')),
-          ),
-        ],
-      ),
+    NotificationsDialog.show(
+      context,
+      subtitle: 'Shift handovers, ward alerts & patient updates',
+      initialNotifications: _liveNotifications,
+      noticeBanner: _activeShiftData == null
+          ? _buildAlertItem(
+              isDark ? AppTheme.darkSurfaceColor : AppTheme.alertBgColor,
+              AppTheme.alertTextColor,
+              'Active Shift: No active shift assignment today (Applicable only for IPD)',
+              'Today',
+            )
+          : null,
+      onNotificationsUpdated: (list) {
+        if (mounted) {
+          setState(() => _liveNotifications = list);
+        }
+      },
+      onNotificationTap: _handleNurseNotificationTap,
     );
   }
 
@@ -2024,10 +2076,12 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         title.contains('vital') ||
         message.contains('vitals') ||
         message.contains('icu')) {
-      if (metadata.containsKey('admission_id') && metadata['admission_id'] != null) {
+      final admId = metadata['id'] ?? metadata['admission_id'];
+      if (admId != null) {
+        final extraPayload = Map<String, dynamic>.from(metadata)..['id'] = admId;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            context.go(AppRoutes.nurseIpdMonitoring, extra: metadata);
+            context.go(AppRoutes.nurseIpdMonitoring, extra: extraPayload);
           }
         });
       } else {
