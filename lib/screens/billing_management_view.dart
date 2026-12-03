@@ -2422,6 +2422,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                         itemBuilder: (context, index) {
                           final req = filtered[index];
                           final bool isBilled = req['is_billed'] == true || req['invoice_id'] != null;
+                          final String testStatus = (req['status'] ?? 'Pending').toString();
+                          final bool isTestCompleted = ['Completed', 'Report Ready', 'Approved', 'Verified'].contains(testStatus);
+                          final String paymentStatus = (req['payment_status'] ?? 'Unpaid').toString();
+                          final bool isPaid = paymentStatus.toLowerCase() == 'paid';
                           final dateStr = req['created_at'] != null
                               ? DateFormat('dd-MMM-yyyy • hh:mm a').format(DateTime.parse(req['created_at']).toLocal())
                               : 'Recent';
@@ -2501,14 +2505,22 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                                   decoration: BoxDecoration(
-                                                    color: isBilled ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                                                    color: isBilled
+                                                        ? (isPaid ? const Color(0xFFDCFCE7) : const Color(0xFFE0F2FE))
+                                                        : const Color(0xFFFEF3C7),
                                                     borderRadius: BorderRadius.circular(6),
-                                                    border: Border.all(color: isBilled ? const Color(0xFF86EFAC) : const Color(0xFFFDE68A)),
+                                                    border: Border.all(
+                                                      color: isBilled
+                                                          ? (isPaid ? const Color(0xFF86EFAC) : const Color(0xFF7DD3FC))
+                                                          : const Color(0xFFFDE68A),
+                                                    ),
                                                   ),
                                                   child: Text(
-                                                    isBilled ? 'Billed' : 'Pending Billing',
+                                                    isBilled ? (isPaid ? 'Billed • Paid' : 'Billed • Unpaid') : 'Pending',
                                                     style: TextStyle(
-                                                      color: isBilled ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                                                      color: isBilled
+                                                          ? (isPaid ? const Color(0xFF15803D) : const Color(0xFF0369A1))
+                                                          : const Color(0xFFB45309),
                                                       fontSize: 11,
                                                       fontWeight: FontWeight.bold,
                                                     ),
@@ -2591,26 +2603,50 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                     SizedBox(
                                       width: double.infinity,
                                       child: !isBilled
-                                          ? ElevatedButton.icon(
+                                          ? (isTestCompleted
+                                              ? ElevatedButton.icon(
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: AppTheme.primaryColor,
+                                                    foregroundColor: Colors.white,
+                                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                  ),
+                                                  icon: const Icon(Icons.receipt_long, size: 16),
+                                                  label: const Text('Generate Lab Bill', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                                  onPressed: () => _showGenerateLabBillDialog(req),
+                                                )
+                                              : Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFFF8FAFC),
+                                                    borderRadius: BorderRadius.circular(8),
+                                                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                                                  ),
+                                                  child: const Row(
+                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    children: [
+                                                      Icon(Icons.hourglass_top_rounded, size: 15, color: Color(0xFFB45309)),
+                                                      SizedBox(width: 6),
+                                                      Text(
+                                                        'Awaiting Test Completion',
+                                                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF64748B)),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ))
+                                          : ElevatedButton.icon(
                                               style: ElevatedButton.styleFrom(
-                                                backgroundColor: AppTheme.primaryColor,
+                                                backgroundColor: isPaid ? const Color(0xFF16A34A) : AppTheme.primaryColor,
                                                 foregroundColor: Colors.white,
-                                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                              ),
-                                              icon: const Icon(Icons.receipt_long, size: 16),
-                                              label: const Text('Generate Lab Bill', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                              onPressed: () => _showGenerateLabBillDialog(req),
-                                            )
-                                          : OutlinedButton.icon(
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor: const Color(0xFF16A34A),
-                                                side: const BorderSide(color: Color(0xFF86EFAC)),
                                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                elevation: 0,
                                               ),
-                                              icon: const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
-                                              label: const Text('Billed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                              icon: Icon(isPaid ? Icons.receipt_long : Icons.payments_outlined, size: 16),
+                                              label: Text(
+                                                isPaid ? 'View Receipt' : 'View Receipt & Pay Fees',
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                              ),
                                               onPressed: () {
                                                 if (req['invoice_id'] != null) {
                                                   _showInvoiceReceiptDialog(req['invoice_id']);
@@ -2630,38 +2666,62 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
                                         if (!isBilled)
+                                          (isTestCompleted
+                                              ? ElevatedButton.icon(
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: AppTheme.primaryColor,
+                                                    foregroundColor: Colors.white,
+                                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                  ),
+                                                  icon: const Icon(Icons.receipt_long, size: 16),
+                                                  label: const Text('Generate Lab Bill', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                                  onPressed: () => _showGenerateLabBillDialog(req),
+                                                )
+                                              : Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFFF8FAFC),
+                                                    borderRadius: BorderRadius.circular(8),
+                                                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                                                  ),
+                                                  child: const Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Icon(Icons.hourglass_top_rounded, size: 15, color: Color(0xFFB45309)),
+                                                      SizedBox(width: 6),
+                                                      Text(
+                                                        'Awaiting Test Completion',
+                                                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: Color(0xFF64748B)),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ))
+                                        else
                                           ElevatedButton.icon(
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor: AppTheme.primaryColor,
+                                              backgroundColor: isPaid ? const Color(0xFF16A34A) : AppTheme.primaryColor,
                                               foregroundColor: Colors.white,
-                                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                              elevation: 0,
                                             ),
-                                            icon: const Icon(Icons.receipt_long, size: 16),
-                                            label: const Text('Generate Lab Bill', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                            onPressed: () => _showGenerateLabBillDialog(req),
-                                          )
-                                        else
-                                          OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              foregroundColor: const Color(0xFF16A34A),
-                                              side: const BorderSide(color: Color(0xFF86EFAC)),
-                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                            icon: Icon(isPaid ? Icons.receipt_long : Icons.payments_outlined, size: 16),
+                                            label: Text(
+                                              isPaid ? 'View Receipt' : 'View Receipt & Pay Fees',
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
                                             ),
-                                            icon: const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
-                                            label: const Text('Billed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                                             onPressed: () {
                                               if (req['invoice_id'] != null) {
-                                                  _showInvoiceReceiptDialog(req['invoice_id']);
-                                                } else {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    const SnackBar(
-                                                      content: Text('No invoice receipt found for this lab order.'),
-                                                      backgroundColor: Colors.orange,
-                                                    ),
-                                                  );
-                                                }
+                                                _showInvoiceReceiptDialog(req['invoice_id']);
+                                              } else {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text('No invoice receipt found for this lab order.'),
+                                                    backgroundColor: Colors.orange,
+                                                  ),
+                                                );
+                                              }
                                             },
                                           ),
                                       ],
@@ -6408,7 +6468,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
     BillingReceiptDialog.show(
       context,
       invoiceId: invoiceId,
-      onPaymentSuccess: _loadInvoices,
+      onPaymentSuccess: () {
+        _loadInvoices();
+        _loadLabRequests();
+      },
     );
   }
 

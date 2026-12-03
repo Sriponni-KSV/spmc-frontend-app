@@ -3434,8 +3434,12 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     final double pagePad = isMobile ? 12.0 : (isTablet ? 16.0 : 24.0);
+    final isDoctor = (Provider.of<AuthProvider>(context, listen: false).user?.role ?? '').toLowerCase() == 'doctor';
     return SafeArea(
-      child: NestedScrollView(
+      child: Column(
+        children: [
+          Expanded(
+            child: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) {
           return [
             SliverPadding(
@@ -3570,25 +3574,26 @@ class _PatientDetailViewState extends State<PatientDetailView>
                 color: AppTheme.borderColor.withOpacity(0.5),
               ),
             ),
-            child: Column(
+            child: TabBarView(
+              controller: _tabController,
               children: [
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildMedicalHistoryTab(p),
-                      _buildVisitsTimelineTab(p),
-                      _buildHomeVisitTimelineTab(p),
-                      _buildConsultationsTab(p),
-                      _buildLifestyleTab(p),
-                    ],
-                  ),
-                ),
-                _buildStartConsultationButton(isMobile),
+                _buildMedicalHistoryTab(p),
+                _buildVisitsTimelineTab(p),
+                _buildHomeVisitTimelineTab(p),
+                _buildConsultationsTab(p),
+                _buildLifestyleTab(p),
               ],
             ),
           ),
         ),
+      ),
+          ),
+          if (isDoctor)
+            Padding(
+              padding: EdgeInsets.fromLTRB(pagePad, 8, pagePad, pagePad),
+              child: _buildStartConsultationButton(isMobile),
+            ),
+        ],
       ),
     );
         },
@@ -3657,10 +3662,9 @@ class _PatientDetailViewState extends State<PatientDetailView>
           )
         : <String, dynamic>{};
 
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      margin: const EdgeInsets.only(top: 24),
-      height: 52,
+      height: 48,
       child: ElevatedButton.icon(
         onPressed: () {
           _showConsultationDialog(resolvedAppt);
