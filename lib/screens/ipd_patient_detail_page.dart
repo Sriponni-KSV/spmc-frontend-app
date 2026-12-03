@@ -290,10 +290,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                   borderRadius: BorderRadius.circular(12),
                 ),
                 content: Text(
-<<<<<<< HEAD
-                  'Access Denied: You are assigned to ${assignedWards.join(", ")}, but this patient is in ${_admissionData['ward_type']}. (Active Shift is applicable only for IPD)'
-=======
-                  'Access Denied: You are assigned to ${assignedWards.join(", ")}, but this patient is in ${widget.admission['ward_type']}. (Active Shift is applicable only for IPD)',
+                  'Access Denied: You are assigned to ${assignedWards.join(", ")}, but this patient is in ${_admissionData['ward_type']}. (Active Shift is applicable only for IPD)',
                   textAlign: TextAlign.center,
                   softWrap: true,
                   style: const TextStyle(
@@ -301,7 +298,6 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                     fontSize: 13.5,
                     height: 1.4,
                   ),
->>>>>>> b060ab36bb7de4fbe1effbfed1d36614a465ed28
                 ),
                 backgroundColor: Colors.red,
               ),
