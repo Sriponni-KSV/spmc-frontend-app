@@ -78,7 +78,15 @@ class DischargeSummaryPreviewDialog extends StatelessWidget {
         admDate = admission['admission_date'].toString();
       }
     }
-    final dischDate = DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.now());
+    String dischDate = DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.now());
+    if (admission['discharge_date'] != null) {
+      final parsed = DateTime.tryParse(admission['discharge_date'].toString());
+      if (parsed != null) {
+        dischDate = DateFormat('dd/MM/yyyy hh:mm a').format(parsed.toLocal());
+      } else if (admission['discharge_date'].toString().trim().isNotEmpty) {
+        dischDate = admission['discharge_date'].toString().trim();
+      }
+    }
 
     final cleanDiagnosis = finalDiagnosis.trim().isNotEmpty ? finalDiagnosis.trim() : 'Under Investigation / Clinical Review';
     final cleanTreatment = treatmentSummary.trim().isNotEmpty
