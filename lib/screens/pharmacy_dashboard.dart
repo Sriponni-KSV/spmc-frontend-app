@@ -14,6 +14,7 @@ import 'billing_management_view.dart';
 import '../widgets/access_denied_widget.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import '../widgets/notifications_dialog.dart';
 
 class PharmacyDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -25,6 +26,10 @@ class PharmacyDashboardScreen extends StatefulWidget {
 
 class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
   int _selectedIndex = 0;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
 
   @override
   void initState() {
@@ -37,6 +42,13 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialIndex != oldWidget.initialIndex) {
       setState(() {
+        if (!_isRestoringHistory) {
+          if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
       });
     }
@@ -62,26 +74,62 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
     }
   }
 
+  void _handlePharmacyBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _changePage(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _changePage(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
 
-    return Scaffold(
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (!isMobile) _buildSidebar(context, isMobile: false),
-            Expanded(
-              child: Column(
-                children: [
-                  _buildHeader(context, isMobile),
-                  Expanded(child: _buildMainContent(isMobile)),
-                ],
+    return PopScope(
+      canPop: _selectedIndex == 0,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handlePharmacyBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (!isMobile) _buildSidebar(context, isMobile: false),
+              Expanded(
+                child: Column(
+                  children: [
+                    _buildHeader(context, isMobile),
+                    Expanded(child: _buildMainContent(isMobile)),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -501,43 +549,11 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
           ),
         ),
 
-        const SizedBox(width: 16),
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              Icons.notifications_none_outlined,
-              color: AppTheme.getTextPrimaryColor(context),
-              size: 22,
-            ),
-            Positioned(
-              right: -2,
-              top: -2,
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE53E3E),
-                  shape: BoxShape.circle,
-                ),
-                constraints: const BoxConstraints(
-                  minWidth: 14,
-                  minHeight: 14,
-                ),
-                child: const Text(
-                  '3',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(width: 12),
+        const NotificationBellButton(
+          subtitle: 'Prescriptions, stock alerts & pharmacy updates',
         ),
-
-        const SizedBox(width: 16),
+        const SizedBox(width: 8),
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),

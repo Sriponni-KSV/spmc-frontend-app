@@ -16,6 +16,7 @@ import 'billing_management_view.dart';
 import '../widgets/access_denied_widget.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import '../widgets/notifications_dialog.dart';
 import '../utils/discard_dialog_helper.dart';
 
 class LabDashboardScreen extends StatefulWidget {
@@ -49,6 +50,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _statusFilter = 'All'; // 'All', 'Pending', 'Sample Collected'
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
 
   @override
   void initState() {
@@ -62,6 +67,13 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialIndex != oldWidget.initialIndex) {
       setState(() {
+        if (!_isRestoringHistory) {
+          if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
       });
     }
@@ -199,25 +211,61 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     }
   }
 
+  void _handleLabBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _changePage(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _changePage(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
 
-    return Scaffold(
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
-      body: Row(
-        children: [
-          if (!isMobile) _buildSidebar(context, isMobile: false),
-          Expanded(
-            child: Column(
-              children: [
-                if (_selectedIndex != 0) _buildHeader(context, isMobile),
-                Expanded(child: _buildMainContent(isMobile)),
-              ],
+    return PopScope(
+      canPop: _selectedIndex == 0,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleLabBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
+        body: Row(
+          children: [
+            if (!isMobile) _buildSidebar(context, isMobile: false),
+            Expanded(
+              child: Column(
+                children: [
+                  if (_selectedIndex != 0) _buildHeader(context, isMobile),
+                  Expanded(child: _buildMainContent(isMobile)),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -639,43 +687,11 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           ),
         ),
 
-        const SizedBox(width: 16),
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              Icons.notifications_none_outlined,
-              color: AppTheme.getTextPrimaryColor(context),
-              size: 22,
-            ),
-            Positioned(
-              right: -2,
-              top: -2,
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE53E3E),
-                  shape: BoxShape.circle,
-                ),
-                constraints: const BoxConstraints(
-                  minWidth: 14,
-                  minHeight: 14,
-                ),
-                child: const Text(
-                  '3',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(width: 12),
+        const NotificationBellButton(
+          subtitle: 'Lab orders, sample updates & urgent alerts',
         ),
-
-        const SizedBox(width: 16),
+        const SizedBox(width: 8),
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),
@@ -989,6 +1005,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                             ),
                                           ),
                                           _buildPriorityBadge(req['priority']),
+                                          _buildOrderSourceBadge(req),
                                           if (req['queue_position'] != null && req['status'] != 'Completed')
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -1083,6 +1100,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           Row(
                                             children: [
                                               _buildPriorityBadge(req['priority']),
+                                              const SizedBox(width: 6),
+                                              _buildOrderSourceBadge(req),
                                               if (req['queue_position'] != null && req['status'] != 'Completed') ...[
                                                 const SizedBox(width: 8),
                                                 Container(
@@ -1278,6 +1297,36 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _buildOrderSourceBadge(Map<String, dynamic> req) {
+    final bool isIpd = req['order_source'] == 'IPD' || req['admission_id'] != null;
+    final ward = req['ward_type']?.toString();
+    final bed = req['bed_number']?.toString();
+    final String label = isIpd
+        ? (ward != null && ward.isNotEmpty
+            ? (bed != null && bed.isNotEmpty ? 'IPD • $ward ($bed)' : 'IPD • $ward')
+            : 'IPD')
+        : 'OPD';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: isIpd ? Colors.purple.shade50 : Colors.teal.shade50,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: isIpd ? Colors.purple.shade200 : Colors.teal.shade200,
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: isIpd ? Colors.purple.shade800 : Colors.teal.shade800,
+        ),
+      ),
     );
   }
 
@@ -1669,6 +1718,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                 style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
               ),
               _buildPriorityBadge(req['priority']),
+              _buildOrderSourceBadge(req),
               if (req['delay_reason'] != null && req['delay_reason'].toString().isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

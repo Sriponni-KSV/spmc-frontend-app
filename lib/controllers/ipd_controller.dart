@@ -653,5 +653,35 @@ class IpdController {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
   }
+
+  /// Check whether a patient already has an active IPD admission
+  Future<Map<String, dynamic>?> fetchActiveAdmissionForPatient(int patientId) async {
+    try {
+      final response = await ApiService.get('$baseUrl/ipd/patient/$patientId/active-admission');
+      final body = jsonDecode(response.body);
+      if (response.statusCode == 200 && body['success'] == true && body['has_active_admission'] == true) {
+        return Map<String, dynamic>.from(body['data'] ?? {});
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Dismiss duplicate / redundant IPD admission request retaining existing bed
+  Future<void> dismissPendingRequest(int appointmentId, {String? reason}) async {
+    try {
+      final response = await ApiService.post(
+        '$baseUrl/ipd/pending-requests/$appointmentId/dismiss',
+        {'reason': reason ?? 'Patient already has active IPD admission. Retained existing bed.'},
+      );
+      final body = jsonDecode(response.body);
+      if (response.statusCode != 200 || body['success'] != true) {
+        throw Exception(body['message'] ?? 'Failed to dismiss admission request');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
 }
 

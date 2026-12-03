@@ -378,49 +378,101 @@ class _AdminBillingServicesCatalogViewState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(10),
+              widget.isMobile
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.payments_outlined, color: AppTheme.primaryColor, size: 22),
                             ),
-                            child: const Icon(Icons.payments_outlined, color: AppTheme.primaryColor, size: 22),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Text(
+                                'Billing & Services Master',
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Total: $totalItems configured billing services across hospital departments',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryColor,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('Add Service', style: TextStyle(fontWeight: FontWeight.w600)),
+                            onPressed: () => _showAddEditServiceDialog(),
                           ),
-                          const SizedBox(width: 12),
-                          const Text(
-                            'Billing & Services Master',
-                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(Icons.payments_outlined, color: AppTheme.primaryColor, size: 22),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Flexible(
+                                    child: Text(
+                                      'Billing & Services Master',
+                                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Total: $totalItems configured billing services across hospital departments',
+                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Total: $totalItems configured billing services across hospital departments',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                      ),
-                    ],
-                  ),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        const SizedBox(width: 12),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryColor,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Add Service'),
+                          onPressed: () => _showAddEditServiceDialog(),
+                        ),
+                      ],
                     ),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Service'),
-                    onPressed: () => _showAddEditServiceDialog(),
-                  ),
-                ],
-              ),
               const SizedBox(height: 16),
               // Search & Category Filters
               Row(
@@ -496,10 +548,10 @@ class _AdminBillingServicesCatalogViewState
           ),
         ),
 
-        // Main Table Area
+        // Main Table / Mobile Cards Area
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: EdgeInsets.symmetric(horizontal: widget.isMobile ? 16 : 24),
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _errorMessage != null
@@ -520,9 +572,202 @@ class _AdminBillingServicesCatalogViewState
                             child: Text('No billing services found matching your filters.',
                                 style: TextStyle(color: AppTheme.textSecondaryColor)),
                           )
-                        : _buildTable(paginated, totalPages, totalItems),
+                        : LayoutBuilder(
+                            builder: (ctx, box) {
+                              if (widget.isMobile || box.maxWidth < 720) {
+                                return _buildMobileList(paginated, totalPages, totalItems);
+                              }
+                              return _buildTable(paginated, totalPages, totalItems);
+                            },
+                          ),
           ),
         ),
+      ],
+    );
+  }
+
+  Color _getCategoryBadgeColor(String category) {
+    if (category == 'OP') return Colors.blue;
+    if (category == 'IP') return Colors.teal;
+    if (category == 'OT') return Colors.purple;
+    if (category == 'Lab') return Colors.orange;
+    if (category == 'Pharmacy') return Colors.green;
+    return Colors.blueGrey;
+  }
+
+  Widget _buildPaginationFooter(int totalPages, int totalItems) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: widget.isMobile ? 14 : 20, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.getTableHeadingRowColor(context),
+        border: Border(top: BorderSide(color: AppTheme.getBorderColor(context))),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Page ${_currentPage + 1} of $totalPages ($totalItems items)',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+          ),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left),
+                onPressed: _currentPage > 0 ? () => setState(() => _currentPage--) : null,
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right),
+                onPressed: _currentPage < totalPages - 1
+                    ? () => setState(() => _currentPage++)
+                    : null,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileList(List<Map<String, dynamic>> items, int totalPages, int totalItems) {
+    return Column(
+      children: [
+        Expanded(
+          child: ListView.separated(
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (ctx, idx) {
+              final item = items[idx];
+              final sNo = (_currentPage * _itemsPerPage) + idx + 1;
+              final price = double.tryParse(item['price']?.toString() ?? '0') ?? 0.0;
+              final category = item['category']?.toString() ?? 'General';
+              final badgeColor = _getCategoryBadgeColor(category);
+              final desc = item['description']?.toString().trim() ?? '';
+
+              return Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.borderColor),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Text(
+                            '$sNo',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                              color: AppTheme.primaryColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item['name']?.toString() ?? '--',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: AppTheme.textPrimaryColor,
+                                ),
+                              ),
+                              if (desc.isNotEmpty) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  desc,
+                                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '₹${price.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: AppTheme.primaryColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Divider(height: 1, color: AppTheme.borderColor),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            category,
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blueAccent),
+                              tooltip: 'Edit',
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.all(6),
+                              onPressed: () => _showAddEditServiceDialog(item),
+                            ),
+                            const SizedBox(width: 4),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                              tooltip: 'Delete',
+                              constraints: const BoxConstraints(),
+                              padding: const EdgeInsets.all(6),
+                              onPressed: () => _deleteService(
+                                item['id'],
+                                item['name']?.toString() ?? 'Service',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        if (totalPages > 1) ...[
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: _buildPaginationFooter(totalPages, totalItems),
+          ),
+        ],
       ],
     );
   }
@@ -615,12 +860,7 @@ class _AdminBillingServicesCatalogViewState
                   final price = double.tryParse(item['price']?.toString() ?? '0') ?? 0.0;
                   final category = item['category']?.toString() ?? 'General';
 
-                  Color badgeColor = Colors.blueGrey;
-                  if (category == 'OP') badgeColor = Colors.blue;
-                  if (category == 'IP') badgeColor = Colors.teal;
-                  if (category == 'OT') badgeColor = Colors.purple;
-                  if (category == 'Lab') badgeColor = Colors.orange;
-                  if (category == 'Pharmacy') badgeColor = Colors.green;
+                  final badgeColor = _getCategoryBadgeColor(category);
 
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -715,37 +955,7 @@ class _AdminBillingServicesCatalogViewState
             ),
 
             // Pagination Footer
-            if (totalPages > 1)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppTheme.getTableHeadingRowColor(context),
-                  border: Border(top: BorderSide(color: AppTheme.getBorderColor(context))),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Page ${_currentPage + 1} of $totalPages ($totalItems items)',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                    ),
-                    Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.chevron_left),
-                          onPressed: _currentPage > 0 ? () => setState(() => _currentPage--) : null,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.chevron_right),
-                          onPressed: _currentPage < totalPages - 1
-                              ? () => setState(() => _currentPage++)
-                              : null,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+            if (totalPages > 1) _buildPaginationFooter(totalPages, totalItems),
           ],
         ),
       ),
