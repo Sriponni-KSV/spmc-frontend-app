@@ -15,6 +15,7 @@ import '../widgets/access_denied_widget.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../widgets/notifications_dialog.dart';
+import 'my_attendance_view.dart';
 
 class PharmacyDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -68,6 +69,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
         break;
       case 3:
         context.go(AppRoutes.pharmacyBilling);
+        break;
+      case 4:
+        context.go(AppRoutes.pharmacyAttendance);
         break;
       default:
         context.go(AppRoutes.pharmacyDashboard);
@@ -260,6 +264,7 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                                 _buildSidebarItem(1, Icons.inventory_2_outlined, context.tr('inventory', fallback: 'Inventory Management'), isMobile: isMobile, isCollapsed: showCollapsed),
                               if (user?.hasPermission('pharmacy_billing') ?? false)
                                 _buildSidebarItem(3, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Pharmacy Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
+                              _buildSidebarItem(4, Icons.fingerprint_rounded, 'My Attendance', isMobile: isMobile, isCollapsed: showCollapsed),
                               _buildSidebarItem(2, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
                             ],
                           ),
@@ -582,6 +587,8 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
           return const BillingManagementView();
         }
         return const AccessDeniedWidget();
+      case 4:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return PharmacyManagementView(isMobile: isMobile);
     }

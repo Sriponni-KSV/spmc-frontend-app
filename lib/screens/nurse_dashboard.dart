@@ -33,6 +33,7 @@ import '../utils/modal_history_helper.dart';
 import '../config/nurse_nav_config.dart';
 import '../utils/sidebar_state.dart';
 import '../utils/app_localizations.dart';
+import 'my_attendance_view.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../providers/language_provider.dart';
 import '../services/api_service.dart';
@@ -551,6 +552,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       case 9:
         context.go(AppRoutes.nurseHomeVisits);
         break;
+      case 10:
+        context.go(AppRoutes.nurseAttendance);
+        break;
       default:
         context.go(AppRoutes.nurseDashboard);
     }
@@ -919,6 +923,8 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
           return const AppointmentsView(initialViewMode: 'Doctor');
         }
         return const AccessDeniedWidget();
+      case 10:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }

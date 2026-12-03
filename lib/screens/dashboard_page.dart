@@ -33,6 +33,7 @@ import '../config/doctor_nav_config.dart';
 import '../utils/sidebar_state.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import 'my_attendance_view.dart';
 import '../widgets/consultation_documents_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/unsaved_changes_helper.dart';
@@ -934,6 +935,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context.go(AppRoutes.doctorPatientRegistry);
     } else if (index == 8) {
       context.go(AppRoutes.doctorAppointments);
+    } else if (index == 9) {
+      context.go(AppRoutes.doctorAttendance);
     } else {
       context.go(AppRoutes.doctorDashboard);
     }
@@ -1134,6 +1137,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return const AppointmentsView();
         }
         return const AccessDeniedWidget();
+      case 9:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return isAnaesthetist
             ? _buildAnaesthetistDashboardView(isMobile)

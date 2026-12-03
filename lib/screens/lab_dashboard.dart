@@ -18,6 +18,7 @@ import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../widgets/notifications_dialog.dart';
 import '../utils/discard_dialog_helper.dart';
+import 'my_attendance_view.dart';
 
 class LabDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -205,6 +206,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         break;
       case 5:
         context.go(AppRoutes.labBilling);
+        break;
+      case 6:
+        context.go(AppRoutes.labAttendance);
         break;
       default:
         context.go(AppRoutes.labDashboard);
@@ -397,6 +401,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               ],
                               if (user?.hasPermission('lab_billing') ?? false)
                                 _buildSidebarItem(5, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Lab Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
+                              _buildSidebarItem(6, Icons.fingerprint_rounded, 'My Attendance', isMobile: isMobile, isCollapsed: showCollapsed),
                               _buildSidebarItem(3, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
                             ],
                           ),
@@ -727,6 +732,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           return const BillingManagementView();
         }
         return const AccessDeniedWidget();
+      case 6:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }

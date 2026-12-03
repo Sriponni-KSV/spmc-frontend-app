@@ -115,6 +115,9 @@ class AdminNavConfig {
   /// Shift Allocation (Visible)
   static const bool showShiftAllocation = true;
 
+  /// Attendance Management (Visible)
+  static const bool showAttendanceManagement = true;
+
   /// ICU & Emergency (Visible)
   static const bool showIcuEmergency = false;
 
@@ -521,6 +524,13 @@ class AdminNavConfig {
           index: 23,
           icon: Icons.access_time_rounded,
           label: 'Nurse Shift Master',
+        ),
+      if (showAttendanceManagement &&
+          (user?.role == 'Admin' || user?.role == 'Super Admin'))
+        const AdminNavEntry(
+          index: 25,
+          icon: Icons.fact_check_outlined,
+          label: 'Attendance Management',
         ),
     ];
     if (staffSubItems.isNotEmpty) {
