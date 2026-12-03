@@ -20,6 +20,7 @@ import '../widgets/billing_receipt_dialog.dart';
 import '../utils/receipt_printer.dart';
 import '../utils/app_notification.dart';
 import '../utils/discard_dialog_helper.dart';
+import '../utils/modal_history_helper.dart';
 
 class BillingManagementView extends StatefulWidget {
   const BillingManagementView({Key? key}) : super(key: key);
@@ -1398,15 +1399,16 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
       if (!matchQ) return false;
 
       final stat = (p['pharmacy_status'] ?? 'Pending').toString();
-      final isDone = stat == 'Billed' || stat == 'Dispensed' || p['invoice_id'] != null;
-      if (_pharmacyStatusFilter == 'Pending') return !isDone;
-      if (_pharmacyStatusFilter == 'Dispensed') return isDone;
+      final bool isDispensed = stat == 'Dispensed' || stat == 'Billed';
+      final bool hasInvoice = p['invoice_id'] != null;
+      if (_pharmacyStatusFilter == 'Pending') return !isDispensed && !hasInvoice;
+      if (_pharmacyStatusFilter == 'Dispensed') return isDispensed || hasInvoice;
       return true;
     }).toList();
 
     final pendingCount = _pharmacyPrescriptions.where((p) {
       final s = (p['pharmacy_status'] ?? 'Pending').toString();
-      return s != 'Billed' && s != 'Dispensed' && p['invoice_id'] == null;
+      return s != 'Dispensed' && s != 'Billed' && p['invoice_id'] == null;
     }).length;
 
     final dispensedCount = _pharmacyPrescriptions.length - pendingCount;
@@ -1563,7 +1565,34 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                           final pres = filtered[index];
                           final items = (pres['items'] as List?) ?? [];
                           final stat = (pres['pharmacy_status'] ?? 'Pending').toString();
-                          final bool isDone = stat == 'Billed' || stat == 'Dispensed' || pres['invoice_id'] != null;
+                          final bool isDispensed = stat == 'Dispensed' || stat == 'Billed';
+                          final bool hasInvoice = pres['invoice_id'] != null;
+                          final String invPayStatus = (pres['invoice_payment_status'] ?? '').toString();
+                          final bool isPaid = invPayStatus.toLowerCase() == 'paid' || invPayStatus.toLowerCase() == 'settled';
+                          final bool isDone = isDispensed || hasInvoice;
+                          final Color cardBorderColor = isPaid
+                              ? const Color(0xFFBBF7D0)
+                              : (isDone ? const Color(0xFF93C5FD) : AppTheme.borderColor);
+                          final Color iconBoxColor = isPaid
+                              ? const Color(0xFFDCFCE7)
+                              : (isDone ? const Color(0xFFDBEAFE) : const Color(0xFFF5F3FF));
+                          final Color iconColor = isPaid
+                              ? const Color(0xFF16A34A)
+                              : (isDone ? AppTheme.primaryColor : const Color(0xFF7C3AED));
+                          final String badgeLabel = isPaid
+                              ? 'Dispensed & Paid'
+                              : (hasInvoice
+                                  ? 'Dispensed • ${invPayStatus.isEmpty ? 'Unpaid' : invPayStatus}'
+                                  : (isDispensed ? 'Dispensed (Pending Bill)' : 'Pending Dispense'));
+                          final Color badgeBg = isPaid
+                              ? const Color(0xFFDCFCE7)
+                              : (isDone ? const Color(0xFFDBEAFE) : const Color(0xFFFEF3C7));
+                          final Color badgeBorder = isPaid
+                              ? const Color(0xFF86EFAC)
+                              : (isDone ? const Color(0xFF93C5FD) : const Color(0xFFFDE68A));
+                          final Color badgeText = isPaid
+                              ? const Color(0xFF15803D)
+                              : (isDone ? AppTheme.primaryColor : const Color(0xFFB45309));
                           final dateStr = pres['created_at'] != null
                               ? DateFormat('dd-MMM-yyyy • hh:mm a').format(DateTime.parse(pres['created_at']).toLocal())
                               : 'Recent';
@@ -1574,7 +1603,7 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                             margin: const EdgeInsets.only(bottom: 12),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(color: isDone ? const Color(0xFFBBF7D0) : AppTheme.borderColor),
+                              side: BorderSide(color: cardBorderColor),
                             ),
                             child: Padding(
                               padding: const EdgeInsets.all(16.0),
@@ -1587,12 +1616,12 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                       Container(
                                         padding: const EdgeInsets.all(10),
                                         decoration: BoxDecoration(
-                                          color: isDone ? const Color(0xFFDCFCE7) : const Color(0xFFF5F3FF),
+                                          color: iconBoxColor,
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                         child: Icon(
-                                          isDone ? Icons.check_circle_rounded : Icons.medication_rounded,
-                                          color: isDone ? const Color(0xFF16A34A) : const Color(0xFF7C3AED),
+                                          isPaid ? Icons.check_circle_rounded : (isDone ? Icons.receipt_long_rounded : Icons.medication_rounded),
+                                          color: iconColor,
                                           size: 24,
                                         ),
                                       ),
@@ -1632,14 +1661,14 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                                   decoration: BoxDecoration(
-                                                    color: isDone ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                                                    color: badgeBg,
                                                     borderRadius: BorderRadius.circular(6),
-                                                    border: Border.all(color: isDone ? const Color(0xFF86EFAC) : const Color(0xFFFDE68A)),
+                                                    border: Border.all(color: badgeBorder),
                                                   ),
                                                   child: Text(
-                                                    isDone ? 'Billed & Dispensed' : 'Pending Dispense',
+                                                    badgeLabel,
                                                     style: TextStyle(
-                                                      color: isDone ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                                                      color: badgeText,
                                                       fontSize: 11,
                                                       fontWeight: FontWeight.bold,
                                                     ),
@@ -1740,7 +1769,7 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                   if (isMobile)
                                     SizedBox(
                                       width: double.infinity,
-                                      child: !isDone
+                                      child: !hasInvoice
                                           ? ElevatedButton.icon(
                                               style: ElevatedButton.styleFrom(
                                                 backgroundColor: AppTheme.primaryColor,
@@ -1749,32 +1778,41 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                               ),
                                               icon: const Icon(Icons.receipt_long, size: 16),
-                                              label: const Text('Generate Pharmacy Bill & Dispense', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                              label: Text(
+                                                isDispensed ? 'Generate Pharmacy Bill' : 'Dispense & Generate Bill',
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                              ),
                                               onPressed: () => _showGeneratePharmacyBillDialog(pres),
                                             )
-                                          : OutlinedButton.icon(
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor: const Color(0xFF16A34A),
-                                                side: const BorderSide(color: Color(0xFF86EFAC)),
-                                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                              ),
-                                              icon: const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
-                                              label: const Text('Dispensed & Billed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                              onPressed: () {
-                                                if (pres['invoice_id'] != null) {
-                                                  _showInvoiceReceiptDialog(pres['invoice_id']);
-                                                } else {
-                                                  _tabController?.animateTo(1);
-                                                }
-                                              },
-                                            ),
+                                          : isPaid
+                                              ? OutlinedButton.icon(
+                                                  style: OutlinedButton.styleFrom(
+                                                    foregroundColor: const Color(0xFF16A34A),
+                                                    side: const BorderSide(color: Color(0xFF86EFAC)),
+                                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                  ),
+                                                  icon: const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
+                                                  label: const Text('Dispensed & Paid • View Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                                  onPressed: () => _showInvoiceReceiptDialog(pres['invoice_id']),
+                                                )
+                                              : ElevatedButton.icon(
+                                                  style: ElevatedButton.styleFrom(
+                                                    backgroundColor: AppTheme.primaryColor,
+                                                    foregroundColor: Colors.white,
+                                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                  ),
+                                                  icon: const Icon(Icons.payment, size: 16),
+                                                  label: const Text('Collect Fee & Print Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                                  onPressed: () => _showInvoiceReceiptDialog(pres['invoice_id']),
+                                                ),
                                     )
                                   else
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
-                                        if (!isDone)
+                                        if (!hasInvoice)
                                           ElevatedButton.icon(
                                             style: ElevatedButton.styleFrom(
                                               backgroundColor: AppTheme.primaryColor,
@@ -1783,10 +1821,13 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                             ),
                                             icon: const Icon(Icons.receipt_long, size: 16),
-                                            label: const Text('Generate Pharmacy Bill & Dispense', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                            label: Text(
+                                              isDispensed ? 'Generate Pharmacy Bill' : 'Dispense & Generate Bill',
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                            ),
                                             onPressed: () => _showGeneratePharmacyBillDialog(pres),
                                           )
-                                        else
+                                        else if (isPaid)
                                           OutlinedButton.icon(
                                             style: OutlinedButton.styleFrom(
                                               foregroundColor: const Color(0xFF16A34A),
@@ -1795,14 +1836,20 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                             ),
                                             icon: const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF16A34A)),
-                                            label: const Text('Dispensed & Billed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                            onPressed: () {
-                                                if (pres['invoice_id'] != null) {
-                                                  _showInvoiceReceiptDialog(pres['invoice_id']);
-                                                } else {
-                                                  _tabController?.animateTo(1);
-                                                }
-                                              },
+                                            label: const Text('Dispensed & Paid • View Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                            onPressed: () => _showInvoiceReceiptDialog(pres['invoice_id']),
+                                          )
+                                        else
+                                          ElevatedButton.icon(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: AppTheme.primaryColor,
+                                              foregroundColor: Colors.white,
+                                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.payment, size: 16),
+                                            label: const Text('Collect Fee & Print Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                            onPressed: () => _showInvoiceReceiptDialog(pres['invoice_id']),
                                           ),
                                       ],
                                     ),
@@ -1881,6 +1928,70 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
             double net = (subtotal - discount).clamp(0.0, double.infinity);
             if (paidCtrl.text.isEmpty) {
               paidCtrl.text = net.toStringAsFixed(0);
+            }
+
+            Future<void> submitBill() async {
+              setDlgState(() => isSubmitting = true);
+              final double collected = double.tryParse(paidCtrl.text.trim()) ?? net;
+              try {
+                final bool isIpd = (pres['type'] ?? '') == 'inpatient';
+                final int? presId = int.tryParse(pres['id']?.toString() ?? '');
+                if ((pres['pharmacy_status'] ?? 'Pending').toString() != 'Dispensed' && presId != null) {
+                  final dispenseResp = await ApiService.post('${ApiEndpoints.baseUrl}/pharmacy/dispense', {
+                    'id': presId,
+                    'type': isIpd ? 'inpatient' : 'outpatient',
+                    'skip_invoice': true,
+                    'items': billItems.map((b) => {
+                      'name': b['item_name'],
+                      'quantity': b['quantity'],
+                    }).toList(),
+                  });
+                  final dispenseBody = jsonDecode(dispenseResp.body);
+                  if (dispenseResp.statusCode != 200 || dispenseBody['success'] != true) {
+                    throw Exception(dispenseBody['message'] ?? 'Unable to dispense medications');
+                  }
+                }
+
+                final res = await _billingCtrl.createInvoice(
+                  patientId: patientId,
+                  admissionType: 'Pharmacy',
+                  consultationId: !isIpd ? presId : null,
+                  prescriptionId: isIpd ? presId : null,
+                  doctorName: pres['doctor_name']?.toString(),
+                  items: billItems,
+                  discount: discount,
+                  initialPayment: collected > 0
+                      ? {
+                          'amount': collected,
+                          'payment_mode': payMode,
+                        }
+                      : null,
+                );
+
+                if (dlgCtx.mounted) {
+                  ModalHistoryHelper.skipNextHistoryBack();
+                  Navigator.pop(dlgCtx);
+                }
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Medications dispensed & pharmacy bill created successfully!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                  _loadInvoices();
+                  _loadPrescriptions();
+                  _loadMedicineInventory();
+                  _showInvoiceReceiptDialog(res['id']);
+                }
+              } catch (e) {
+                if (dlgCtx.mounted) setDlgState(() => isSubmitting = false);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Error: ${e.toString().replaceFirst('Exception: ', '')}'), backgroundColor: Colors.red),
+                  );
+                }
+              }
             }
 
             final bool isMobileDialog = MediaQuery.of(ctx).size.width < 620;
@@ -2127,53 +2238,20 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                           icon: isSubmitting
                               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                               : const Icon(Icons.receipt_long, size: 18),
-                          label: const Text('Confirm & Print Pharmacy Bill', style: TextStyle(fontWeight: FontWeight.bold)),
-                          onPressed: isSubmitting
-                              ? null
-                              : () async {
-                                  setDlgState(() => isSubmitting = true);
-                                  final double collected = double.tryParse(paidCtrl.text.trim()) ?? net;
-                                  try {
-                                    final bool isIpd = (pres['type'] ?? '') == 'inpatient';
-                                    final int? presId = int.tryParse(pres['id']?.toString() ?? '');
-                                    final res = await _billingCtrl.createInvoice(
-                                      patientId: patientId,
-                                      admissionType: 'Pharmacy',
-                                      consultationId: !isIpd ? presId : null,
-                                      prescriptionId: isIpd ? presId : null,
-                                      doctorName: pres['doctor_name']?.toString(),
-                                      items: billItems,
-                                      discount: discount,
-                                      initialPayment: collected > 0 ? {
-                                        'amount': collected,
-                                        'payment_mode': payMode,
-                                      } : null,
-                                    );
-
-                                    if (dlgCtx.mounted) Navigator.pop(dlgCtx);
-                                    if (mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Pharmacy bill created & dispensed successfully!'), backgroundColor: Colors.green),
-                                      );
-                                      _loadInvoices();
-                                      _loadPrescriptions();
-                                      _loadMedicineInventory();
-                                      _showInvoiceReceiptDialog(res['id']);
-                                    }
-                                  } catch (e) {
-                                    if (dlgCtx.mounted) setDlgState(() => isSubmitting = false);
-                                    if (mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
-                                    }
-                                  }
-                                },
+                          label: const Text('Dispense & Print Pharmacy Bill', style: TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: isSubmitting ? null : submitBill,
                         ),
                       ),
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton(
-                          onPressed: isSubmitting ? null : () => Navigator.pop(dlgCtx),
+                          onPressed: isSubmitting
+                              ? null
+                              : () {
+                                  ModalHistoryHelper.skipNextHistoryBack();
+                                  Navigator.pop(dlgCtx);
+                                },
                           style: AppTheme.cancelButton,
                           child: const Text('Cancel'),
                         ),
@@ -2184,7 +2262,12 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           OutlinedButton(
-                            onPressed: isSubmitting ? null : () => Navigator.pop(dlgCtx),
+                            onPressed: isSubmitting
+                                ? null
+                                : () {
+                                    ModalHistoryHelper.skipNextHistoryBack();
+                                    Navigator.pop(dlgCtx);
+                                  },
                             style: AppTheme.cancelButton,
                             child: const Text('Cancel'),
                           ),
@@ -2199,46 +2282,8 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                             icon: isSubmitting
                                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                                 : const Icon(Icons.receipt_long, size: 18),
-                            label: const Text('Confirm & Print Pharmacy Bill', style: TextStyle(fontWeight: FontWeight.bold)),
-                            onPressed: isSubmitting
-                                ? null
-                                : () async {
-                                    setDlgState(() => isSubmitting = true);
-                                    final double collected = double.tryParse(paidCtrl.text.trim()) ?? net;
-                                    try {
-                                      final bool isIpd = (pres['type'] ?? '') == 'inpatient';
-                                    final int? presId = int.tryParse(pres['id']?.toString() ?? '');
-                                    final res = await _billingCtrl.createInvoice(
-                                      patientId: patientId,
-                                      admissionType: 'Pharmacy',
-                                      consultationId: !isIpd ? presId : null,
-                                      prescriptionId: isIpd ? presId : null,
-                                        doctorName: pres['doctor_name']?.toString(),
-                                        items: billItems,
-                                        discount: discount,
-                                        initialPayment: collected > 0 ? {
-                                          'amount': collected,
-                                          'payment_mode': payMode,
-                                        } : null,
-                                      );
-
-                                      if (dlgCtx.mounted) Navigator.pop(dlgCtx);
-                                      if (mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(content: Text('Pharmacy bill created & dispensed successfully!'), backgroundColor: Colors.green),
-                                        );
-                                        _loadInvoices();
-                                        _loadPrescriptions();
-                                        _loadMedicineInventory();
-                                        _showInvoiceReceiptDialog(res['id']);
-                                      }
-                                    } catch (e) {
-                                      if (dlgCtx.mounted) setDlgState(() => isSubmitting = false);
-                                      if (mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
-                                      }
-                                    }
-                                  },
+                            label: const Text('Dispense & Print Pharmacy Bill', style: TextStyle(fontWeight: FontWeight.bold)),
+                            onPressed: isSubmitting ? null : submitBill,
                           ),
                         ],
                       ),
@@ -3819,7 +3864,8 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                         itemCount: filtered.length,
                         itemBuilder: (context, index) {
                           final adm = filtered[index];
-                          final active = adm['status'] == 'Admitted' || adm['status'] == 'Pending Allocation';
+                          final bool isSettled = _isIpAdmissionSettled(adm);
+                          final bool canOpenWorksheet = !isSettled;
                           return Card(
                             elevation: 0,
                             color: Colors.white,
@@ -3854,7 +3900,7 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                               ),
                                             ),
                                             const SizedBox(width: 8),
-                                            _buildIpdStatusBadge(adm['status']),
+                                            _buildIpdAdmissionBadges(adm),
                                           ],
                                         ),
                                         const SizedBox(height: 8),
@@ -3868,14 +3914,14 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                           width: double.infinity,
                                           child: ElevatedButton.icon(
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor: active ? AppTheme.primaryColor : Colors.grey.shade100,
-                                              foregroundColor: active ? Colors.white : Colors.black87,
+                                              backgroundColor: canOpenWorksheet ? AppTheme.primaryColor : Colors.grey.shade100,
+                                              foregroundColor: canOpenWorksheet ? Colors.white : Colors.black87,
                                               elevation: 0,
                                               padding: const EdgeInsets.symmetric(vertical: 10),
                                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                             ),
-                                            icon: Icon(active ? Icons.receipt_long : Icons.visibility_outlined, size: 16),
-                                            label: Text(active ? 'Worksheet' : 'Receipt'),
+                                            icon: Icon(canOpenWorksheet ? Icons.receipt_long : Icons.visibility_outlined, size: 16),
+                                            label: Text(canOpenWorksheet ? 'Worksheet' : 'Receipt'),
                                             onPressed: _isOpeningWorksheet ? null : () => _openIpBillingWorksheet(adm),
                                           ),
                                         ),
@@ -3887,13 +3933,15 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Row(
+                                              Wrap(
+                                                crossAxisAlignment: WrapCrossAlignment.center,
+                                                spacing: 8,
+                                                runSpacing: 4,
                                                 children: [
                                                   Text(adm['patient_name'] ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                                  const SizedBox(width: 8),
                                                   Text('(${adm['patient_display_id'] ?? ''})', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-                                                  const SizedBox(width: 12),
-                                                  _buildIpdStatusBadge(adm['status']),
+                                                  const SizedBox(width: 4),
+                                                  _buildIpdAdmissionBadges(adm),
                                                 ],
                                               ),
                                               const SizedBox(height: 6),
@@ -3907,14 +3955,14 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                                         ),
                                         ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: active ? AppTheme.primaryColor : Colors.grey.shade100,
-                                            foregroundColor: active ? Colors.white : Colors.black87,
+                                            backgroundColor: canOpenWorksheet ? AppTheme.primaryColor : Colors.grey.shade100,
+                                            foregroundColor: canOpenWorksheet ? Colors.white : Colors.black87,
                                             elevation: 0,
                                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                           ),
-                                          icon: Icon(active ? Icons.receipt_long : Icons.visibility_outlined, size: 16),
-                                          label: Text(active ? 'Worksheet' : 'Receipt'),
+                                          icon: Icon(canOpenWorksheet ? Icons.receipt_long : Icons.visibility_outlined, size: 16),
+                                          label: Text(canOpenWorksheet ? 'Worksheet' : 'Receipt'),
                                           onPressed: _isOpeningWorksheet ? null : () => _openIpBillingWorksheet(adm),
                                         ),
                                       ],
@@ -5508,38 +5556,37 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
 
   // ─── IP WORKSHEET & DISCHARGE PANEL ────────────────────────────────────────
 
+  bool _isIpAdmissionSettled(Map<String, dynamic> adm) {
+    if (adm['is_billed'] == true) return true;
+    final billingStatus = (adm['invoice_billing_status'] ?? '').toString().toLowerCase();
+    final paymentStatus = (adm['invoice_payment_status'] ?? '').toString().toLowerCase();
+    return billingStatus == 'settled' || billingStatus == 'closed' || paymentStatus == 'paid';
+  }
+
   void _openIpBillingWorksheet(Map<String, dynamic> adm) async {
     if (_isOpeningWorksheet) return;
     setState(() => _isOpeningWorksheet = true);
 
     final int admissionId = adm['id'];
 
-    if (adm['status'] == 'Discharged') {
-      try {
+    try {
+      if (_isIpAdmissionSettled(adm)) {
+        final int? cachedInvoiceId = adm['invoice_id'] is int
+            ? adm['invoice_id'] as int
+            : int.tryParse(adm['invoice_id']?.toString() ?? '');
+        if (cachedInvoiceId != null) {
+          _showInvoiceReceiptDialog(cachedInvoiceId);
+          return;
+        }
         final res = await _billingCtrl.fetchIpdBillingSummary(admissionId);
         final inv = res['invoice'];
-        if (inv != null) {
+        if (inv != null && inv['id'] != null) {
           _showInvoiceReceiptDialog(inv['id']);
-        } else {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No invoice found for this discharged patient'), backgroundColor: Colors.orange),
-            );
-          }
+          return;
         }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error loading invoice: $e'), backgroundColor: Colors.red),
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _isOpeningWorksheet = false);
       }
-      return;
-    }
 
-    try {
+      if (!mounted) return;
       await showDialog(
         context: context,
         barrierDismissible: false,
@@ -5551,7 +5598,7 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error displaying worksheet: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('Error opening billing details: $e'), backgroundColor: Colors.red),
         );
       }
     } finally {
@@ -5887,7 +5934,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                     icon: const Icon(Icons.close),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
-                    onPressed: () => Navigator.pop(ctx),
+                    onPressed: () {
+                      ModalHistoryHelper.skipNextHistoryBack();
+                      Navigator.pop(ctx);
+                    },
                   ),
                 ],
               ),
@@ -6217,7 +6267,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                             transactionReference: finalRefCtrl.text.trim()
                           );
 
-                          if (ctx.mounted) navigator.pop();
+                          if (ctx.mounted) {
+                            ModalHistoryHelper.skipNextHistoryBack();
+                            navigator.pop();
+                          }
                           if (mounted) {
                             _loadIpAdmissions();
                             _loadInvoices();
@@ -6244,7 +6297,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx),
+                          onPressed: () {
+                            ModalHistoryHelper.skipNextHistoryBack();
+                            Navigator.pop(ctx);
+                          },
                           style: AppTheme.cancelButton,
                           child: const Text('Back to Worksheet'),
                         ),
@@ -6255,7 +6311,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
+                            onPressed: () {
+                              ModalHistoryHelper.skipNextHistoryBack();
+                              Navigator.pop(ctx);
+                            },
                             style: AppTheme.cancelButton,
                             child: const Text('Back to Worksheet'),
                           ),
@@ -6334,7 +6393,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                             transactionReference: finalRefCtrl.text.trim()
                           );
 
-                          if (ctx.mounted) navigator.pop();
+                          if (ctx.mounted) {
+                            ModalHistoryHelper.skipNextHistoryBack();
+                            navigator.pop();
+                          }
                           if (mounted) {
                             _loadIpAdmissions();
                             _loadInvoices();
@@ -6848,7 +6910,10 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
                   runSpacing: 8,
                   children: [
                     OutlinedButton(
-                      onPressed: () => Navigator.of(dCtx).pop(),
+                      onPressed: () {
+                        ModalHistoryHelper.skipNextHistoryBack();
+                        Navigator.of(dCtx).pop();
+                      },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF64748B),
                         side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
@@ -7025,6 +7090,17 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
     );
   }
 
+  Widget _buildIpdStatusPill(String label, Color bg, Color text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+      child: Text(
+        label,
+        style: TextStyle(color: text, fontWeight: FontWeight.bold, fontSize: 10),
+      ),
+    );
+  }
+
   Widget _buildIpdStatusBadge(String status) {
     Color bg;
     Color text;
@@ -7039,13 +7115,22 @@ class _BillingManagementViewState extends State<BillingManagementView> with Tick
       text = const Color(0xFF92400E);
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-      child: Text(
-        status,
-        style: TextStyle(color: text, fontWeight: FontWeight.bold, fontSize: 10),
-      ),
+    return _buildIpdStatusPill(status, bg, text);
+  }
+
+  Widget _buildIpdAdmissionBadges(Map<String, dynamic> adm) {
+    final String status = (adm['status'] ?? 'Unknown').toString();
+    final bool isSettled = _isIpAdmissionSettled(adm);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        _buildIpdStatusBadge(status),
+        if (isSettled)
+          _buildIpdStatusPill('Billed • Paid', const Color(0xFFD1FAE5), const Color(0xFF065F46))
+        else if (status == 'Discharged')
+          _buildIpdStatusPill('Billing Pending', const Color(0xFFFFEDD5), const Color(0xFF9A3412)),
+      ],
     );
   }
 
@@ -7843,7 +7928,10 @@ class _IpdWorksheetDialogWidgetState extends State<_IpdWorksheetDialogWidget> {
         content: Text('Failed to load inpatient billing folio: $_errorMessage'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () {
+              ModalHistoryHelper.skipNextHistoryBack();
+              Navigator.of(context).pop();
+            },
             child: const Text('Close'),
           ),
           ElevatedButton(
@@ -7957,7 +8045,13 @@ class _IpdWorksheetDialogWidgetState extends State<_IpdWorksheetDialogWidget> {
                     ),
                   ),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(pCtx), child: const Text('Close')),
+                    TextButton(
+                      onPressed: () {
+                        ModalHistoryHelper.skipNextHistoryBack();
+                        Navigator.pop(pCtx);
+                      },
+                      child: const Text('Close'),
+                    ),
                   ],
                 ),
               );
@@ -8582,6 +8676,7 @@ class _IpdWorksheetDialogWidgetState extends State<_IpdWorksheetDialogWidget> {
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 ),
                                 onPressed: () {
+                                  ModalHistoryHelper.skipNextHistoryBack();
                                   Navigator.of(context).pop();
                                   WidgetsBinding.instance.addPostFrameCallback((_) {
                                     if (mounted) {
@@ -8655,7 +8750,10 @@ class _IpdWorksheetDialogWidgetState extends State<_IpdWorksheetDialogWidget> {
                         icon: const Icon(Icons.close),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () {
+                          ModalHistoryHelper.skipNextHistoryBack();
+                          Navigator.of(context).pop();
+                        },
                       ),
                     ],
                   ),

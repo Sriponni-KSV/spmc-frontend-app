@@ -69,8 +69,8 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     super.didChangeDependencies();
     final role =
         Provider.of<AuthProvider>(context).user?.role ?? '';
-    _isDoctor = role == 'Doctor';
-    final isNurse = role == 'Nurse';
+    _isDoctor = role == 'Doctor' || role == 'Anaesthetist';
+    final isNurse = role == 'Nurse' || role == 'Head Nurse';
     int length = 3;
     if (_isDoctor) {
       length = 4;
@@ -999,12 +999,19 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 'admission_date': bed['admission_date'],
               },
             );
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => IPDPatientDetailPage(admission: adm),
-              ),
-            ).then((_) => _loadData());
+            final role = Provider.of<AuthProvider>(context, listen: false).user?.role ?? '';
+            if (role == 'Doctor' || role == 'Anaesthetist') {
+              GoRouter.of(context).go(AppRoutes.doctorIpdMonitoring, extra: adm);
+            } else if (role == 'Nurse' || role == 'Head Nurse') {
+              GoRouter.of(context).go(AppRoutes.nurseIpdMonitoring, extra: adm);
+            } else {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => IPDPatientDetailPage(admission: adm),
+                ),
+              ).then((_) => _loadData());
+            }
           }
         },
       ),
