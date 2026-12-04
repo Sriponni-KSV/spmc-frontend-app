@@ -2652,6 +2652,9 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   }
 
   Future<void> _openDictationAssistant({String? initialSection}) async {
+    if (initialSection != 'surgery_procedure' && initialSection != 'post_op') {
+      return;
+    }
     if (_activeSpeechController != null) {
       await _stopFieldSpeech();
     }
@@ -2671,170 +2674,120 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   void _applyParsedFields(String section, Map<String, dynamic> fields) {
     if (fields.isEmpty) return;
 
+    if (_selectedCase == null) {
+      AppNotification.showWarning(
+        context,
+        'Parsed update, but no active case is open. Please open a Step 6 or Step 7 case first.',
+        atTop: true,
+      );
+      return;
+    }
+
+    final status = _selectedCase!.status;
+    final isStep6 = status == 'Surgery In Progress';
+    final isStep7 = status == 'Surgery Completed';
+
+    if (!isStep6 && !isStep7) {
+      AppNotification.showWarning(
+        context,
+        'Voice-to-Text auto-fill is enabled only for Step 6 (Surgery In Progress) and Step 7 (Surgery Completed).',
+        atTop: true,
+      );
+      return;
+    }
+
+    String cleanNumStr(dynamic v, RegExp unitPattern) {
+      if (v == null) return '';
+      return v.toString().replaceAll(unitPattern, '').trim();
+    }
+
+    String clampText(dynamic v, int maxLen) {
+      if (v == null) return '';
+      final text = v.toString().trim();
+      return text.length > maxLen ? text.substring(0, maxLen) : text;
+    }
+
     AppNotification.showSuccess(
       context,
-      'Voice-to-Text auto-filled fields for target: ${section.toUpperCase()}',
+      isStep6
+          ? 'Voice-to-Text populated Step 6 (Intra-Operative) fields.'
+          : 'Voice-to-Text populated Step 7 (Post-Operative & Transfer) fields.',
       atTop: true,
     );
 
     setState(() {
-      if (section == 'new_request') {
-        _activeTab = 3;
-        _selectedCase = null;
+      if (isStep6) {
+        final bp = cleanNumStr(fields['bp'] ?? fields['pre_op_bp'], RegExp(r'\s*mmHg$', caseSensitive: false));
+        final pulse = cleanNumStr(fields['pulse'] ?? fields['pre_op_pulse'], RegExp(r'\s*bpm$', caseSensitive: false));
+        final temp = cleanNumStr(fields['temp'] ?? fields['pre_op_temp'], RegExp(r'\s*°?[FC]?$', caseSensitive: false));
+        final spo2 = cleanNumStr(fields['spo2'] ?? fields['pre_op_spo2'], RegExp(r'\s*%$'));
+        final meds = clampText(fields['meds_given'] ?? fields['medications'], 60);
+        final fluids = clampText(fields['iv_fluids'] ?? fields['fluids'], 60);
+        final bloodProd = clampText(fields['blood_products'] ?? fields['blood'], 60);
+        final instCount = clampText(fields['instrument_count'], 5);
+        final procDetails = clampText(fields['procedure_details'], 100);
+        final findings = clampText(fields['surgical_findings'], 100);
+        final complications = clampText(fields['complications'], 100);
 
-        if (fields['patient_name_query'] != null) {
-          final query = fields['patient_name_query'].toString().toLowerCase();
-          final match = _firstWhereOrNull(
-            _patients,
-            (p) => p.name.toLowerCase().contains(query),
-          );
-          if (match != null) {
-            _selectedPatientId = match.id.toString();
-            _selectedPatientDisplayId = match.patientId ?? 'PT-${match.id}';
-            _patientNameController.text = match.name;
-            _ageController.text = match.age.toString();
-            
-            final gen = match.gender.trim();
-            if (gen.toLowerCase().startsWith('m')) {
-              _selectedGender = 'Male';
-            } else if (gen.toLowerCase().startsWith('f')) {
-              _selectedGender = 'Female';
-            } else {
-              _selectedGender = 'Other';
-            }
+        if (bp.isNotEmpty) _intraOpBpController.text = bp;
+        if (pulse.isNotEmpty) _intraOpPulseController.text = pulse;
+        if (temp.isNotEmpty) _intraOpTempController.text = temp;
+        if (spo2.isNotEmpty) _intraOpSpo2Controller.text = spo2;
+        if (meds.isNotEmpty) _intraOpMedsController.text = meds;
+        if (fluids.isNotEmpty) _intraOpFluidsController.text = fluids;
+        if (bloodProd.isNotEmpty) _intraOpBloodController.text = bloodProd;
+        if (instCount.isNotEmpty) _intraOpInstrumentController.text = instCount;
+        if (procDetails.isNotEmpty) _procedureDetailsController.text = procDetails;
+        if (findings.isNotEmpty) _findingsController.text = findings;
+        if (complications.isNotEmpty) _complicationsController.text = complications;
 
-            final bg = match.bloodGroup.trim();
-            final allowedBloodGroups = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
-            if (allowedBloodGroups.contains(bg)) {
-              _selectedBloodGroup = bg;
-            }
-          } else {
-            _patientNameController.text = fields['patient_name_query'].toString();
-          }
-        }
-
-        if (fields['diagnosis'] != null) _diagnosisController.text = fields['diagnosis'].toString();
-        
-        if (fields['surgeon'] != null) {
-          final docName = fields['surgeon'].toString().toLowerCase();
-          final matchDoc = _firstWhereOrNull(
-            _doctors,
-            (d) => d.fullname.toLowerCase().contains(docName),
-          );
-          _surgeonController.text = matchDoc != null ? matchDoc.fullname : fields['surgeon'].toString();
-        }
-        
-        if (fields['anaesthetist'] != null) {
-          final anaeName = fields['anaesthetist'].toString().toLowerCase();
-          final matchAnae = _firstWhereOrNull(
-            _anaesthetists,
-            (a) => a.fullname.toLowerCase().contains(anaeName),
-          );
-          _anaesthetistController.text = matchAnae != null ? matchAnae.fullname : fields['anaesthetist'].toString();
-        }
-        
-        if (fields['remarks'] != null) _remarksController.text = fields['remarks'].toString();
-        
-        if (fields['priority'] != null) {
-          final prio = fields['priority'].toString();
-          if (prio == 'Elective' || prio == 'Emergency') {
-            _selectedPriority = prio;
-          }
-        }
-        
-        if (fields['surgery_type'] != null) {
-          _selectedSurgeryType = fields['surgery_type'].toString();
-        }
-      } else {
-        if (_selectedCase == null) {
-          AppNotification.showWarning(
+        if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
+        if (fields['implants_used'] != null) {
+          _implantsUsedController.text = fields['implants_used'].toString();
+          AppNotification.showInfo(
             context,
-            'Parsed case update, but no active case is open. Please open a patient case first!',
+            'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
             atTop: true,
           );
-          return;
         }
+      } else if (isStep7) {
+        final finalAnaeNotes = clampText(fields['final_anesthesia_notes'] ?? fields['anesthesia_notes'], 100);
+        final opSummary = clampText(fields['operation_summary'], 100);
+        final procPerformed = clampText(fields['procedure_performed'], 100);
+        final outcome = clampText(fields['outcome'] ?? fields['surgical_outcome'], 100);
+        final postOpInst = clampText(fields['post_op_instructions'], 100);
+        final followUp = clampText(fields['follow_up_recommendations'], 100);
+        final transferDestRaw = fields['transfer_destination']?.toString().trim() ?? '';
+        final transferBed = fields['transfer_details']?.toString().trim() ?? '';
+        final nursingHandover = clampText(fields['nursing_handover_notes'], 100);
 
-        if (section == 'pre_op') {
-          if (fields['pre_op_bp'] != null) _preOpBpController.text = fields['pre_op_bp'].toString();
-          if (fields['pre_op_pulse'] != null) _preOpPulseController.text = fields['pre_op_pulse'].toString();
-          if (fields['pre_op_temp'] != null) _preOpTempController.text = fields['pre_op_temp'].toString();
-          if (fields['pre_op_spo2'] != null) _preOpSpo2Controller.text = fields['pre_op_spo2'].toString();
-          
-          if (fields['id_verified'] != null) _selectedCase!.idVerified = fields['id_verified'] == true;
-          if (fields['consent_signed'] != null) _selectedCase!.consentSigned = fields['consent_signed'] == true;
-          if (fields['fasting_confirmed'] != null) _selectedCase!.fastingConfirmed = fields['fasting_confirmed'] == true;
-          if (fields['lab_verified'] != null) _selectedCase!.labVerified = fields['lab_verified'] == true;
-          if (fields['blood_available'] != null) _selectedCase!.bloodAvailable = fields['blood_available'] == true;
-        }
-
-        if (section == 'anesthesia') {
-          if (fields['asa_grade'] != null) _selectedAsaGrade = fields['asa_grade'].toString();
-          if (fields['risk_level'] != null) _selectedRiskLevel = fields['risk_level'].toString();
-          if (fields['anesthesia_type'] != null) {
-            String type = fields['anesthesia_type'].toString();
-            if (type == 'General Anesthesia') type = 'General Anaesthesia';
-            if (type == 'Spinal Anesthesia') type = 'Spinal Anaesthesia';
-            if (type == 'Epidural Anesthesia') type = 'Epidural Anaesthesia';
-            if (type == 'Local Anesthesia') type = 'Local Anaesthesia';
-            if (type == 'Regional Anesthesia') type = 'Regional Anaesthesia';
-            _selectedAnaesthesiaType = type;
-          }
-          if (fields['anesthesia_notes'] != null) {
-            _anaesthesiaNotesController.text = fields['anesthesia_notes'].toString();
+        if (finalAnaeNotes.isNotEmpty) _finalAnesthesiaNotesController.text = finalAnaeNotes;
+        if (opSummary.isNotEmpty) _opSummaryController.text = opSummary;
+        if (procPerformed.isNotEmpty) _procPerformedController.text = procPerformed;
+        if (outcome.isNotEmpty) _outcomeController.text = outcome;
+        if (postOpInst.isNotEmpty) _postOpInstController.text = postOpInst;
+        if (followUp.isNotEmpty) _followUpController.text = followUp;
+        if (transferDestRaw.isNotEmpty) {
+          final lowerDest = transferDestRaw.toLowerCase();
+          if (lowerDest.contains('icu')) {
+            _selectedTransferDest = 'ICU';
+          } else if (lowerDest.contains('ward')) {
+            _selectedTransferDest = 'Ward';
+          } else if (lowerDest.contains('recovery') || lowerDest.contains('pacu')) {
+            _selectedTransferDest = 'Recovery Room';
           }
         }
+        if (transferBed.isNotEmpty) _transferDetailsController.text = transferBed;
+        if (nursingHandover.isNotEmpty) _nursingHandoverController.text = nursingHandover;
 
-        if (section == 'handover') {
-          if (fields['handover_notes'] != null) _handoverNotesController.text = fields['handover_notes'].toString();
-        }
-
-        if (section == 'surgery_procedure') {
-          if (fields['procedure_details'] != null) _procedureDetailsController.text = fields['procedure_details'].toString();
-          if (fields['surgical_findings'] != null) _findingsController.text = fields['surgical_findings'].toString();
-          if (fields['complications'] != null) _complicationsController.text = fields['complications'].toString();
-          if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
-          if (fields['implants_used'] != null) {
-            _implantsUsedController.text = fields['implants_used'].toString();
-            AppNotification.showInfo(
-              context,
-              'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
-              atTop: true,
-            );
-          }
-        }
-
-        if (section == 'post_op') {
-          if (fields['operation_summary'] != null) _opSummaryController.text = fields['operation_summary'].toString();
-          if (fields['procedure_performed'] != null) _procPerformedController.text = fields['procedure_performed'].toString();
-          if (fields['outcome'] != null) _outcomeController.text = fields['outcome'].toString();
-          if (fields['post_op_instructions'] != null) _postOpInstController.text = fields['post_op_instructions'].toString();
-          if (fields['follow_up_recommendations'] != null) _followUpController.text = fields['follow_up_recommendations'].toString();
-          if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
-          if (fields['implants_used'] != null) {
-            _implantsUsedController.text = fields['implants_used'].toString();
-            AppNotification.showInfo(
-              context,
-              'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
-              atTop: true,
-            );
-          }
-        }
-
-        if (section == 'transfer') {
-          if (fields['transfer_destination'] != null) _selectedTransferDest = fields['transfer_destination'].toString();
-          if (fields['transfer_details'] != null) _transferDetailsController.text = fields['transfer_details'].toString();
-          if (fields['nursing_handover_notes'] != null) _nursingHandoverController.text = fields['nursing_handover_notes'].toString();
-        }
-
-        if (section == 'care_log') {
-          if (fields['pre_op_bp'] != null || fields['pre_op_pulse'] != null) {
-            _careVitalsController.text = 'BP: ${fields['pre_op_bp'] ?? "120/80"}, PR: ${fields['pre_op_pulse'] ?? "72"}, Temp: ${fields['pre_op_temp'] ?? "98.4"}, SpO2: ${fields['pre_op_spo2'] ?? "99"}';
-          }
-          if (fields['remarks'] != null) {
-            _careMedsController.text = fields['remarks'].toString();
-            _doctorProgressController.text = fields['remarks'].toString();
-          }
+        if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
+        if (fields['implants_used'] != null) {
+          _implantsUsedController.text = fields['implants_used'].toString();
+          AppNotification.showInfo(
+            context,
+            'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
+            atTop: true,
+          );
         }
       }
     });
@@ -7631,11 +7584,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 label: 'PAC Assessment Notes & Warnings',
                 hintText: 'Enter patient history notes, airway concerns, warnings...',
                 prefixIcon: Icons.note_alt_outlined,
-                suffixIcon: _buildFieldVoiceSuffix(
-                  _anaesthesiaNotesController,
-                  'PAC Assessment Notes',
-                  maxLength: 100,
-                ),
               ),
             ),
           ),
@@ -9286,7 +9234,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
     );
 
-    final voiceButton = otCase.status == 'OT Case Closed'
+    final showVoiceToText = stepNumber == 6 || stepNumber == 7;
+    final voiceButton = !showVoiceToText
         ? const SizedBox.shrink()
         : OutlinedButton.icon(
             onPressed: () => _openDictationAssistant(
@@ -9329,7 +9278,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
               children: [
                 stepBadge,
                 statusBadge,
-                if (otCase.status != 'OT Case Closed') voiceButton,
+                if (showVoiceToText) voiceButton,
               ],
             ),
             const SizedBox(height: 6),
@@ -9360,7 +9309,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (otCase.status != 'OT Case Closed') ...[
+                if (showVoiceToText) ...[
                   voiceButton,
                   const SizedBox(width: 8),
                 ],
@@ -10085,11 +10034,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 label: 'PAC Assessment Notes & Warnings',
                 hintText: 'Enter patient history notes, airway concerns, warnings...',
                 prefixIcon: Icons.note_alt_outlined,
-                suffixIcon: _buildFieldVoiceSuffix(
-                  _anaesthesiaNotesController,
-                  'PAC Assessment Notes',
-                  maxLength: 100,
-                ),
               ),
             ),
           ),
@@ -10259,11 +10203,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
               label: 'OT Handover Remarks',
               hintText: 'Note any checklist variances or prep details...',
               prefixIcon: Icons.comment_outlined,
-              suffixIcon: _buildFieldVoiceSuffix(
-                _handoverNotesController,
-                'OT Handover Remarks',
-                maxLength: 250,
-              ),
             ),
             validator: (val) => _validateClinicalNotesText(
               val,
@@ -10831,13 +10770,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
             ),
           ],
 
-          if (isNurse || isAdmin) ...[
+          if (isNurse || isDoctor || isAdmin || _roleOverride) ...[
             Form(
               key: _intraOpVitalsFormKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Intra-Operative Vital & Event Logging (Nurse):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const Text('Intra-Operative Vital & Event Logging:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   const SizedBox(height: 12),
                   Builder(
                     builder: (context) {
@@ -11281,6 +11220,129 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                         } else {
                           AppNotification.showError(
                             context,
+                            'Cannot proceed to Step 7: At least one intra-operative vitals log entry must be recorded before completing surgery.',
+                            atTop: true,
+                          );
+                          return;
+                        }
+                      }
+
+                      if (!_surgeryProcedureFormKey.validateAndScroll()) {
+                        AppNotification.showError(
+                          context,
+                          'Cannot proceed to Step 7: Please fill all mandatory surgical procedure fields correctly.',
+                          atTop: true,
+                        );
+                        return;
+                      }
+
+                      _completeSurgery(otCase);
+                    },
+                    icon: const Icon(Icons.check_circle),
+                    label: const Text('Complete Surgery & Save Details'),
+                    style: AppTheme.successButton,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    if (otCase.status == 'Surgery Completed') {
+      final user = Provider.of<AuthProvider>(context, listen: false).user;
+      final userRole = user?.role ?? 'Doctor';
+      final isAnaesthetist = userRole == 'Anaesthetist';
+      final isNurse = userRole == 'Nurse';
+      final isDoctor = userRole == 'Doctor' || userRole == 'Surgeon';
+      final isAdmin = userRole == 'Admin' || userRole == 'Super Admin';
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Recorded Intra-Op Findings & Complications Banner
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.check_circle_outline, color: AppTheme.primaryColor, size: 16),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Surgery Completed & Intra-Op Record',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimaryColor),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (otCase.complications != null && otCase.complications!.trim().isNotEmpty && otCase.complications != 'None' && otCase.complications != 'No complications')
+                            ? Colors.amber.shade50
+                            : Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: (otCase.complications != null && otCase.complications!.trim().isNotEmpty && otCase.complications != 'None' && otCase.complications != 'No complications')
+                              ? Colors.amber.shade300
+                              : Colors.green.shade200,
+                        ),
+                      ),
+                      child: Text(
+                        (otCase.complications != null && otCase.complications!.trim().isNotEmpty && otCase.complications != 'None' && otCase.complications != 'No complications')
+                            ? 'Complication Noted'
+                            : 'No Complications',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: (otCase.complications != null && otCase.complications!.trim().isNotEmpty && otCase.complications != 'None' && otCase.complications != 'No complications')
+                              ? Colors.amber.shade900
+                              : Colors.green.shade800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Complications: ${otCase.complications != null && otCase.complications!.trim().isNotEmpty ? otCase.complications : "None"}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: (otCase.complications != null && otCase.complications!.trim().isNotEmpty && otCase.complications != 'None' && otCase.complications != 'No complications')
+                        ? Colors.red.shade700
+                        : AppTheme.textPrimaryColor,
+                  ),
+                ),
+                if (otCase.surgicalFindings != null && otCase.surgicalFindings!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Surgical Findings: ${otCase.surgicalFindings}',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (isAnaesthetist || isAdmin) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 20),
+              decoration: BoxDecoration(
+                color: Colors.teal.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.teal.shade200),
+              ),
+              child: Form(
+                key: _anesthesiaCompletionFormKey,
+                child: Column(
                             'Cannot proceed to Step 7: At least one intra-operative vitals log entry must be recorded before completing surgery.',
                             atTop: true,
                           );
@@ -11916,12 +11978,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                             label: 'PACU Recovery Vitals / Observations',
                             prefixIcon: Icons.monitor_heart_outlined,
                             hintText: 'e.g. BP 120/80, HR 80, SpO2 98% on room air',
-                            suffixIcon: _buildFieldVoiceSuffix(
-                              _pacuObservationsController,
-                              'PACU Observations',
-                              maxLength: 100,
-                              allowedPattern: RegExp(r'[a-zA-Z0-9\s:.,/%()\-°]'),
-                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -11939,11 +11995,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                             label: 'Post-Anesthesia Instructions',
                             prefixIcon: Icons.medical_information_outlined,
                             hintText: 'e.g. Keep NPO for 4 hours, monitor vitals q15m for 2h...',
-                            suffixIcon: _buildFieldVoiceSuffix(
-                              _anaesthesiaNotesController,
-                              'Post-Anesthesia Instructions',
-                              maxLength: 100,
-                            ),
                           ),
                         ),
                       ],
@@ -12271,11 +12322,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       label: 'Recovery Notes & Nursing Remarks',
                       prefixIcon: Icons.notes_outlined,
                       hintText: 'e.g. Patient responding well after surgery, vitals stable',
-                      suffixIcon: _buildFieldVoiceSuffix(
-                        _recoveryNotesController,
-                        'Recovery Notes',
-                        maxLength: 250,
-                      ),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -12399,11 +12445,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       label: 'Doctor Daily Progress Note & Treatment Plan',
                       prefixIcon: Icons.note_add_outlined,
                       hintText: 'Patient recovering well. Continue monitoring.',
-                      suffixIcon: _buildFieldVoiceSuffix(
-                        _doctorProgressController,
-                        'Doctor Progress Note',
-                        maxLength: 250,
-                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -14459,7 +14500,10 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
 
     try {
       final otController = OtController();
-      final result = await otController.parseDictation(text);
+      final result = await otController.parseDictation(
+        text,
+        targetSection: widget.initialSection,
+      );
       
       final fieldsMap = result['fields'] as Map<String, dynamic>;
       final tempSelected = <String, bool>{};
@@ -14656,11 +14700,13 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
               controller: _textController,
               maxLines: null,
               keyboardType: TextInputType.multiline,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.all(16),
-                hintText: 'Or type/paste medical notes here...\n\nExample: "Patient BP is 120 over 80, pulse is 72, temp is 98.4. Consent form signed and fasting verified."',
-                hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                contentPadding: const EdgeInsets.all(16),
+                hintText: widget.initialSection == 'post_op'
+                    ? 'Or type/paste Step 7 notes here...\n\nExample: "Final anesthesia notes stable emergence. Operation summary smooth recovery, Procedure performed Appendectomy, Outcome stable, Post-op instructions NPO 4 hours, Follow-up after 7 days, Transfer destination Recovery Room, Nursing handover notes vitals stable."'
+                    : 'Or type/paste Step 6 notes here...\n\nExample: "BP 120 over 80, HR 72, Temp 98.4, SpO2 99, Meds given Paracetamol, IV fluids Normal Saline, Blood products None, Instrument count 24, Procedure details Laparoscopic appendectomy, Surgical findings inflamed appendix, No complications."',
+                hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
               ),
               style: const TextStyle(fontSize: 14, color: AppTheme.textPrimaryColor),
             ),
@@ -14712,9 +14758,9 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
 
   Widget _buildReviewView(ThemeData theme) {
     final parsedSec = _parsedResult?['section']?.toString();
-    final section = (parsedSec != null && parsedSec.isNotEmpty && parsedSec != 'unknown')
-        ? parsedSec
-        : (widget.initialSection ?? 'surgery_procedure');
+    final String section = (widget.initialSection == 'surgery_procedure' || widget.initialSection == 'post_op')
+        ? widget.initialSection!
+        : (parsedSec == 'post_op' ? 'post_op' : 'surgery_procedure');
     final fields = (_parsedResult?['fields'] as Map<String, dynamic>?) ?? {};
     final hasFields = fields.values.any((v) => v != null);
 
