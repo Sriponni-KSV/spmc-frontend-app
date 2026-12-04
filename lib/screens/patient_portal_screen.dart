@@ -715,17 +715,17 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           // Welcome Banner
           Container(
             width: double.infinity,
-            padding: EdgeInsets.all(isMobile ? 18 : 24),
+            padding: EdgeInsets.all(isMobile ? 18 : 22),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF0A4D68), AppTheme.primaryColor],
+                colors: [Color(0xFF0A4D68), Color(0xFF065A82)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                  color: const Color(0xFF0A4D68).withValues(alpha: 0.22),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
                 ),
@@ -734,84 +734,148 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: isMobile ? 24 : 28,
-                      backgroundColor: Colors.white.withValues(alpha: 0.2),
-                      child: Text(
-                        name.isNotEmpty ? name[0].toUpperCase() : 'P',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Welcome, $name',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: isMobile ? 18 : 22,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              _heroPill('ID: $displayId'),
-                              if (age.isNotEmpty || gender.isNotEmpty)
-                                _heroPill([if (age.isNotEmpty) '$age yrs', if (gender.isNotEmpty) gender].join(' • ')),
-                              if (bloodGroup.isNotEmpty) _heroPill('Blood: $bloodGroup'),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                if (_activeAdmission != null) ...[
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.local_hotel_outlined, color: Colors.white, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Active IPD Admission: ${_activeAdmission!['ward_type'] ?? 'Ward'} • Bed ${_activeAdmission!['bed_number'] ?? '--'} (Dr. ${_activeAdmission!['doctor_name'] ?? '--'})',
-                            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                if (_hasVitals(_patient)) ...[
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
+                if (isMobile) ...[
+                  Row(
                     children: [
-                      if (_patient['bp_systolic'] != null && _patient['bp_diastolic'] != null)
-                        _vitalBadge('BP', '${_patient['bp_systolic']}/${_patient['bp_diastolic']} mmHg'),
-                      if (_patient['temp'] != null) _vitalBadge('Temp', '${_patient['temp']} °F'),
-                      if (_patient['sugar'] != null) _vitalBadge('Sugar', '${_patient['sugar']} mg/dL'),
-                      if (_patient['weight'] != null) _vitalBadge('Weight', '${_patient['weight']} kg'),
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor: Colors.white.withValues(alpha: 0.16),
+                        child: Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : 'P',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Welcome, $name',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                _heroPill('ID: $displayId'),
+                                if (age.isNotEmpty || gender.isNotEmpty)
+                                  _heroPill([if (age.isNotEmpty) '$age yrs', if (gender.isNotEmpty) gender].join(' • ')),
+                                if (bloodGroup.isNotEmpty) _heroPill('Blood: $bloodGroup'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
+                  ),
+                  if (_activeAdmission != null) ...[
+                    const SizedBox(height: 14),
+                    _buildActiveIpdBadge(fullWidth: true),
+                  ],
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      CircleAvatar(
+                        radius: 26,
+                        backgroundColor: Colors.white.withValues(alpha: 0.16),
+                        child: Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : 'P',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Welcome, $name',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                _heroPill('ID: $displayId'),
+                                if (age.isNotEmpty || gender.isNotEmpty)
+                                  _heroPill([if (age.isNotEmpty) '$age yrs', if (gender.isNotEmpty) gender].join(' • ')),
+                                if (bloodGroup.isNotEmpty) _heroPill('Blood: $bloodGroup'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_activeAdmission != null) ...[
+                        const SizedBox(width: 16),
+                        _buildActiveIpdBadge(),
+                      ],
+                    ],
+                  ),
+                if (_hasVitals(_patient)) ...[
+                  const SizedBox(height: 18),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final vitalCards = <Widget>[
+                        if (_patient['bp_systolic'] != null && _patient['bp_diastolic'] != null)
+                          _vitalCard(
+                            'Blood Pressure',
+                            '${_patient['bp_systolic']}/${_patient['bp_diastolic']} mmHg',
+                            Icons.monitor_heart_outlined,
+                          ),
+                        if (_patient['temp'] != null)
+                          _vitalCard(
+                            'Temperature',
+                            '${_patient['temp']} °F',
+                            Icons.thermostat_outlined,
+                          ),
+                        if (_patient['sugar'] != null)
+                          _vitalCard(
+                            'Blood Sugar',
+                            '${_patient['sugar']} mg/dL',
+                            Icons.water_drop_outlined,
+                          ),
+                        if (_patient['weight'] != null)
+                          _vitalCard(
+                            'Weight',
+                            '${_patient['weight']} kg',
+                            Icons.monitor_weight_outlined,
+                          ),
+                      ];
+                      final cols = constraints.maxWidth > 680
+                          ? vitalCards.length.clamp(1, 4)
+                          : constraints.maxWidth > 360
+                              ? 2
+                              : 1;
+                      const spacing = 12.0;
+                      final cardWidth = (constraints.maxWidth - (spacing * (cols - 1))) / cols;
+                      return Wrap(
+                        spacing: spacing,
+                        runSpacing: spacing,
+                        children: vitalCards
+                            .map((card) => SizedBox(width: cardWidth, child: card))
+                            .toList(),
+                      );
+                    },
                   ),
                 ],
               ],
@@ -823,12 +887,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           // Summary KPI Grid
           LayoutBuilder(
             builder: (context, constraints) {
-              final cols = constraints.maxWidth > 850
+              final cols = constraints.maxWidth > 820
                   ? 4
-                  : constraints.maxWidth > 520
+                  : constraints.maxWidth > 500
                       ? 2
                       : 1;
-              final spacing = 12.0;
+              const spacing = 12.0;
               final cardWidth = (constraints.maxWidth - (spacing * (cols - 1))) / cols;
               return Wrap(
                 spacing: spacing,
@@ -839,7 +903,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     child: _buildKpiCard(
                       'Upcoming Visits',
                       '${_stats['upcoming_appointments'] ?? upcomingAppts.length}',
-                      Icons.event_available_rounded,
+                      Icons.event_available_outlined,
                       const Color(0xFF0284C7),
                       () => _changePage(1),
                     ),
@@ -847,9 +911,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   SizedBox(
                     width: cardWidth,
                     child: _buildKpiCard(
-                      'Total Appointments',
+                      'Total\nAppointments',
                       '${_stats['total_appointments'] ?? _appointments.length}',
-                      Icons.calendar_today_rounded,
+                      Icons.calendar_today_outlined,
                       AppTheme.primaryColor,
                       () => _changePage(1),
                     ),
@@ -859,7 +923,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     child: _buildKpiCard(
                       'Prescriptions',
                       '${_stats['total_prescriptions'] ?? _prescriptions.length}',
-                      Icons.medication_liquid_rounded,
+                      Icons.medication_liquid_outlined,
                       const Color(0xFF059669),
                       () => _changePage(2),
                     ),
@@ -867,9 +931,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   SizedBox(
                     width: cardWidth,
                     child: _buildKpiCard(
-                      'Completed Reports',
+                      'Completed\nReports',
                       '${(_stats['completed_reports'] ?? _labReports.where((r) => r['status'] == 'Completed').length) + _documents.length + _dischargeSummaries.length}',
-                      Icons.assignment_turned_in_rounded,
+                      Icons.assignment_turned_in_outlined,
                       const Color(0xFF7C3AED),
                       () => _changePage(3),
                     ),
@@ -879,7 +943,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             },
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
 
           // Quick Previews
           LayoutBuilder(
@@ -887,34 +951,42 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               final twoCols = constraints.maxWidth > 860;
               final left = _buildOverviewSectionCard(
                 title: 'Next Appointment',
-                icon: Icons.calendar_month_rounded,
+                icon: Icons.calendar_today_outlined,
                 actionLabel: 'View All',
                 onAction: () => _changePage(1),
                 child: nextAppt != null
                     ? _buildAppointmentCompactPreview(nextAppt)
                     : _emptyMiniState(
                         'No upcoming appointments scheduled. Please contact Front Desk to schedule an appointment.',
+                        icon: Icons.event_available_outlined,
+                        iconColor: const Color(0xFF0284C7),
                       ),
               );
 
               final right = _buildOverviewSectionCard(
                 title: 'Latest Prescription',
-                icon: Icons.medication_outlined,
+                icon: Icons.receipt_long_outlined,
                 actionLabel: 'View All',
                 onAction: () => _changePage(2),
                 child: latestRx != null
                     ? _buildRxCompactPreview(latestRx)
-                    : _emptyMiniState('No prescriptions recorded yet.'),
+                    : _emptyMiniState(
+                        'No prescriptions recorded yet.',
+                        icon: Icons.medication_outlined,
+                        iconColor: const Color(0xFF059669),
+                      ),
               );
 
               if (twoCols) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: left),
-                    const SizedBox(width: 16),
-                    Expanded(child: right),
-                  ],
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: left),
+                      const SizedBox(width: 16),
+                      Expanded(child: right),
+                    ],
+                  ),
                 );
               }
               return Column(
@@ -936,7 +1008,57 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             onAction: () => _changePage(3),
             child: latestReport != null
                 ? _buildLabReportCompactPreview(latestReport)
-                : _emptyMiniState('No lab test reports available yet.'),
+                : _emptyMiniState(
+                    'No lab test reports available yet.',
+                    icon: Icons.science_outlined,
+                    iconColor: const Color(0xFF9333EA),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveIpdBadge({bool fullWidth = false}) {
+    return Container(
+      width: fullWidth ? double.infinity : null,
+      constraints: fullWidth ? null : const BoxConstraints(maxWidth: 320),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          const Icon(Icons.local_hotel_outlined, color: Colors.white, size: 18),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Active IPD Admission',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${_activeAdmission!['ward_type'] ?? 'Ward'} • Bed ${_activeAdmission!['bed_number'] ?? '--'} • Dr. ${_activeAdmission!['doctor_name'] ?? '--'}',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -947,26 +1069,58 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
+        color: Colors.white.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         label,
-        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+        style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
       ),
     );
   }
 
-  Widget _vitalBadge(String label, String value) {
+  Widget _vitalCard(String label, String value, IconData icon) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
       ),
-      child: Text(
-        '$label: $value',
-        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.85),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(icon, size: 15, color: Colors.white.withValues(alpha: 0.85)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15.5,
+              fontWeight: FontWeight.bold,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }
@@ -987,51 +1141,63 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   ) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.all(18),
+        constraints: const BoxConstraints(minHeight: 82),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: AppTheme.getCardColor(context),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppTheme.getBorderColor(context)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, color: color, size: 24),
+              child: Icon(icon, color: color, size: 22),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
                     value,
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: 20,
                       fontWeight: FontWeight.bold,
                       color: AppTheme.getTextPrimaryColor(context),
+                      height: 1.1,
                     ),
                   ),
+                  const SizedBox(height: 3),
                   Text(
                     label,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       color: AppTheme.getTextSecondaryColor(context),
                       fontWeight: FontWeight.w500,
+                      height: 1.2,
                     ),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppTheme.getTextSecondaryColor(context)),
+            Icon(Icons.chevron_right_rounded, size: 18, color: AppTheme.getTextSecondaryColor(context)),
           ],
         ),
       ),
@@ -1052,13 +1218,20 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.getBorderColor(context)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, color: AppTheme.primaryColor, size: 20),
+              Icon(icon, color: const Color(0xFF0A4D68), size: 19),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1070,28 +1243,66 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   ),
                 ),
               ),
-              TextButton(onPressed: onAction, child: Text(actionLabel)),
+              InkWell(
+                onTap: onAction,
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Text(
+                    actionLabel,
+                    style: const TextStyle(
+                      color: AppTheme.primaryColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
-          const Divider(height: 18),
+          Divider(height: 20, color: AppTheme.getBorderColor(context)),
           child,
         ],
       ),
     );
   }
 
-  Widget _emptyMiniState(String msg, {String? ctaLabel, VoidCallback? onCta}) {
+  Widget _emptyMiniState(
+    String msg, {
+    IconData? icon,
+    Color? iconColor,
+    String? ctaLabel,
+    VoidCallback? onCta,
+  }) {
+    final badgeColor = iconColor ?? AppTheme.primaryColor;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (icon != null) ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: badgeColor, size: 20),
+            ),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             child: Text(
               msg,
-              style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 13),
+              style: TextStyle(
+                color: AppTheme.getTextSecondaryColor(context),
+                fontSize: 13,
+                height: 1.4,
+              ),
             ),
           ),
-          if (ctaLabel != null && onCta != null)
+          if (ctaLabel != null && onCta != null) ...[
+            const SizedBox(width: 10),
             ElevatedButton.icon(
               onPressed: onCta,
               icon: const Icon(Icons.add, size: 16),
@@ -1101,6 +1312,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 foregroundColor: Colors.white,
               ),
             ),
+          ],
         ],
       ),
     );
@@ -1173,25 +1385,25 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         const SizedBox(height: 4),
         Text(
           '${_formatDate(rx['prescribed_date'])} • ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' • $diagnosis' : ''}',
-          style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 12.5),
+          style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 12.5, height: 1.35),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 6,
           runSpacing: 6,
           children: items.take(3).map((m) {
             final med = m is Map ? m : <String, dynamic>{};
             return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
+                color: const Color(0xFFE0F2FE),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
                 '${med['name'] ?? ''} ${med['dosage'] ?? ''}'.trim(),
                 style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.primaryColor,
+                  fontSize: 11.5,
+                  color: Color(0xFF0369A1),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1208,6 +1420,19 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final doc = r['doctor_name']?.toString() ?? '';
     return Row(
       children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3E8FF),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(
+            Icons.biotech_outlined,
+            color: Color(0xFF9333EA),
+            size: 22,
+          ),
+        ),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1220,7 +1445,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   color: AppTheme.getTextPrimaryColor(context),
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' • Dr. $doc' : ''}',
                 style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 12.5),
@@ -1228,6 +1453,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ],
           ),
         ),
+        const SizedBox(width: 12),
         _statusChip(status),
       ],
     );
