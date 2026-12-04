@@ -5491,7 +5491,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
         final bool isCompact = width < 520;
-        final bool isMedium = width < 850;
 
         return Row(
           children: [
@@ -5612,27 +5611,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 },
               ),
-
-            // Help & Share on larger screens
-            if (!isMedium && !isMobile) ...[
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.help_outline, color: AppTheme.textSecondaryColor),
-                onPressed: () {},
-                tooltip: context.tr('help', fallback: 'Help'),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () {},
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  minimumSize: const Size(70, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: Text(context.tr('share', fallback: 'Share'), style: const TextStyle(fontSize: 13)),
-              ),
-            ],
 
             if (!isCompact) const SizedBox(width: 12),
             AppTopBarActions(

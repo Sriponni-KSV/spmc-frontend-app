@@ -1820,7 +1820,6 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         builder: (context, constraints) {
           final double width = constraints.maxWidth;
           final bool isCompact = width < 520;
-          final bool isMedium = width < 850;
 
           return Row(
             children: [
@@ -1895,26 +1894,6 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                   ),
                 ),
               ),
-
-              if (isDoctor && !isMedium && !isMobile) ...[
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.help_outline, color: AppTheme.textSecondaryColor),
-                  onPressed: () {},
-                  tooltip: context.tr('help', fallback: 'Help'),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    minimumSize: const Size(70, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: Text(context.tr('share', fallback: 'Share'), style: const TextStyle(fontSize: 13)),
-                ),
-              ],
 
               SizedBox(width: isDoctor ? (isCompact ? 4 : 12) : 8),
               AppTopBarActions(
