@@ -679,6 +679,13 @@ class AppRouter {
             child: AdminDashboardScreen(initialIndex: 25),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.adminPayroll,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('admin_dashboard'),
+            child: AdminDashboardScreen(initialIndex: 26),
+          ),
+        ),
 
         // --- Nurse Protected Routes ---
         GoRoute(

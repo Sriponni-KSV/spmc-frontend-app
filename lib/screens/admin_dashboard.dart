@@ -3,6 +3,7 @@ import 'operation_theatres_master_screen.dart';
 import 'nurse_shift_master_screen.dart';
 import 'regional_address_master_screen.dart';
 import 'attendance_management_view.dart';
+import 'payroll_management_view.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1288,6 +1289,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 25:
         if (user?.role == 'Admin' || user?.role == 'Super Admin') {
           return AttendanceManagementView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 26:
+        if (user?.role == 'Admin' || user?.role == 'Super Admin') {
+          return PayrollManagementView(isMobile: isMobile);
         }
         return const AccessDeniedWidget();
 
@@ -3231,6 +3237,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 25:
         _safeGoRoute(AppRoutes.adminAttendance);
         break;
+      case 26:
+        _safeGoRoute(AppRoutes.adminPayroll);
+        break;
       default:
         _safeGoRoute(AppRoutes.adminDashboard);
         break;
@@ -4101,6 +4110,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Master Catalog / Regional Address Master';
       case 25:
         return 'Staff Management / Attendance Management';
+      case 26:
+        return 'Staff Management / Payroll Management';
       default:
         return 'Admin Dashboard';
     }

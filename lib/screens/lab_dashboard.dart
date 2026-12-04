@@ -401,7 +401,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               ],
                               if (user?.hasPermission('lab_billing') ?? false)
                                 _buildSidebarItem(5, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Lab Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
-                              _buildSidebarItem(6, Icons.fingerprint_rounded, 'My Attendance', isMobile: isMobile, isCollapsed: showCollapsed),
                               _buildSidebarItem(3, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
                             ],
                           ),
@@ -2397,22 +2396,32 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       ),
                     ),
                     const SizedBox(width: 24),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.fullname ?? 'Lab Technician',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.role ?? 'Lab Technician',
-                          style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.fullname ?? 'Lab Technician',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user?.role ?? 'Lab Technician',
+                            style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 32),
                 const Divider(),
                 const SizedBox(height: 24),

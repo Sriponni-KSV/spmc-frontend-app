@@ -3226,6 +3226,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          const Center(child: ProfilePunchActionsBar()),
                         ],
                       );
                     }
@@ -3298,6 +3300,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 12),
+                        const ProfilePunchActionsBar(),
                       ],
                     );
                   },

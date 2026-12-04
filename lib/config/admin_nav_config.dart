@@ -118,6 +118,9 @@ class AdminNavConfig {
   /// Attendance Management (Visible)
   static const bool showAttendanceManagement = true;
 
+  /// Payroll Management (Visible)
+  static const bool showPayrollManagement = true;
+
   /// ICU & Emergency (Visible)
   static const bool showIcuEmergency = false;
 
@@ -531,6 +534,13 @@ class AdminNavConfig {
           index: 25,
           icon: Icons.fact_check_outlined,
           label: 'Attendance Management',
+        ),
+      if (showPayrollManagement &&
+          (user?.role == 'Admin' || user?.role == 'Super Admin'))
+        const AdminNavEntry(
+          index: 26,
+          icon: Icons.payments_outlined,
+          label: 'Payroll Management',
         ),
     ];
     if (staffSubItems.isNotEmpty) {

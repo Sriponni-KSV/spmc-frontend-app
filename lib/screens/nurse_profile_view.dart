@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import '../core/routes/route_constants.dart';
 import '../utils/capitalize_formatter.dart';
 import '../utils/app_localizations.dart';
+import 'my_attendance_view.dart';
 
 class NurseProfileView extends StatefulWidget {
   final bool isEditing;
@@ -753,8 +754,16 @@ class _NurseProfileViewState extends State<NurseProfileView> {
                         ],
                       ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                  if (user?.bio != null && user!.bio!.isNotEmpty) ...[
                   const SizedBox(height: 24),
                   const Divider(height: 1, color: Color(0xFFE2E8F0)),

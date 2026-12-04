@@ -264,7 +264,6 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                                 _buildSidebarItem(1, Icons.inventory_2_outlined, context.tr('inventory', fallback: 'Inventory Management'), isMobile: isMobile, isCollapsed: showCollapsed),
                               if (user?.hasPermission('pharmacy_billing') ?? false)
                                 _buildSidebarItem(3, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Pharmacy Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
-                              _buildSidebarItem(4, Icons.fingerprint_rounded, 'My Attendance', isMobile: isMobile, isCollapsed: showCollapsed),
                               _buildSidebarItem(2, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
                             ],
                           ),
@@ -623,22 +622,32 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                       ),
                     ),
                     const SizedBox(width: 24),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.fullname ?? 'Pharmacist',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.role ?? 'Pharmacist',
-                          style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.fullname ?? 'Pharmacist',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user?.role ?? 'Pharmacist',
+                            style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 32),
                 const Divider(),
                 const SizedBox(height: 24),

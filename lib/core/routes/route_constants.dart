@@ -43,6 +43,7 @@ class AppRoutes {
   static const String adminNurseShifts = '/admin/nurse-shifts';
   static const String adminRegionalAddress = '/admin/regional-address';
   static const String adminAttendance = '/admin/attendance';
+  static const String adminPayroll = '/admin/payroll';
 
   // Nurse Routes
   static const String nurseDashboard = '/nurse/dashboard';

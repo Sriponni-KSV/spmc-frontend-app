@@ -115,12 +115,6 @@ class NurseNavConfig {
         isVisible: showHomeVisitCare,
       ),
       const NurseNavItem(
-        index: 10,
-        icon: Icons.fingerprint_rounded,
-        label: 'My Attendance',
-        isVisible: true,
-      ),
-      const NurseNavItem(
         index: 4,
         icon: Icons.person_outline,
         label: 'Profile',

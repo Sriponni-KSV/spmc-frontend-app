@@ -98,12 +98,6 @@ class DoctorNavConfig {
           isVisible: true,
         ),
         const DoctorNavItem(
-          index: 9,
-          icon: Icons.fingerprint_rounded,
-          label: 'My Attendance',
-          isVisible: true,
-        ),
-        const DoctorNavItem(
           index: 2,
           icon: Icons.person_outline,
           label: 'My Profile',
@@ -180,12 +174,6 @@ class DoctorNavConfig {
         icon: Icons.calendar_today_outlined,
         label: 'Appointments',
         permissionRequired: 'book_appointment',
-        isVisible: true,
-      ),
-      const DoctorNavItem(
-        index: 9,
-        icon: Icons.fingerprint_rounded,
-        label: 'My Attendance',
         isVisible: true,
       ),
       const DoctorNavItem(

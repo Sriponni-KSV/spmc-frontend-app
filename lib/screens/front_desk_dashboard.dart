@@ -751,13 +751,6 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                                   isCollapsed: showCollapsed,
                                 ),
                               _buildSidebarItem(
-                                7,
-                                Icons.fingerprint_rounded,
-                                'My Attendance',
-                                isMobile: isMobile,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
                                 5,
                                 Icons.person_outline,
                                 context.tr('profile', fallback: 'Profile'),
@@ -1877,8 +1870,16 @@ class _FrontDeskProfileViewState extends State<FrontDeskProfileView> {
                         ],
                       ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 24),
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                 const SizedBox(height: 20),
