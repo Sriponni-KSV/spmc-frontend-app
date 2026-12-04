@@ -248,11 +248,15 @@ class OtController {
     }
   }
 
-  /// Parse dictation text into structured section and fields
-  Future<Map<String, dynamic>> parseDictation(String dictationText) async {
+  /// Parse dictation text into structured section and fields (Steps 6 & 7)
+  Future<Map<String, dynamic>> parseDictation(
+    String dictationText, {
+    String? targetSection,
+  }) async {
     try {
       final response = await ApiService.post('$baseUrl/ot/dictate', {
         'dictationText': dictationText,
+        if (targetSection != null) 'targetSection': targetSection,
       });
       if (response.statusCode != 200) {
         final body = jsonDecode(response.body);
