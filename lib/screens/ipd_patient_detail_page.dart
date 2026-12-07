@@ -1086,7 +1086,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
       case 4:
         return AppRoutes.doctorOt;
       case 5:
-        return AppRoutes.doctorDictation;
+        return AppRoutes.doctorOt;
       case 6:
         return AppRoutes.doctorLabReports;
       case 7:

@@ -15,12 +15,10 @@ import '../controllers/admin_controller.dart';
 import '../controllers/ot_controller.dart';
 import '../controllers/ipd_controller.dart';
 import '../widgets/custom_dropdown_search.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../utils/web_audio_recorder.dart';
 import '../services/live_speech_service.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../utils/app_localizations.dart';
-import 'ot_dictation_dashboard.dart';
 import '../widgets/who_surgical_safety_checklist_widget.dart';
 import '../widgets/pac_assessment_dialog.dart';
 import '../widgets/ot_theatre_calendar_widget.dart';
@@ -373,16 +371,242 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   final _finalAnesthesiaNotesController = TextEditingController();
   final _handoverNotesController = TextEditingController();
 
-  // AI Dictation tab state variables
-  final _dictationTextController = TextEditingController();
   final _bloodLossController = TextEditingController();
   final _implantsUsedController = TextEditingController();
-  final stt.SpeechToText _speech = stt.SpeechToText();
-  bool _isListeningDictation = false;
-  bool _speechEnabled = false;
-  double _soundLevel = 0.0;
-  bool _isDictationParsing = false;
-  String? _dictationError;
+
+  // Inline Surgery Step Voice-to-Text state
+  TextEditingController? _activeSpeechController;
+  String? _activeSpeechLabel;
+  bool _isSpeechPaused = false;
+  String _speechBaseText = '';
+  int? _activeSpeechMaxLength;
+  RegExp? _activeSpeechAllowedPattern;
+
+  T? _firstWhereOrNull<T>(Iterable<T> items, bool Function(T) test) {
+    for (final item in items) {
+      if (test(item)) return item;
+    }
+    return null;
+  }
+
+  String? _sectionForCaseStatus(String? status) {
+    switch (status) {
+      case 'OT Requested':
+        return 'scheduling';
+      case 'OT Scheduled':
+        return 'pre_op';
+      case 'Pre-Op Completed':
+        return 'anesthesia';
+      case 'Anaesthesia Cleared':
+        return 'handover';
+      case 'Patient In OT':
+      case 'Surgery In Progress':
+        return 'surgery_procedure';
+      case 'Surgery Completed':
+        return 'post_op';
+      case 'Post-Op Monitoring':
+        return 'care_log';
+      default:
+        return null;
+    }
+  }
+
+  String _sanitizeDictatedText(
+    String text, {
+    RegExp? allowedPattern,
+    int? maxLength,
+  }) {
+    final pattern = allowedPattern ?? RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]');
+    final buffer = StringBuffer();
+    for (final rune in text.runes) {
+      final ch = String.fromCharCode(rune);
+      if (pattern.hasMatch(ch)) {
+        buffer.write(ch);
+      }
+    }
+    var sanitized = buffer.toString().replaceAll(RegExp(r'\s{2,}'), ' ').trimLeft();
+    if (maxLength != null && sanitized.length > maxLength) {
+      sanitized = sanitized.substring(0, maxLength);
+    }
+    return sanitized;
+  }
+
+  Future<void> _startFieldSpeech(
+    TextEditingController controller,
+    String label, {
+    int? maxLength,
+    RegExp? allowedPattern,
+    bool append = false,
+  }) async {
+    if (!append && _activeSpeechController != null) {
+      await _stopFieldSpeech();
+    }
+
+    _speechBaseText = controller.text.trim();
+    if (mounted) {
+      setState(() {
+        _activeSpeechController = controller;
+        _activeSpeechLabel = label;
+        _isSpeechPaused = false;
+        _activeSpeechMaxLength = maxLength;
+        _activeSpeechAllowedPattern = allowedPattern;
+      });
+    }
+
+    final started = await LiveSpeechService().startListening(
+      onResult: (liveText) {
+        if (!mounted || _isSpeechPaused || _activeSpeechController != controller) {
+          return;
+        }
+        final spoken = liveText.trim();
+        final rawCombined = _speechBaseText.isEmpty
+            ? spoken
+            : (spoken.isEmpty ? _speechBaseText : '$_speechBaseText $spoken');
+        final formatted = _sanitizeDictatedText(
+          rawCombined,
+          allowedPattern: _activeSpeechAllowedPattern,
+          maxLength: _activeSpeechMaxLength,
+        );
+        controller.value = TextEditingValue(
+          text: formatted,
+          selection: TextSelection.collapsed(offset: formatted.length),
+        );
+      },
+      onStatus: (status) {
+        if ((status == 'notListening' || status == 'done') &&
+            mounted &&
+            !_isSpeechPaused &&
+            _activeSpeechController == controller) {
+          setState(() {
+            _activeSpeechController = null;
+            _activeSpeechLabel = null;
+            _isSpeechPaused = false;
+            _activeSpeechMaxLength = null;
+            _activeSpeechAllowedPattern = null;
+          });
+        }
+      },
+      onError: (err) {
+        if (mounted) {
+          setState(() {
+            _activeSpeechController = null;
+            _activeSpeechLabel = null;
+            _isSpeechPaused = false;
+            _activeSpeechMaxLength = null;
+            _activeSpeechAllowedPattern = null;
+          });
+          AppNotification.showWarning(context, err, atTop: true);
+        }
+      },
+    );
+
+    if (!started && mounted) {
+      setState(() {
+        _activeSpeechController = null;
+        _activeSpeechLabel = null;
+        _isSpeechPaused = false;
+        _activeSpeechMaxLength = null;
+        _activeSpeechAllowedPattern = null;
+      });
+    }
+  }
+
+  Future<void> _pauseFieldSpeech() async {
+    if (mounted) {
+      setState(() {
+        _isSpeechPaused = true;
+      });
+    }
+    await LiveSpeechService().stopListening();
+  }
+
+  Future<void> _resumeFieldSpeech() async {
+    final controller = _activeSpeechController;
+    if (controller == null) return;
+    await _startFieldSpeech(
+      controller,
+      _activeSpeechLabel ?? 'Voice-to-Text',
+      maxLength: _activeSpeechMaxLength,
+      allowedPattern: _activeSpeechAllowedPattern,
+      append: true,
+    );
+  }
+
+  Future<void> _stopFieldSpeech() async {
+    await LiveSpeechService().stopListening();
+    if (mounted) {
+      setState(() {
+        _activeSpeechController = null;
+        _activeSpeechLabel = null;
+        _isSpeechPaused = false;
+        _speechBaseText = '';
+        _activeSpeechMaxLength = null;
+        _activeSpeechAllowedPattern = null;
+      });
+    }
+  }
+
+  Widget _buildFieldVoiceSuffix(
+    TextEditingController controller,
+    String label, {
+    int? maxLength,
+    RegExp? allowedPattern,
+  }) {
+    final isTarget = _activeSpeechController == controller;
+    if (isTarget) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: _isSpeechPaused ? Colors.orange.shade50 : Colors.red.shade50,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: _isSpeechPaused ? Colors.orange.shade300 : Colors.red.shade300,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      _isSpeechPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                      size: 18,
+                      color: _isSpeechPaused ? Colors.orange.shade800 : Colors.red.shade700,
+                    ),
+                    tooltip: _isSpeechPaused ? 'Resume Voice-to-Text' : 'Pause Voice-to-Text',
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    onPressed: _isSpeechPaused ? _resumeFieldSpeech : _pauseFieldSpeech,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.stop_rounded, size: 18, color: Colors.red),
+                    tooltip: 'Stop Voice-to-Text',
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    onPressed: _stopFieldSpeech,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return IconButton(
+      icon: const Icon(Icons.mic_none_rounded, size: 20, color: AppTheme.primaryColor),
+      tooltip: 'Voice-to-Text ($label)',
+      onPressed: () => _startFieldSpeech(
+        controller,
+        label,
+        maxLength: maxLength,
+        allowedPattern: allowedPattern,
+      ),
+    );
+  }
 
   bool _isUserAssociated(OtCase otCase, UserModel user) {
     // In hospital operating theatre management, all OT department staff (surgeons, assistants, anaesthetists, nurses, and admins)
@@ -471,13 +695,16 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   void initState() {
     super.initState();
     if (widget.initialTab != null) {
-      _activeTab = widget.initialTab!;
+      _activeTab = widget.initialTab == 4 ? 0 : widget.initialTab!;
     }
     _loadPatientsAndDoctors();
   }
 
   @override
   void dispose() {
+    if (_activeSpeechController != null) {
+      LiveSpeechService().abort();
+    }
     _searchCtrl.dispose();
     _patientNameController.dispose();
     _ageController.dispose();
@@ -502,19 +729,20 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   void didUpdateWidget(covariant OTManagementScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialTab != oldWidget.initialTab && widget.initialTab != null) {
-      _activeTab = widget.initialTab!;
+      _activeTab = widget.initialTab == 4 ? 0 : widget.initialTab!;
     }
     if (widget.initialSelectedCase != oldWidget.initialSelectedCase && widget.initialSelectedCase != null) {
-      final match = _otCases.firstWhere(
-        (c) => c.dbId == widget.initialSelectedCase!.dbId,
-        orElse: () => _otCases.firstWhere(
-          (c) => c.id == widget.initialSelectedCase!.id,
-          orElse: () => null as dynamic,
-        ),
-      );
+      final match = _firstWhereOrNull(
+            _otCases,
+            (c) => c.dbId == widget.initialSelectedCase!.dbId,
+          ) ??
+          _firstWhereOrNull(
+            _otCases,
+            (c) => c.id == widget.initialSelectedCase!.id,
+          );
       if (match != null) {
         _selectOtCase(match);
-        _activeTab = widget.initialTab ?? 1;
+        _activeTab = (widget.initialTab != null && widget.initialTab != 4) ? widget.initialTab! : 1;
       }
     }
   }
@@ -682,6 +910,9 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   }
 
   void _populateControllersForCase(OtCase otCase) {
+    if (_activeSpeechController != null) {
+      _stopFieldSpeech();
+    }
     // OT Room dropdown
     _selectedOtRoom = otCase.otRoom;
     _otRoomController.text = otCase.otRoom ?? '';
@@ -2420,10 +2651,17 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     return false;
   }
 
-  Future<void> _openDictationAssistant() async {
+  Future<void> _openDictationAssistant({String? initialSection}) async {
+    if (initialSection != 'surgery_procedure' && initialSection != 'post_op') {
+      return;
+    }
+    if (_activeSpeechController != null) {
+      await _stopFieldSpeech();
+    }
+    if (!mounted) return;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => const OtDictationDialog(),
+      builder: (context) => OtDictationDialog(initialSection: initialSection),
     );
 
     if (result != null) {
@@ -2436,170 +2674,120 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   void _applyParsedFields(String section, Map<String, dynamic> fields) {
     if (fields.isEmpty) return;
 
+    if (_selectedCase == null) {
+      AppNotification.showWarning(
+        context,
+        'Parsed update, but no active case is open. Please open a Step 6 or Step 7 case first.',
+        atTop: true,
+      );
+      return;
+    }
+
+    final status = _selectedCase!.status;
+    final isStep6 = status == 'Surgery In Progress';
+    final isStep7 = status == 'Surgery Completed';
+
+    if (!isStep6 && !isStep7) {
+      AppNotification.showWarning(
+        context,
+        'Voice-to-Text auto-fill is enabled only for Step 6 (Surgery In Progress) and Step 7 (Surgery Completed).',
+        atTop: true,
+      );
+      return;
+    }
+
+    String cleanNumStr(dynamic v, RegExp unitPattern) {
+      if (v == null) return '';
+      return v.toString().replaceAll(unitPattern, '').trim();
+    }
+
+    String clampText(dynamic v, int maxLen) {
+      if (v == null) return '';
+      final text = v.toString().trim();
+      return text.length > maxLen ? text.substring(0, maxLen) : text;
+    }
+
     AppNotification.showSuccess(
       context,
-      'AI auto-filled fields for target: ${section.toUpperCase()}',
+      isStep6
+          ? 'Voice-to-Text populated Step 6 (Intra-Operative) fields.'
+          : 'Voice-to-Text populated Step 7 (Post-Operative & Transfer) fields.',
       atTop: true,
     );
 
     setState(() {
-      if (section == 'new_request') {
-        _activeTab = 3;
-        _selectedCase = null;
+      if (isStep6) {
+        final bp = cleanNumStr(fields['bp'] ?? fields['pre_op_bp'], RegExp(r'\s*mmHg$', caseSensitive: false));
+        final pulse = cleanNumStr(fields['pulse'] ?? fields['pre_op_pulse'], RegExp(r'\s*bpm$', caseSensitive: false));
+        final temp = cleanNumStr(fields['temp'] ?? fields['pre_op_temp'], RegExp(r'\s*°?[FC]?$', caseSensitive: false));
+        final spo2 = cleanNumStr(fields['spo2'] ?? fields['pre_op_spo2'], RegExp(r'\s*%$'));
+        final meds = clampText(fields['meds_given'] ?? fields['medications'], 60);
+        final fluids = clampText(fields['iv_fluids'] ?? fields['fluids'], 60);
+        final bloodProd = clampText(fields['blood_products'] ?? fields['blood'], 60);
+        final instCount = clampText(fields['instrument_count'], 5);
+        final procDetails = clampText(fields['procedure_details'], 100);
+        final findings = clampText(fields['surgical_findings'], 100);
+        final complications = clampText(fields['complications'], 100);
 
-        if (fields['patient_name_query'] != null) {
-          final query = fields['patient_name_query'].toString().toLowerCase();
-          final match = _patients.firstWhere(
-            (p) => p.name.toLowerCase().contains(query),
-            orElse: () => null as dynamic,
-          );
-          if (match != null) {
-            _selectedPatientId = match.id.toString();
-            _selectedPatientDisplayId = match.patientId ?? 'PT-${match.id}';
-            _patientNameController.text = match.name;
-            _ageController.text = match.age.toString();
-            
-            final gen = match.gender.trim();
-            if (gen.toLowerCase().startsWith('m')) {
-              _selectedGender = 'Male';
-            } else if (gen.toLowerCase().startsWith('f')) {
-              _selectedGender = 'Female';
-            } else {
-              _selectedGender = 'Other';
-            }
+        if (bp.isNotEmpty) _intraOpBpController.text = bp;
+        if (pulse.isNotEmpty) _intraOpPulseController.text = pulse;
+        if (temp.isNotEmpty) _intraOpTempController.text = temp;
+        if (spo2.isNotEmpty) _intraOpSpo2Controller.text = spo2;
+        if (meds.isNotEmpty) _intraOpMedsController.text = meds;
+        if (fluids.isNotEmpty) _intraOpFluidsController.text = fluids;
+        if (bloodProd.isNotEmpty) _intraOpBloodController.text = bloodProd;
+        if (instCount.isNotEmpty) _intraOpInstrumentController.text = instCount;
+        if (procDetails.isNotEmpty) _procedureDetailsController.text = procDetails;
+        if (findings.isNotEmpty) _findingsController.text = findings;
+        if (complications.isNotEmpty) _complicationsController.text = complications;
 
-            final bg = match.bloodGroup.trim();
-            final allowedBloodGroups = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
-            if (allowedBloodGroups.contains(bg)) {
-              _selectedBloodGroup = bg;
-            }
-          } else {
-            _patientNameController.text = fields['patient_name_query'].toString();
-          }
-        }
-
-        if (fields['diagnosis'] != null) _diagnosisController.text = fields['diagnosis'].toString();
-        
-        if (fields['surgeon'] != null) {
-          final docName = fields['surgeon'].toString().toLowerCase();
-          final matchDoc = _doctors.firstWhere(
-            (d) => d.fullname.toLowerCase().contains(docName),
-            orElse: () => null as dynamic,
-          );
-          _surgeonController.text = matchDoc != null ? matchDoc.fullname : fields['surgeon'].toString();
-        }
-        
-        if (fields['anaesthetist'] != null) {
-          final anaeName = fields['anaesthetist'].toString().toLowerCase();
-          final matchAnae = _anaesthetists.firstWhere(
-            (a) => a.fullname.toLowerCase().contains(anaeName),
-            orElse: () => null as dynamic,
-          );
-          _anaesthetistController.text = matchAnae != null ? matchAnae.fullname : fields['anaesthetist'].toString();
-        }
-        
-        if (fields['remarks'] != null) _remarksController.text = fields['remarks'].toString();
-        
-        if (fields['priority'] != null) {
-          final prio = fields['priority'].toString();
-          if (prio == 'Elective' || prio == 'Emergency') {
-            _selectedPriority = prio;
-          }
-        }
-        
-        if (fields['surgery_type'] != null) {
-          _selectedSurgeryType = fields['surgery_type'].toString();
-        }
-      } else {
-        if (_selectedCase == null) {
-          AppNotification.showWarning(
+        if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
+        if (fields['implants_used'] != null) {
+          _implantsUsedController.text = fields['implants_used'].toString();
+          AppNotification.showInfo(
             context,
-            'Parsed case update, but no active case is open. Please open a patient case first!',
+            'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
             atTop: true,
           );
-          return;
         }
+      } else if (isStep7) {
+        final finalAnaeNotes = clampText(fields['final_anesthesia_notes'] ?? fields['anesthesia_notes'], 100);
+        final opSummary = clampText(fields['operation_summary'], 100);
+        final procPerformed = clampText(fields['procedure_performed'], 100);
+        final outcome = clampText(fields['outcome'] ?? fields['surgical_outcome'], 100);
+        final postOpInst = clampText(fields['post_op_instructions'], 100);
+        final followUp = clampText(fields['follow_up_recommendations'], 100);
+        final transferDestRaw = fields['transfer_destination']?.toString().trim() ?? '';
+        final transferBed = fields['transfer_details']?.toString().trim() ?? '';
+        final nursingHandover = clampText(fields['nursing_handover_notes'], 100);
 
-        if (section == 'pre_op') {
-          if (fields['pre_op_bp'] != null) _preOpBpController.text = fields['pre_op_bp'].toString();
-          if (fields['pre_op_pulse'] != null) _preOpPulseController.text = fields['pre_op_pulse'].toString();
-          if (fields['pre_op_temp'] != null) _preOpTempController.text = fields['pre_op_temp'].toString();
-          if (fields['pre_op_spo2'] != null) _preOpSpo2Controller.text = fields['pre_op_spo2'].toString();
-          
-          if (fields['id_verified'] != null) _selectedCase!.idVerified = fields['id_verified'] as bool;
-          if (fields['consent_signed'] != null) _selectedCase!.consentSigned = fields['consent_signed'] as bool;
-          if (fields['fasting_confirmed'] != null) _selectedCase!.fastingConfirmed = fields['fasting_confirmed'] as bool;
-          if (fields['lab_verified'] != null) _selectedCase!.labVerified = fields['lab_verified'] as bool;
-          if (fields['blood_available'] != null) _selectedCase!.bloodAvailable = fields['blood_available'] as bool;
-        }
-
-        if (section == 'anesthesia') {
-          if (fields['asa_grade'] != null) _selectedAsaGrade = fields['asa_grade'].toString();
-          if (fields['risk_level'] != null) _selectedRiskLevel = fields['risk_level'].toString();
-          if (fields['anesthesia_type'] != null) {
-            String type = fields['anesthesia_type'].toString();
-            if (type == 'General Anesthesia') type = 'General Anaesthesia';
-            if (type == 'Spinal Anesthesia') type = 'Spinal Anaesthesia';
-            if (type == 'Epidural Anesthesia') type = 'Epidural Anaesthesia';
-            if (type == 'Local Anesthesia') type = 'Local Anaesthesia';
-            if (type == 'Regional Anesthesia') type = 'Regional Anaesthesia';
-            _selectedAnaesthesiaType = type;
-          }
-          if (fields['anesthesia_notes'] != null) {
-            _anaesthesiaNotesController.text = fields['anesthesia_notes'].toString();
+        if (finalAnaeNotes.isNotEmpty) _finalAnesthesiaNotesController.text = finalAnaeNotes;
+        if (opSummary.isNotEmpty) _opSummaryController.text = opSummary;
+        if (procPerformed.isNotEmpty) _procPerformedController.text = procPerformed;
+        if (outcome.isNotEmpty) _outcomeController.text = outcome;
+        if (postOpInst.isNotEmpty) _postOpInstController.text = postOpInst;
+        if (followUp.isNotEmpty) _followUpController.text = followUp;
+        if (transferDestRaw.isNotEmpty) {
+          final lowerDest = transferDestRaw.toLowerCase();
+          if (lowerDest.contains('icu')) {
+            _selectedTransferDest = 'ICU';
+          } else if (lowerDest.contains('ward')) {
+            _selectedTransferDest = 'Ward';
+          } else if (lowerDest.contains('recovery') || lowerDest.contains('pacu')) {
+            _selectedTransferDest = 'Recovery Room';
           }
         }
+        if (transferBed.isNotEmpty) _transferDetailsController.text = transferBed;
+        if (nursingHandover.isNotEmpty) _nursingHandoverController.text = nursingHandover;
 
-        if (section == 'handover') {
-          if (fields['handover_notes'] != null) _handoverNotesController.text = fields['handover_notes'].toString();
-        }
-
-        if (section == 'surgery_procedure') {
-          if (fields['procedure_details'] != null) _procedureDetailsController.text = fields['procedure_details'].toString();
-          if (fields['surgical_findings'] != null) _findingsController.text = fields['surgical_findings'].toString();
-          if (fields['complications'] != null) _complicationsController.text = fields['complications'].toString();
-          if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
-          if (fields['implants_used'] != null) {
-            _implantsUsedController.text = fields['implants_used'].toString();
-            AppNotification.showInfo(
-              context,
-              'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
-              atTop: true,
-            );
-          }
-        }
-
-        if (section == 'post_op') {
-          if (fields['operation_summary'] != null) _opSummaryController.text = fields['operation_summary'].toString();
-          if (fields['procedure_performed'] != null) _procPerformedController.text = fields['procedure_performed'].toString();
-          if (fields['outcome'] != null) _outcomeController.text = fields['outcome'].toString();
-          if (fields['post_op_instructions'] != null) _postOpInstController.text = fields['post_op_instructions'].toString();
-          if (fields['follow_up_recommendations'] != null) _followUpController.text = fields['follow_up_recommendations'].toString();
-          if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
-          if (fields['implants_used'] != null) {
-            _implantsUsedController.text = fields['implants_used'].toString();
-            AppNotification.showInfo(
-              context,
-              'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
-              atTop: true,
-            );
-          }
-        }
-
-        if (section == 'transfer') {
-          if (fields['transfer_destination'] != null) _selectedTransferDest = fields['transfer_destination'].toString();
-          if (fields['transfer_details'] != null) _transferDetailsController.text = fields['transfer_details'].toString();
-          if (fields['nursing_handover_notes'] != null) _nursingHandoverController.text = fields['nursing_handover_notes'].toString();
-        }
-
-        if (section == 'care_log') {
-          if (fields['pre_op_bp'] != null || fields['pre_op_pulse'] != null) {
-            _careVitalsController.text = 'BP: ${fields['pre_op_bp'] ?? "120/80"}, PR: ${fields['pre_op_pulse'] ?? "72"}, Temp: ${fields['pre_op_temp'] ?? "98.4"}, SpO2: ${fields['pre_op_spo2'] ?? "99"}';
-          }
-          if (fields['remarks'] != null) {
-            _careMedsController.text = fields['remarks'].toString();
-            _doctorProgressController.text = fields['remarks'].toString();
-          }
+        if (fields['blood_loss'] != null) _bloodLossController.text = fields['blood_loss'].toString();
+        if (fields['implants_used'] != null) {
+          _implantsUsedController.text = fields['implants_used'].toString();
+          AppNotification.showInfo(
+            context,
+            'Operative Dictation noted implant: "${fields['implants_used']}". Log statutory UDI & Serial in Consumables & Implants tab.',
+            atTop: true,
+          );
         }
       }
     });
@@ -2684,31 +2872,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              // Speech-to-Text Button (Outlined)
-              OutlinedButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _activeTab = 4;
-                    _openedFromLiveDashboard = false;
-                    _selectedCase = null;
-                  });
-                },
-                icon: const Icon(Icons.mic_none_outlined, size: 16, color: AppTheme.primaryColor),
-                label: Text(
-                  widget.isMobile ? 'Dictation' : 'Speech-to-Text',
-                  style: const TextStyle(
-                    color: AppTheme.primaryColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                ),
-              ),
-              const SizedBox(width: 10),
               // Schedule Surgery Button (Filled, AppTheme.primaryColor - NOT green)
               ElevatedButton.icon(
                 onPressed: () {
@@ -2866,7 +3029,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                               ? _buildCompletedPatientsView()
                               : _activeTab == 3
                                   ? _buildRequestView()
-                                  : OtDictationDashboardView(isMobile: widget.isMobile),
+                                  : _buildDashboardView(),
             ),
           ),
         ],
@@ -9071,6 +9234,32 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
     );
 
+    final showVoiceToText = stepNumber == 6 || stepNumber == 7;
+    final voiceButton = !showVoiceToText
+        ? const SizedBox.shrink()
+        : OutlinedButton.icon(
+            onPressed: () => _openDictationAssistant(
+              initialSection: _sectionForCaseStatus(otCase.status),
+            ),
+            icon: const Icon(Icons.mic_rounded, size: 15, color: AppTheme.primaryColor),
+            label: const Text(
+              'Voice-to-Text',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.35)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 30),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          );
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -9086,7 +9275,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
               spacing: 8,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
-              children: [stepBadge, statusBadge],
+              children: [
+                stepBadge,
+                statusBadge,
+                if (showVoiceToText) voiceButton,
+              ],
             ),
             const SizedBox(height: 6),
             Row(
@@ -9116,6 +9309,10 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (showVoiceToText) ...[
+                  voiceButton,
+                  const SizedBox(width: 8),
+                ],
                 statusBadge,
               ],
             ),
@@ -9138,6 +9335,67 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
               ),
             ],
           ),
+          if (_activeSpeechController != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: _isSpeechPaused ? Colors.orange.shade50 : Colors.red.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: _isSpeechPaused ? Colors.orange.shade300 : Colors.red.shade300,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _isSpeechPaused ? Icons.pause_circle_outline : Icons.graphic_eq,
+                    size: 16,
+                    color: _isSpeechPaused ? Colors.orange.shade800 : Colors.red.shade700,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _isSpeechPaused
+                          ? 'Voice-to-Text paused (${_activeSpeechLabel ?? "Field"})'
+                          : 'Listening for ${_activeSpeechLabel ?? "Field"}... speak now',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _isSpeechPaused ? Colors.orange.shade900 : Colors.red.shade900,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _isSpeechPaused ? _resumeFieldSpeech : _pauseFieldSpeech,
+                    icon: Icon(
+                      _isSpeechPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                      size: 15,
+                    ),
+                    label: Text(_isSpeechPaused ? 'Resume' : 'Pause'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: _isSpeechPaused ? Colors.orange.shade900 : Colors.red.shade800,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton.icon(
+                    onPressed: _stopFieldSpeech,
+                    icon: const Icon(Icons.stop_rounded, size: 15),
+                    label: const Text('Stop'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.red.shade800,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -10512,13 +10770,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
             ),
           ],
 
-          if (isNurse || isAdmin) ...[
+          if (isNurse || isDoctor || isAdmin || _roleOverride) ...[
             Form(
               key: _intraOpVitalsFormKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Intra-Operative Vital & Event Logging (Nurse):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const Text('Intra-Operative Vital & Event Logging:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   const SizedBox(height: 12),
                   Builder(
                     builder: (context) {
@@ -10865,6 +11123,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       label: 'Procedure Details Done',
                       prefixIcon: Icons.biotech_outlined,
                       hintText: 'enter procedure details done',
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _procedureDetailsController,
+                        'Procedure Details Done',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -10882,6 +11145,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       label: 'Surgical Findings',
                       prefixIcon: Icons.search_outlined,
                       hintText: 'enter surgical findings',
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _findingsController,
+                        'Surgical Findings',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -10903,6 +11171,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       label: 'Complications (if any)',
                       prefixIcon: Icons.report_problem_outlined,
                       hintText: 'enter complications (if any)',
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _complicationsController,
+                        'Complications',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -11109,6 +11382,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                         label: 'Final Anesthesia Notes',
                         prefixIcon: Icons.note_alt_outlined,
                         hintText: 'Stable emergence, patient awake and breathing spontaneously...',
+                        suffixIcon: _buildFieldVoiceSuffix(
+                          _finalAnesthesiaNotesController,
+                          'Final Anesthesia Notes',
+                          maxLength: 100,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -11145,6 +11423,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Operation Summary',
                       prefixIcon: Icons.note_alt_outlined,
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _opSummaryController,
+                        'Operation Summary',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -11160,6 +11443,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Procedure Performed',
                       prefixIcon: Icons.biotech_outlined,
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _procPerformedController,
+                        'Procedure Performed',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -11175,6 +11463,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Surgical Outcome',
                       prefixIcon: Icons.check_circle_outline,
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _outcomeController,
+                        'Surgical Outcome',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -11191,6 +11484,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Post-Operative Instructions',
                       prefixIcon: Icons.medical_information_outlined,
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _postOpInstController,
+                        'Post-Operative Instructions',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -11206,6 +11504,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Follow-Up Recommendations',
                       prefixIcon: Icons.calendar_today_outlined,
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _followUpController,
+                        'Follow-Up Recommendations',
+                        maxLength: 100,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -11373,6 +11676,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Nursing Handover Notes',
                       prefixIcon: Icons.note_alt_outlined,
+                      suffixIcon: _buildFieldVoiceSuffix(
+                        _nursingHandoverController,
+                        'Nursing Handover Notes',
+                        maxLength: 100,
+                      ),
                     ),
                     validator: (val) {
                       if (val == null || val.trim().isEmpty) {
@@ -13952,6 +14260,7 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
   bool _isLoading = false;
   String? _errorMessage;
   double _soundLevel = 0.0;
+  String _baseText = '';
   Timer? _webSpeechTimer;
 
   Map<String, dynamic>? _parsedResult;
@@ -13981,6 +14290,7 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
   }
 
   void _startListening() async {
+    _baseText = _textController.text.trim();
     setState(() {
       _isListening = true;
       _errorMessage = null;
@@ -13990,10 +14300,14 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
     final success = await LiveSpeechService().startListening(
       onResult: (liveWords) {
         if (mounted) {
+          final spoken = liveWords.trim();
+          final combined = _baseText.isEmpty
+              ? spoken
+              : (spoken.isEmpty ? _baseText : '$_baseText $spoken');
           setState(() {
             _textController.value = TextEditingValue(
-              text: liveWords,
-              selection: TextSelection.collapsed(offset: liveWords.length),
+              text: combined,
+              selection: TextSelection.collapsed(offset: combined.length),
             );
           });
         }
@@ -14063,7 +14377,10 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
 
     try {
       final otController = OtController();
-      final result = await otController.parseDictation(text);
+      final result = await otController.parseDictation(
+        text,
+        targetSection: widget.initialSection,
+      );
       
       final fieldsMap = result['fields'] as Map<String, dynamic>;
       final tempSelected = <String, bool>{};
@@ -14147,7 +14464,7 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
                 Icon(Icons.mic, color: AppTheme.primaryColor, size: 24),
                 const SizedBox(width: 8),
                 const Text(
-                  'AI Dictation Assistant',
+                  'Voice-to-Text Assistant',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
                 ),
               ],
@@ -14260,11 +14577,13 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
               controller: _textController,
               maxLines: null,
               keyboardType: TextInputType.multiline,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.all(16),
-                hintText: 'Or type/paste medical notes here...\n\nExample: "Patient BP is 120 over 80, pulse is 72, temp is 98.4. Consent form signed and fasting verified."',
-                hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+                contentPadding: const EdgeInsets.all(16),
+                hintText: widget.initialSection == 'post_op'
+                    ? 'Or type/paste Step 7 notes here...\n\nExample: "Final anesthesia notes stable emergence. Operation summary smooth recovery, Procedure performed Appendectomy, Outcome stable, Post-op instructions NPO 4 hours, Follow-up after 7 days, Transfer destination Recovery Room, Nursing handover notes vitals stable."'
+                    : 'Or type/paste Step 6 notes here...\n\nExample: "BP 120 over 80, HR 72, Temp 98.4, SpO2 99, Meds given Paracetamol, IV fluids Normal Saline, Blood products None, Instrument count 24, Procedure details Laparoscopic appendectomy, Surgical findings inflamed appendix, No complications."',
+                hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
               ),
               style: const TextStyle(fontSize: 14, color: AppTheme.textPrimaryColor),
             ),
@@ -14316,9 +14635,9 @@ class _OtDictationDialogState extends State<OtDictationDialog> {
 
   Widget _buildReviewView(ThemeData theme) {
     final parsedSec = _parsedResult?['section']?.toString();
-    final section = (parsedSec != null && parsedSec.isNotEmpty && parsedSec != 'unknown')
-        ? parsedSec
-        : (widget.initialSection ?? 'surgery_procedure');
+    final String section = (widget.initialSection == 'surgery_procedure' || widget.initialSection == 'post_op')
+        ? widget.initialSection!
+        : (parsedSec == 'post_op' ? 'post_op' : 'surgery_procedure');
     final fields = (_parsedResult?['fields'] as Map<String, dynamic>?) ?? {};
     final hasFields = fields.values.any((v) => v != null);
 
