@@ -44,3 +44,32 @@ void printAttendancePdf({
   );
 }
 
+void printSalarySlipPdf({
+  required BuildContext context,
+  required String hospitalName,
+  required String employeeName,
+  required String employeeId,
+  required String department,
+  required String designation,
+  required String salaryMonth,
+  required String presentDays,
+  required String paidLeave,
+  required String unpaidLeave,
+  required String approvedOtHours,
+  required String monthlySalary,
+  required String otAmount,
+  required String employeePf,
+  required String leaveDeduction,
+  required String netSalary,
+  required String paymentDate,
+  required String paymentStatus,
+  required String payrollStatus,
+}) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Print / PDF export is available in the Web Portal.'),
+      backgroundColor: Colors.orange,
+    ),
+  );
+}
+

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../config/api_config.dart';
 import '../services/api_service.dart';
 import '../utils/app_theme.dart';
+import '../utils/attendance_export.dart';
 
 class MyAttendanceView extends StatefulWidget {
   final bool isMobile;
@@ -1226,15 +1227,18 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
   bool _hasSpecialDuty = false;
   bool _hasAssignedShift = false;
   String? _assignedShift;
+  String? _assignedShiftLabel;
+  String? _shiftStartTime;
+  String? _shiftEndTime;
+  String? _shiftDate;
   String? _shiftTiming;
   String? _nextShift;
+  Timer? _autoRefreshTimer;
   List<String> _workingDays = [];
   List<String> _weeklyOffDays = [];
   Map<String, dynamic>? _openRecord;
   Map<String, dynamic>? _approvedLeaveToday;
-  Map<String, dynamic> _monthlySummary = {};
   List<Map<String, dynamic>> _todayRecords = [];
-  List<Map<String, dynamic>> _monthlyRecords = [];
   List<Map<String, dynamic>> _leaveRequests = [];
 
   String get _baseUrl => ApiEndpoints.baseUrl;
@@ -1243,6 +1247,24 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
   void initState() {
     super.initState();
     _loadStatus();
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted && !_busy) _loadStatus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  String _fmt12h(String? hhmm) {
+    if (hhmm == null || hhmm.trim().isEmpty) return '--';
+    final parts = hhmm.trim().split(':');
+    if (parts.length != 2) return hhmm;
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = int.tryParse(parts[1]) ?? 0;
+    return DateFormat('hh:mm a').format(DateTime(2026, 1, 1, h, m));
   }
 
   Future<void> _loadStatus() async {
@@ -1262,6 +1284,10 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
         _hasAssignedShift = emp['has_assigned_shift'] == true;
         _assignedShift = emp['current_shift']?.toString() ??
             emp['assigned_shift']?.toString();
+        _assignedShiftLabel = emp['assigned_shift_label']?.toString();
+        _shiftStartTime = emp['shift_start_time']?.toString();
+        _shiftEndTime = emp['shift_end_time']?.toString();
+        _shiftDate = emp['shift_date']?.toString() ?? data['server_date']?.toString();
         _shiftTiming = emp['shift_timing']?.toString();
         _nextShift = emp['next_assigned_shift']?.toString();
         _openRecord = data['open_record'] != null
@@ -1270,9 +1296,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
         _approvedLeaveToday = data['approved_leave_today'] != null
             ? Map<String, dynamic>.from(data['approved_leave_today'])
             : null;
-        _monthlySummary = Map<String, dynamic>.from(data['monthly_summary'] ?? {});
         _todayRecords = List<Map<String, dynamic>>.from(data['today_records'] ?? []);
-        _monthlyRecords = List<Map<String, dynamic>>.from(data['monthly_records'] ?? []);
         _leaveRequests = List<Map<String, dynamic>>.from(data['leave_requests'] ?? []);
         _loading = false;
       });
@@ -1509,68 +1533,203 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     );
   }
 
-  void _openDoctorMonthlyHistoryDialog() {
-    final presentDays = _monthlySummary['present_days'] ?? 0;
-    final leaveDays = _monthlySummary['leave_days'] ?? 0;
-    final totalMins = int.tryParse('${_monthlySummary['total_working_minutes'] ?? 0}') ?? 0;
-    final totalHrs = '${totalMins ~/ 60}h ${totalMins % 60}m';
+  Future<void> _openMySalarySlipsDialog() async {
+    setState(() => _busy = true);
+    List<Map<String, dynamic>> slips = [];
+    try {
+      final res = await ApiService.get('$_baseUrl/payroll/me/slips');
+      final body = ApiService.decodeJsonResponse(res);
+      slips = List<Map<String, dynamic>>.from(body['data'] ?? []);
+    } catch (e) {
+      if (mounted) setState(() => _busy = false);
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      return;
+    }
+    if (mounted) setState(() => _busy = false);
+    if (!mounted) return;
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text('Monthly Attendance History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        content: SizedBox(
-          width: 560,
-          height: 380,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    String fmtCurr(dynamic v) {
+      final n = double.tryParse('${v ?? 0}') ?? 0;
+      return '₹${n.toStringAsFixed(2)}';
+    }
+
+    String fmtOtHrs(dynamic mins) {
+      final m = int.tryParse('${mins ?? 0}') ?? 0;
+      return '${(m / 60).toStringAsFixed(2)} hrs';
+    }
+
+    Widget slipRow(String label, String val, {bool bold = false, Color? color}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.bold : FontWeight.w500))),
+            Text(val, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.bold : FontWeight.w600, color: color)),
+          ],
+        ),
+      );
+    }
+
+    void showSingleSlip(Map<String, dynamic> rec) {
+      final rawMonth = rec['payroll_month']?.toString() ?? '';
+      final parsedMonth = DateTime.tryParse('$rawMonth-01');
+      final monthLabel = parsedMonth != null ? DateFormat('MMMM yyyy').format(parsedMonth) : rawMonth;
+      final hospitalName = rec['hospital_name']?.toString() ?? 'Sri Ponni Medical Centre';
+      final payStatus = rec['payment_status']?.toString() ?? 'Pending';
+      final rawPayDate = rec['payment_date']?.toString();
+      final payDateStr = (rawPayDate != null && DateTime.tryParse(rawPayDate) != null)
+          ? DateFormat('dd MMM yyyy').format(DateTime.parse(rawPayDate))
+          : '--';
+      final presentDays = '${rec['present_days'] ?? 0}';
+      final paidLeave = '${rec['paid_leave_days'] ?? 0} days';
+      final unpaidLeave = '${rec['unpaid_leave_days'] ?? 0} days';
+      final otHours = fmtOtHrs(rec['approved_ot_minutes']);
+
+      void triggerPrintOrPdf() {
+        printSalarySlipPdf(
+          context: context,
+          hospitalName: hospitalName,
+          employeeName: '${rec['employee_name'] ?? ''}',
+          employeeId: '${rec['employee_unique_id'] ?? ''}',
+          department: '${rec['department_name'] ?? 'General'}',
+          designation: '${rec['role_name'] ?? 'Staff'}',
+          salaryMonth: monthLabel,
+          presentDays: presentDays,
+          paidLeave: paidLeave,
+          unpaidLeave: unpaidLeave,
+          approvedOtHours: otHours,
+          monthlySalary: fmtCurr(rec['basic_salary']),
+          otAmount: '+ ${fmtCurr(rec['ot_amount'])}',
+          employeePf: '- ${fmtCurr(rec['pf_deduction'])}',
+          leaveDeduction: '- ${fmtCurr(rec['leave_deduction'])}',
+          netSalary: fmtCurr(rec['net_salary']),
+          paymentDate: payDateStr,
+          paymentStatus: payStatus,
+          payrollStatus: '${rec['status'] ?? 'Finalized'}',
+        );
+      }
+
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  Chip(label: Text('Present: $presentDays', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF16A34A)))),
-                  Chip(label: Text('Leave: $leaveDays', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFD97706)))),
-                  Chip(label: Text('Worked: $totalHrs', style: const TextStyle(fontWeight: FontWeight.bold))),
-                ],
-              ),
-              const SizedBox(height: 10),
+              const Icon(Icons.receipt_long_outlined, color: AppTheme.primaryColor),
+              const SizedBox(width: 8),
               Expanded(
-                child: _monthlyRecords.isEmpty
-                    ? const Center(child: Text('No attendance records for this month.'))
-                    : SingleChildScrollView(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
-                            columns: const [
-                              DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('IN', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('OUT', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Hours', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-                            ],
-                            rows: _monthlyRecords.map((r) {
-                              final dt = DateTime.tryParse(r['attendance_date']?.toString() ?? '');
-                              final mins = int.tryParse('${r['working_minutes'] ?? 0}') ?? 0;
-                              final outVal = (r['in_time'] != null && r['out_time'] == null)
-                                  ? '----'
-                                  : (r['out_time']?.toString() ?? '--');
-                              return DataRow(cells: [
-                                DataCell(Text(dt != null ? DateFormat('dd MMM yyyy').format(dt) : '-')),
-                                DataCell(Text('${r['in_time'] ?? '--'}')),
-                                DataCell(Text(outVal)),
-                                DataCell(Text('${mins ~/ 60}h ${mins % 60}m')),
-                                DataCell(Text('${r['status'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w600))),
-                              ]);
-                            }).toList(),
-                          ),
-                        ),
-                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(hospitalName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                    Text('Monthly Salary Slip — $monthLabel', style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondaryColor)),
+                  ],
+                ),
               ),
             ],
           ),
+          content: SizedBox(
+            width: 500,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Employee Details', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                  const SizedBox(height: 4),
+                  slipRow('Employee Name', '${rec['employee_name'] ?? ''}'),
+                  slipRow('Employee ID', '${rec['employee_unique_id'] ?? ''}'),
+                  slipRow('Department', '${rec['department_name'] ?? 'General'}'),
+                  slipRow('Designation', '${rec['role_name'] ?? 'Staff'}'),
+                  slipRow('Salary Month', monthLabel),
+                  const Divider(height: 18),
+                  const Text('Attendance Details', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                  const SizedBox(height: 4),
+                  slipRow('Present Days', presentDays),
+                  slipRow('Paid Leave', paidLeave),
+                  slipRow('Unpaid Leave', unpaidLeave),
+                  slipRow('Approved OT Hours', otHours),
+                  const Divider(height: 18),
+                  const Text('Salary Details — Earnings', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF16A34A))),
+                  const SizedBox(height: 4),
+                  slipRow('Fixed Monthly Salary', fmtCurr(rec['basic_salary']), bold: true),
+                  slipRow('Approved OT Amount', '+ ${fmtCurr(rec['ot_amount'])}', color: const Color(0xFF16A34A)),
+                  const SizedBox(height: 8),
+                  const Text('Salary Details — Deductions', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFDC2626))),
+                  const SizedBox(height: 4),
+                  slipRow('Employee PF (${rec['pf_percent']}%)', '- ${fmtCurr(rec['pf_deduction'])}', color: const Color(0xFFDC2626)),
+                  slipRow('Unpaid Leave Deduction', '- ${fmtCurr(rec['leave_deduction'])}', color: const Color(0xFFDC2626)),
+                  const Divider(height: 18),
+                  slipRow('Net Salary Payable', fmtCurr(rec['net_salary']), bold: true, color: AppTheme.primaryColor),
+                  const Divider(height: 18),
+                  const Text('Payment Details', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                  const SizedBox(height: 4),
+                  slipRow('Payroll Status', '${rec['status'] ?? 'Finalized'}', color: const Color(0xFF16A34A), bold: true),
+                  slipRow('Payment Status', payStatus, color: payStatus == 'Paid' ? const Color(0xFF16A34A) : const Color(0xFFD97706), bold: true),
+                  slipRow('Payment Date', payDateStr),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            OutlinedButton.icon(
+              onPressed: triggerPrintOrPdf,
+              icon: const Icon(Icons.print_outlined, size: 16),
+              label: const Text('Print'),
+            ),
+            ElevatedButton.icon(
+              style: AppTheme.primaryButton,
+              onPressed: triggerPrintOrPdf,
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('Download PDF'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('My Salary Slips (Finalized)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: SizedBox(
+          width: 480,
+          height: 320,
+          child: slips.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No finalized salary slips available yet.\nSalary slips appear once Admin finalizes monthly payroll.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.textSecondaryColor),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: slips.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, i) {
+                    final s = slips[i];
+                    final m = s['payroll_month']?.toString() ?? '';
+                    final dt = DateTime.tryParse('$m-01');
+                    final label = dt != null ? DateFormat('MMMM yyyy').format(dt) : m;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      title: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                      subtitle: Text(
+                        'Net Payable: ${fmtCurr(s['net_salary'])} • Payment: ${s['payment_status'] ?? 'Pending'}',
+                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                      ),
+                      trailing: ElevatedButton.icon(
+                        style: AppTheme.primaryButton,
+                        onPressed: () => showSingleSlip(s),
+                        icon: const Icon(Icons.visibility_outlined, size: 15),
+                        label: const Text('View'),
+                      ),
+                    );
+                  },
+                ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
@@ -1595,20 +1754,47 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     String statusLabel = 'Not Marked';
     if (blockedByWeeklyOff) {
       statusLabel = 'Not Available – Weekly Off';
+    } else if (_isNurse && !_hasAssignedShift) {
+      statusLabel = 'No Shift Assigned';
     } else if (isOnApprovedLeave) {
       statusLabel = 'Leave';
     } else if (_openRecord != null) {
       final raw = _openRecord!['status']?.toString() ?? 'Present';
-      statusLabel = (_isDoctor && raw == 'Present') ? 'Present – Out Pending' : raw;
+      statusLabel = (_isDoctor && raw == 'Present')
+          ? 'Present – Out Pending'
+          : (raw == 'Present' ? 'Present (OUT Pending)' : raw);
     } else if (_todayRecords.isNotEmpty) {
-      final rec = _todayRecords.first;
+      final rec = _todayRecords.firstWhere(
+        (r) => r['shift_name'] == _assignedShift,
+        orElse: () => _todayRecords.first,
+      );
       final raw = rec['status']?.toString() ?? 'Present';
-      if (_isDoctor && raw == 'Present') {
-        statusLabel = rec['out_time'] == null ? 'Present – Out Pending' : 'Present – Completed';
+      if (raw == 'Present') {
+        statusLabel = rec['out_time'] == null
+            ? (_isDoctor ? 'Present – Out Pending' : 'Present (OUT Pending)')
+            : 'Present – Completed';
       } else {
         statusLabel = raw;
       }
     }
+
+    Map<String, dynamic>? activeNurseRec = _openRecord;
+    if (activeNurseRec == null && _todayRecords.isNotEmpty) {
+      activeNurseRec = _todayRecords.firstWhere(
+        (r) => r['shift_name'] == _assignedShift,
+        orElse: () => _todayRecords.first,
+      );
+    }
+    final actualInStr = activeNurseRec != null ? _fmt12h(activeNurseRec['in_time']?.toString()) : '--';
+    final bool isOutPending = activeNurseRec != null &&
+        activeNurseRec['in_time'] != null &&
+        activeNurseRec['out_time'] == null;
+    final actualOutStr = activeNurseRec == null
+        ? '--'
+        : (isOutPending ? 'OUT PENDING' : _fmt12h(activeNurseRec['out_time']?.toString()));
+    final shiftDateFormatted = _shiftDate != null && DateTime.tryParse(_shiftDate!) != null
+        ? DateFormat('dd MMM yyyy').format(DateTime.parse(_shiftDate!))
+        : '--';
 
     final isCompact = MediaQuery.sizeOf(context).width < 750;
     return Column(
@@ -1656,18 +1842,17 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
               icon: const Icon(Icons.event_busy_outlined, size: 16),
               label: const Text('Apply Leave', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
             ),
-            if (_isDoctor)
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.primaryColor,
-                  side: const BorderSide(color: AppTheme.primaryColor),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: _loading ? null : _openDoctorMonthlyHistoryDialog,
-                icon: const Icon(Icons.calendar_month_outlined, size: 16),
-                label: const Text('Monthly History', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.primaryColor,
+                side: const BorderSide(color: AppTheme.primaryColor),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
+              onPressed: (_loading || _busy) ? null : _openMySalarySlipsDialog,
+              icon: const Icon(Icons.receipt_long_outlined, size: 16),
+              label: const Text('Salary Slips', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+            ),
           ],
         ),
         if (!_loading) ...[
@@ -1686,25 +1871,56 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
                   style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF7C3AED)),
                 ),
               ),
-            Text(
-              'Working Days: ${_workingDays.join(', ')} • Weekly Off: ${_weeklyOffDays.isEmpty ? 'None' : _weeklyOffDays.join(', ')} • Status: $statusLabel',
-              textAlign: isCompact ? TextAlign.left : TextAlign.right,
-              style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
-            ),
-          ] else
-            Text(
-              !_isNurse
-                  ? 'Duty Timing: 9:00 AM - 6:00 PM (General) • Status: $statusLabel'
-                  : (!_hasAssignedShift
-                      ? 'No Shift Assigned (Contact Admin) • Status: $statusLabel'
-                      : 'Assigned Shift: $_assignedShift${_shiftTiming != null ? ' ($_shiftTiming)' : ''}${_nextShift != null ? ' • Next: $_nextShift' : ''} • Status: $statusLabel'),
-              textAlign: isCompact ? TextAlign.left : TextAlign.right,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: (_isNurse && !_hasAssignedShift) ? AppTheme.dangerColor : AppTheme.textSecondaryColor,
-                fontWeight: FontWeight.w600,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Working Days: ${_workingDays.join(', ')} • Weekly Off: ${_weeklyOffDays.isEmpty ? 'None' : _weeklyOffDays.join(', ')}',
+                textAlign: isCompact ? TextAlign.left : TextAlign.right,
+                style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
               ),
             ),
+          ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: (_isNurse && !_hasAssignedShift) ? const Color(0xFFFEF2F2) : const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: (_isNurse && !_hasAssignedShift) ? const Color(0xFFFCA5A5) : AppTheme.borderColor,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: isCompact ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+              children: [
+                Text(
+                  (_isNurse && !_hasAssignedShift)
+                      ? 'No Shift Assigned (Contact Admin)'
+                      : 'Assigned Shift: ${_assignedShiftLabel ?? _assignedShift ?? 'General'} • Date: $shiftDateFormatted',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: (_isNurse && !_hasAssignedShift) ? AppTheme.dangerColor : AppTheme.primaryColor,
+                  ),
+                ),
+                if (!(_isNurse && !_hasAssignedShift)) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Start: ${_fmt12h(_shiftStartTime)} • End: ${_fmt12h(_shiftEndTime)}${_nextShift != null ? ' • Next Shift: $_nextShift' : ''}',
+                    style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
+                  ),
+                ],
+                const SizedBox(height: 3),
+                Text(
+                  'Punch In: $actualInStr • Punch Out: $actualOutStr • Status: $statusLabel',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: isOutPending ? const Color(0xFFD97706) : AppTheme.textPrimaryColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ],
     );

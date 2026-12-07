@@ -2053,12 +2053,13 @@ class _AttendanceManagementViewState extends State<AttendanceManagementView> {
                                                                         ?.toString() ??
                                                                     'Assign Shift')
                                                               : 'General');
-                                                      final shiftLabel =
-                                                          (!isNurse &&
-                                                              rawShift ==
-                                                                  'General')
-                                                          ? 'General (9–6)'
-                                                          : rawShift;
+                                                      final shiftLabel = switch (rawShift) {
+                                                        'Morning' => 'Morning (6 AM–2 PM)',
+                                                        'Evening' => 'Evening (2 PM–10 PM)',
+                                                        'Night' => 'Night (10 PM–6 AM)',
+                                                        'General' => 'General (9 AM–6 PM)',
+                                                        _ => rawShift,
+                                                      };
                                                       if (!isNurse) {
                                                         return Text(
                                                           shiftLabel,
