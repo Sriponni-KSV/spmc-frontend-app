@@ -95,6 +95,31 @@ class LabController {
     }
   }
 
+  /// Generate a live PDF preview from the entered test values before submission
+  Future<List<int>> previewLabReportPdf({
+    required int id,
+    required List<Map<String, dynamic>> resultDetails,
+    String? remarks,
+    String? processedByName,
+  }) async {
+    try {
+      final url = '$baseUrl/lab/requests/$id/pdf-preview';
+      final response = await ApiService.post(url, {
+        'result_details': resultDetails,
+        'remarks': remarks ?? '',
+        if (processedByName != null && processedByName.trim().isNotEmpty)
+          'processed_by_name': processedByName.trim(),
+      });
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        return response.bodyBytes;
+      }
+      final body = ApiService.decodeJsonResponse(response);
+      throw Exception(body['message'] ?? 'Failed to generate PDF preview');
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
   /// Fetch lab config
   Future<Map<String, dynamic>> fetchLabConfig() async {
     try {
@@ -263,6 +288,145 @@ class LabController {
         return Map<String, dynamic>.from(body['data'] ?? {});
       } else {
         throw Exception(body['message'] ?? 'Failed to update machine status');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Fetch all laboratory samples with barcode & tracking status
+  Future<List<Map<String, dynamic>>> fetchLabSamples({
+    String? sampleStatus,
+    String? source,
+    String? search,
+  }) async {
+    try {
+      String url = '$baseUrl/lab/samples';
+      final List<String> params = [];
+      if (sampleStatus != null && sampleStatus.isNotEmpty && sampleStatus != 'All') {
+        params.add('sample_status=${Uri.encodeComponent(sampleStatus)}');
+      }
+      if (source != null && source.isNotEmpty && source != 'All') {
+        params.add('source=${Uri.encodeComponent(source)}');
+      }
+      if (search != null && search.trim().isNotEmpty) {
+        params.add('search=${Uri.encodeComponent(search.trim())}');
+      }
+      if (params.isNotEmpty) {
+        url += '?${params.join('&')}';
+      }
+
+      final response = await ApiService.get(url);
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true) {
+        final List data = body['data'] ?? [];
+        return List<Map<String, dynamic>>.from(
+          data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+        );
+      } else {
+        throw Exception(body['message'] ?? 'Failed to fetch lab samples');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Lookup a sample by scanned/entered barcode or request ID
+  Future<Map<String, dynamic>> lookupSampleByBarcode(String barcode) async {
+    try {
+      final url = '$baseUrl/lab/samples/lookup/${Uri.encodeComponent(barcode.trim())}';
+      final response = await ApiService.get(url);
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true && body['data'] is Map) {
+        return Map<String, dynamic>.from(body['data']);
+      } else {
+        throw Exception(body['message'] ?? 'Sample not found');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Generate or regenerate a barcode for a single lab request
+  Future<Map<String, dynamic>> generateSampleBarcode({
+    required int requestId,
+    bool regenerate = false,
+    String? sampleType,
+    String? containerType,
+    String? sampleLocation,
+    String? actorName,
+    String? notes,
+  }) async {
+    try {
+      final url = '$baseUrl/lab/requests/$requestId/sample/barcode';
+      final response = await ApiService.post(url, {
+        'regenerate': regenerate,
+        if (sampleType != null && sampleType.trim().isNotEmpty) 'sample_type': sampleType.trim(),
+        if (containerType != null && containerType.trim().isNotEmpty) 'container_type': containerType.trim(),
+        if (sampleLocation != null && sampleLocation.trim().isNotEmpty) 'sample_location': sampleLocation.trim(),
+        if (actorName != null && actorName.trim().isNotEmpty) 'actor_name': actorName.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      });
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body['data'] ?? {});
+      } else {
+        throw Exception(body['message'] ?? 'Failed to generate barcode');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Bulk generate barcodes for requests without barcodes
+  Future<Map<String, dynamic>> generateBulkBarcodes({
+    List<int>? requestIds,
+    String? actorName,
+  }) async {
+    try {
+      final url = '$baseUrl/lab/samples/generate-bulk';
+      final response = await ApiService.post(url, {
+        if (requestIds != null && requestIds.isNotEmpty) 'request_ids': requestIds,
+        if (actorName != null && actorName.trim().isNotEmpty) 'actor_name': actorName.trim(),
+      });
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body);
+      } else {
+        throw Exception(body['message'] ?? 'Failed to bulk generate barcodes');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Update sample custody status, location, and tracking timeline
+  Future<Map<String, dynamic>> updateSampleTracking({
+    required int requestId,
+    required String sampleStatus,
+    String? sampleType,
+    String? containerType,
+    String? sampleLocation,
+    String? collectedBy,
+    String? actorName,
+    String? notes,
+  }) async {
+    try {
+      final url = '$baseUrl/lab/requests/$requestId/sample/track';
+      final response = await ApiService.put(url, {
+        'sample_status': sampleStatus,
+        if (sampleType != null && sampleType.trim().isNotEmpty) 'sample_type': sampleType.trim(),
+        if (containerType != null && containerType.trim().isNotEmpty) 'container_type': containerType.trim(),
+        if (sampleLocation != null && sampleLocation.trim().isNotEmpty) 'sample_location': sampleLocation.trim(),
+        if (collectedBy != null && collectedBy.trim().isNotEmpty) 'collected_by': collectedBy.trim(),
+        if (actorName != null && actorName.trim().isNotEmpty) 'actor_name': actorName.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      });
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body['data'] ?? {});
+      } else {
+        throw Exception(body['message'] ?? 'Failed to update sample tracking');
       }
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));

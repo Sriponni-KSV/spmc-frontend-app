@@ -904,6 +904,13 @@ class AppRouter {
             child: LabDashboardScreen(initialIndex: 5),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.labSampleTracking,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('lab_dashboard'),
+            child: LabDashboardScreen(initialIndex: 6),
+          ),
+        ),
 
         // --- Pharmacy Protected Routes ---
         GoRoute(

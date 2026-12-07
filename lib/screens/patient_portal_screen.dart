@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../config/api_config.dart';
 import '../controllers/patient_portal_controller.dart';
 import '../core/routes/route_constants.dart';
 import '../providers/auth_provider.dart';
@@ -1649,9 +1650,6 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   Widget _buildLabReportCompactPreview(Map<String, dynamic> r) {
     final testName = r['test_name']?.toString() ?? 'Lab Test';
     final doc = r['doctor_name']?.toString() ?? '';
-    final attachmentUrl = r['attachment_url']?.toString().trim() ?? '';
-    final resultsList = _extractLabResults(r);
-    final isCompleted = (r['status'] ?? '').toString().toLowerCase() == 'completed';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1710,10 +1708,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               const SizedBox(width: 10),
               OutlinedButton(
                 onPressed: () {
-                  if (_isExternalReportUrl(attachmentUrl)) {
-                    showDocumentViewer(context, attachmentUrl, '$testName Report');
-                  } else if (isCompleted) {
-                    _showLabReportDialog(r, resultsList, attachmentUrl);
+                  final effectivePdfUrl = _resolveLabReportUrl(r);
+                  if (effectivePdfUrl.isNotEmpty) {
+                    showDocumentViewer(
+                      context,
+                      effectivePdfUrl,
+                      '$testName Report',
+                      fileName: _extractLabFileName(effectivePdfUrl, r),
+                    );
                   } else {
                     _changePage(3);
                   }
@@ -1942,6 +1944,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ...filtered.map(
               (a) => _buildAppointmentCard(
                 a,
+                isMobile: true,
                 isSelected: selectedAppt != null && apptKey(a) == apptKey(selectedAppt),
                 onTap: () => setState(() => _selectedApptId = apptKey(a)),
               ),
@@ -2050,6 +2053,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     Map<String, dynamic> a, {
     required bool isSelected,
     required VoidCallback onTap,
+    bool isMobile = false,
   }) {
     final status = a['status']?.toString() ?? 'Confirmed';
     final doc = a['doctor_name']?.toString() ?? 'Doctor';
@@ -2103,58 +2107,143 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                _buildAppointmentDateTile(a['appointment_date'], status),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 14 : 16,
+              vertical: isMobile ? 12 : 14,
+            ),
+            child: isMobile
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Dr. $doc • $dept',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.getTextPrimaryColor(context),
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          _buildAppointmentDateTile(a['appointment_date'], status),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Dr. $doc',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.getTextPrimaryColor(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  dept,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTheme.getTextSecondaryColor(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _statusChip(status),
+                        ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.getTextSecondaryColor(context),
-                        ),
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _statusChip(paymentStatus, subtle: true),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
                       Text(
                         summaryLine,
-                        maxLines: 2,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
+                          height: 1.35,
+                          fontWeight:
+                              diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
                           color: summaryColor,
                         ),
                       ),
                     ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _buildAppointmentDateTile(a['appointment_date'], status),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Dr. $doc • $dept',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.getTextPrimaryColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              summaryLine,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight:
+                                    diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
+                                color: summaryColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _statusChip(status),
+                          const SizedBox(height: 5),
+                          _statusChip(paymentStatus, subtle: true),
+                        ],
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _statusChip(status),
-                    const SizedBox(height: 5),
-                    _statusChip(paymentStatus, subtle: true),
-                  ],
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -3174,6 +3263,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ...filteredLabs.map(
               (r) => _buildLabReportListCard(
                 r,
+                isMobile: isMobile,
                 isSelected: selectedItem != null && selectedItem['key'] == labKey(r),
                 onTap: () => setState(() => _selectedReportKey = labKey(r)),
               ),
@@ -3189,6 +3279,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ...filteredDocs.map(
               (d) => _buildDocumentListCard(
                 d,
+                isMobile: isMobile,
                 isSelected: selectedItem != null && selectedItem['key'] == docKey(d),
                 onTap: () => setState(() => _selectedReportKey = docKey(d)),
               ),
@@ -3205,6 +3296,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ...filteredDischarge.map(
               (s) => _buildDischargeSummaryListCard(
                 s,
+                isMobile: isMobile,
                 isSelected: selectedItem != null && selectedItem['key'] == disKey(s),
                 onTap: () => setState(() => _selectedReportKey = disKey(s)),
               ),
@@ -3290,15 +3382,26 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     );
   }
 
-  Widget _buildLabReportListCard(
-    Map<String, dynamic> req, {
+  /// Shared responsive card for lab reports, uploaded documents, and discharge summaries.
+  Widget _buildReportListTileCard({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required String badgeLabel,
     required bool isSelected,
+    required bool isMobile,
     required VoidCallback onTap,
   }) {
-    final status = req['status']?.toString() ?? 'Pending';
-    final isCompleted = status.toLowerCase() == 'completed';
-    final Color iconColor =
-        isCompleted ? const Color(0xFF16A34A) : const Color(0xFFD97706);
+    final iconBox = Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, color: iconColor, size: 19),
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -3325,53 +3428,119 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    isCompleted ? Icons.check_circle_outline : Icons.hourglass_bottom_rounded,
-                    color: iconColor,
-                    size: 19,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: isMobile ? 12 : 13,
+            ),
+            child: isMobile
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        req['test_name']?.toString() ?? 'Lab Test',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14.5,
-                          color: AppTheme.getTextPrimaryColor(context),
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          iconBox,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14.5,
+                                height: 1.25,
+                                color: AppTheme.getTextPrimaryColor(context),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${req['order_source'] ?? 'OPD'}${(req['doctor_name'] ?? '').toString().isNotEmpty ? ' • Dr. ${req['doctor_name']}' : ''} • ${_formatDate(req['created_at'])}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.getTextSecondaryColor(context),
-                        ),
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.3,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          _statusChip(badgeLabel),
+                        ],
                       ),
                     ],
+                  )
+                : Row(
+                    children: [
+                      iconBox,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14.5,
+                                color: AppTheme.getTextPrimaryColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      _statusChip(badgeLabel),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 10),
-                _statusChip(status),
-              ],
-            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildLabReportListCard(
+    Map<String, dynamic> req, {
+    required bool isSelected,
+    required VoidCallback onTap,
+    bool isMobile = false,
+  }) {
+    final status = req['status']?.toString() ?? 'Pending';
+    final isCompleted = status.toLowerCase() == 'completed';
+    final doctor = (req['doctor_name'] ?? '').toString();
+
+    return _buildReportListTileCard(
+      icon: isCompleted ? Icons.check_circle_outline : Icons.hourglass_bottom_rounded,
+      iconColor: isCompleted ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+      title: req['test_name']?.toString() ?? 'Lab Test',
+      subtitle:
+          '${req['order_source'] ?? 'OPD'}${doctor.isNotEmpty ? ' • Dr. $doctor' : ''} • ${_formatDate(req['created_at'])}',
+      badgeLabel: status,
+      isSelected: isSelected,
+      isMobile: isMobile,
+      onTap: onTap,
     );
   }
 
@@ -3379,6 +3548,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     Map<String, dynamic> doc, {
     required bool isSelected,
     required VoidCallback onTap,
+    bool isMobile = false,
   }) {
     final title = doc['title']?.toString().trim().isNotEmpty == true
         ? doc['title'].toString()
@@ -3386,69 +3556,16 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final docDoctor = doc['doctor_name']?.toString() ?? '';
     final docType = doc['document_type']?.toString() ?? 'Document';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: AppTheme.getCardColor(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
-          width: isSelected ? 1.6 : 1,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.folder_shared_outlined,
-                    color: AppTheme.primaryColor,
-                    size: 19,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14.5,
-                          color: AppTheme.getTextPrimaryColor(context),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${docDoctor.isNotEmpty ? 'Dr. $docDoctor • ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.getTextSecondaryColor(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                _statusChip(docType),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return _buildReportListTileCard(
+      icon: Icons.folder_shared_outlined,
+      iconColor: AppTheme.primaryColor,
+      title: title,
+      subtitle:
+          '${docDoctor.isNotEmpty ? 'Dr. $docDoctor • ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
+      badgeLabel: docType,
+      isSelected: isSelected,
+      isMobile: isMobile,
+      onTap: onTap,
     );
   }
 
@@ -3456,83 +3573,22 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     Map<String, dynamic> s, {
     required bool isSelected,
     required VoidCallback onTap,
+    bool isMobile = false,
   }) {
     final ward = s['ward_type']?.toString().trim().isNotEmpty == true
         ? s['ward_type'].toString()
         : 'IPD';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: AppTheme.getCardColor(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
-          width: isSelected ? 1.6 : 1,
-        ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ]
-            : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.description_outlined,
-                    color: AppTheme.primaryColor,
-                    size: 19,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '$ward Discharge Summary',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14.5,
-                          color: AppTheme.getTextPrimaryColor(context),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'IPD • Bed ${s['bed_number'] ?? '--'} • Dr. ${s['doctor_name'] ?? '--'} • ${_formatDate(s['discharge_date'])}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.getTextSecondaryColor(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                _statusChip('Verified'),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return _buildReportListTileCard(
+      icon: Icons.description_outlined,
+      iconColor: AppTheme.primaryColor,
+      title: '$ward Discharge Summary',
+      subtitle:
+          'IPD • Bed ${s['bed_number'] ?? '--'} • Dr. ${s['doctor_name'] ?? '--'} • ${_formatDate(s['discharge_date'])}',
+      badgeLabel: 'Verified',
+      isSelected: isSelected,
+      isMobile: isMobile,
+      onTap: onTap,
     );
   }
 
@@ -3986,22 +4042,117 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               ),
             ),
           if (isCompleted || attachmentUrl.isNotEmpty) ...[
-            const SizedBox(height: 16),
+            Builder(
+              builder: (_) {
+                final effectiveFileUrl = _resolveLabReportUrl(data);
+                if (effectiveFileUrl.isEmpty) return const SizedBox.shrink();
+                final displayFileName = _extractLabFileName(effectiveFileUrl, data);
+                final isImg = _isImageUrl(displayFileName);
+                final isAutoPdf = !_isExternalReportUrl(attachmentUrl) ||
+                    attachmentUrl.contains('/lab_reports/lab_report_');
+
+                return Column(
+                  children: [
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: () => showDocumentViewer(
+                        context,
+                        effectiveFileUrl,
+                        '${data['test_name'] ?? 'Lab'} Report',
+                        fileName: displayFileName,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _neutralSurface(context),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: (isImg ? AppTheme.primaryColor : AppTheme.dangerColor)
+                                    .withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                isImg ? Icons.image_outlined : Icons.picture_as_pdf_rounded,
+                                size: 18,
+                                color: isImg ? AppTheme.primaryColor : AppTheme.dangerColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isAutoPdf ? 'Lab Report PDF' : 'Attached Report File',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.getTextSecondaryColor(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    displayFileName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.getTextPrimaryColor(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => showDocumentViewer(
+                                context,
+                                effectiveFileUrl,
+                                '${data['test_name'] ?? 'Lab'} Report',
+                                fileName: displayFileName,
+                              ),
+                              icon: const Icon(Icons.visibility_outlined, size: 15),
+                              label: const Text(
+                                'View',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.primaryColor,
+                                side: BorderSide(
+                                  color: AppTheme.primaryColor.withValues(alpha: 0.5),
+                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               height: 44,
               child: ElevatedButton.icon(
-                onPressed: () {
-                  if (_isExternalReportUrl(attachmentUrl)) {
-                    showDocumentViewer(
-                      context,
-                      attachmentUrl,
-                      '${data['test_name'] ?? 'Lab'} Report',
-                    );
-                  } else {
-                    _showLabReportDialog(data, resultsList, attachmentUrl);
-                  }
-                },
+                onPressed: () => _showLabReportDialog(data, resultsList, attachmentUrl),
                 icon: const Icon(Icons.description_outlined, size: 17),
                 label: const Text(
                   'View Full Report',
@@ -4024,8 +4175,44 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final lower = url.trim().toLowerCase();
     return lower.startsWith('http://') ||
         lower.startsWith('https://') ||
+        lower.startsWith('/assets/') ||
         lower.startsWith('/api/') ||
         lower.startsWith('data:');
+  }
+
+  bool _isImageUrl(String url) {
+    final target = url.trim().split('?').first.toLowerCase();
+    return target.endsWith('.jpg') ||
+        target.endsWith('.jpeg') ||
+        target.endsWith('.png') ||
+        target.endsWith('.gif') ||
+        target.endsWith('.webp');
+  }
+
+  String _resolveLabReportUrl(Map<String, dynamic> req) {
+    final att = (req['attachment_url'] ?? '').toString().trim();
+    if (_isExternalReportUrl(att)) return att;
+    final isCompleted = (req['status'] ?? '').toString().toLowerCase() == 'completed';
+    if (isCompleted && req['id'] != null) {
+      return '${ApiEndpoints.baseUrl}/lab/requests/${req['id']}/pdf';
+    }
+    return '';
+  }
+
+  String _extractLabFileName(String url, Map<String, dynamic> req) {
+    final trimmed = url.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.pathSegments.isNotEmpty) {
+      var seg = uri.pathSegments.last;
+      if (seg.toLowerCase() == 'pdf') {
+        return '${(req['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${req['id'] ?? ''}.pdf';
+      }
+      try {
+        seg = Uri.decodeComponent(seg);
+      } catch (_) {}
+      return seg.replaceFirst(RegExp(r'^\d{10,}_'), '');
+    }
+    return '${(req['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${req['id'] ?? ''}.pdf';
   }
 
   void _showLabReportDialog(
@@ -4158,7 +4345,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   [
                                     if (techName.isNotEmpty) 'Technician: $techName',
                                     if (machineName.isNotEmpty) 'Analyzer: $machineName',
-                                    if (attachmentUrl.isNotEmpty) 'Ref: $attachmentUrl',
+                                    if (attachmentUrl.isNotEmpty)
+                                      'File: ${_isExternalReportUrl(attachmentUrl) ? _extractLabFileName(attachmentUrl, req) : attachmentUrl}',
                                   ].join(' • '),
                                   style: TextStyle(fontSize: 11.5, color: AppTheme.getTextSecondaryColor(ctx)),
                                 ),
@@ -4253,6 +4441,27 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    if (_resolveLabReportUrl(req).isNotEmpty) ...[
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final url = _resolveLabReportUrl(req);
+                          final fileName = _extractLabFileName(url, req);
+                          showDocumentViewer(
+                            ctx,
+                            url,
+                            '$testName Report',
+                            fileName: fileName,
+                          );
+                        },
+                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                        label: const Text('View File / PDF'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryColor,
+                          side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.5)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     ElevatedButton(
                       onPressed: () => Navigator.of(ctx).pop(),
                       style: ElevatedButton.styleFrom(

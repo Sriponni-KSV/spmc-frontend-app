@@ -49,3 +49,14 @@ void triggerDischargeSummaryHtmlPrint({
     ),
   );
 }
+
+void printSampleBarcodeLabel({
+  required BuildContext context,
+  required Map<String, dynamic> sample,
+}) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Printing is only supported on Web / Desktop at this time.'),
+    ),
+  );
+}

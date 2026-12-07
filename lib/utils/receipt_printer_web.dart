@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../widgets/discharge_summary_preview_dialog.dart';
+import 'barcode_encoder.dart';
 
 void printHospitalReceipt({
   required BuildContext context,
@@ -677,6 +679,153 @@ void triggerDischargeSummaryHtmlPrint({
             <div style="font-size: 12px; font-weight: bold; color: #0f172a;">Dr. $doctor</div>
             <div style="font-size: 10px; color: #64748b;">Consultant Physician / Surgeon</div>
           </div>
+        </div>
+      </div>
+    </body>
+    </html>
+    ''';
+
+    _printHtmlInHiddenFrame(context, htmlContent);
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Print error: $e'),
+        backgroundColor: const Color(0xFFE53E3E),
+      ),
+    );
+  }
+}
+
+void printSampleBarcodeLabel({
+  required BuildContext context,
+  required Map<String, dynamic> sample,
+}) {
+  try {
+    const esc = HtmlEscape();
+    final barcode = (sample['sample_barcode'] ?? 'SMP-${sample['id']}').toString().trim();
+    final patientName = esc.convert((sample['patient_name'] ?? 'Patient').toString());
+    final patientDisplayId = esc.convert((sample['patient_display_id'] ?? '--').toString());
+    final age = sample['patient_age']?.toString() ?? '';
+    final gender = sample['patient_gender']?.toString() ?? '';
+    final ageGender = esc.convert([if (age.isNotEmpty) '${age}Y', gender].where((s) => s.isNotEmpty).join(' / '));
+    final testName = esc.convert((sample['test_name'] ?? 'Lab Test').toString());
+    final sampleType = esc.convert((sample['sample_type'] ?? 'Serum').toString());
+    final containerType = esc.convert((sample['container_type'] ?? 'Standard Tube').toString());
+    final source = esc.convert((sample['order_source'] ?? 'OPD').toString());
+    final ward = sample['ward_type']?.toString() ?? '';
+    final bed = sample['bed_number']?.toString() ?? '';
+    final locationSuffix = source == 'IPD' && (ward.isNotEmpty || bed.isNotEmpty)
+        ? ' • ${esc.convert(ward)} ${bed.isNotEmpty ? 'Bed ${esc.convert(bed)}' : ''}'.trim()
+        : '';
+    final priority = esc.convert((sample['priority'] ?? 'Normal').toString());
+    final printedAt = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+    final barcodeSvg = Code128Encoder.toSvg(barcode, width: 260, height: 54);
+
+    final htmlContent = '''
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>Lab Sample Label - ${esc.convert(barcode)}</title>
+      <style>
+        @page { size: auto; margin: 10mm; }
+        body {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          margin: 0;
+          padding: 16px;
+          background: #ffffff;
+          color: #0f172a;
+        }
+        .sticker {
+          width: 310px;
+          border: 1.5px solid #0f172a;
+          border-radius: 8px;
+          padding: 12px 14px;
+          box-sizing: border-box;
+        }
+        .hdr {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 1px solid #cbd5e1;
+          padding-bottom: 6px;
+          margin-bottom: 8px;
+        }
+        .hosp {
+          font-size: 10px;
+          font-weight: 800;
+          letter-spacing: 0.4px;
+          color: #0b4f6c;
+        }
+        .prio {
+          font-size: 9.5px;
+          font-weight: 700;
+          padding: 2px 6px;
+          border-radius: 4px;
+          border: 1px solid #94a3b8;
+        }
+        .pt-name {
+          font-size: 13px;
+          font-weight: 800;
+          margin-bottom: 2px;
+        }
+        .pt-meta {
+          font-size: 10.5px;
+          color: #475569;
+          margin-bottom: 6px;
+        }
+        .test-name {
+          font-size: 12px;
+          font-weight: 700;
+          color: #0f172a;
+          margin-bottom: 4px;
+        }
+        .spec-meta {
+          font-size: 10px;
+          color: #334155;
+          background: #f8fafc;
+          border: 1px solid #e2e8f0;
+          border-radius: 4px;
+          padding: 4px 6px;
+          margin-bottom: 8px;
+        }
+        .barcode-wrap {
+          text-align: center;
+          padding-top: 2px;
+        }
+        .barcode-text {
+          font-family: "Courier New", monospace;
+          font-size: 11.5px;
+          font-weight: 700;
+          letter-spacing: 1.2px;
+          margin-top: 2px;
+        }
+        .footer {
+          font-size: 9px;
+          color: #64748b;
+          margin-top: 6px;
+          display: flex;
+          justify-content: space-between;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="sticker">
+        <div class="hdr">
+          <div class="hosp">SRI PONNI MEDICAL CENTRE • LAB</div>
+          <div class="prio">$priority • $source</div>
+        </div>
+        <div class="pt-name">$patientName</div>
+        <div class="pt-meta">ID: $patientDisplayId${ageGender.isNotEmpty ? ' • $ageGender' : ''}$locationSuffix</div>
+        <div class="test-name">$testName</div>
+        <div class="spec-meta">$sampleType • $containerType</div>
+        <div class="barcode-wrap">
+          $barcodeSvg
+          <div class="barcode-text">${esc.convert(barcode)}</div>
+        </div>
+        <div class="footer">
+          <span>Req #${sample['id'] ?? ''}</span>
+          <span>Printed: $printedAt</span>
         </div>
       </div>
     </body>

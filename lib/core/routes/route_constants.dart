@@ -106,6 +106,7 @@ class AppRoutes {
   static const String labProfile = '/lab/profile';
   static const String labResources = '/lab/resources';
   static const String labBilling = '/lab/billing';
+  static const String labSampleTracking = '/lab/sample-tracking';
 
   // Pharmacy Routes
   static const String pharmacyDashboard = '/pharmacy/dashboard';
