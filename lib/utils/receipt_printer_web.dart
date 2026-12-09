@@ -465,14 +465,6 @@ void printHospitalReceipt({
           </div>
         </div>
       </div>
-
-      <script>
-        window.onload = function() {
-          setTimeout(function() {
-            window.print();
-          }, 400);
-        };
-      </script>
     </body>
     </html>
     ''';
@@ -486,6 +478,40 @@ void printHospitalReceipt({
       ),
     );
   }
+}
+
+void _printHtmlInHiddenFrame(BuildContext context, String htmlContent) {
+  final existingIframe = html.document.getElementById('__spmc_print_frame__');
+  if (existingIframe != null) {
+    existingIframe.remove();
+  }
+
+  final iframe = html.IFrameElement()
+    ..id = '__spmc_print_frame__'
+    ..style.position = 'fixed'
+    ..style.right = '0'
+    ..style.bottom = '0'
+    ..style.width = '0'
+    ..style.height = '0'
+    ..style.border = '0'
+    ..srcdoc = htmlContent;
+
+  bool printed = false;
+  void triggerPrint() {
+    if (printed) return;
+    printed = true;
+    try {
+      (iframe.contentWindow as dynamic)?.focus();
+      (iframe.contentWindow as dynamic)?.print();
+    } catch (_) {}
+  }
+
+  iframe.onLoad.first.then((_) {
+    Future.delayed(const Duration(milliseconds: 150), triggerPrint);
+  });
+
+  html.document.body?.append(iframe);
+  Future.delayed(const Duration(milliseconds: 600), triggerPrint);
 }
 
 /// In-page print preview entrypoint: opens the high-fidelity printable page preview dialog
@@ -653,14 +679,6 @@ void triggerDischargeSummaryHtmlPrint({
           </div>
         </div>
       </div>
-
-      <script>
-        window.onload = function() {
-          setTimeout(function() {
-            window.print();
-          }, 400);
-        };
-      </script>
     </body>
     </html>
     ''';

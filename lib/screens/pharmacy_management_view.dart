@@ -149,7 +149,7 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
     final match = RegExp(r'^(\d+(?:\.\d+)?)\s*(mg|g|mcg|ml|iu|cap|tab|pcs|piece|tablet|capsule)?s?$').firstMatch(clean) ??
                   RegExp(r'(\d+(?:\.\d+)?)\s*(mg|g|mcg|ml|iu|cap|tab|pcs|piece|tablet|capsule)?s?').firstMatch(clean);
     if (match != null) {
-      return {'value': double.tryParse(match.group(1) ?? '1.0') ?? 1.0, 'unit': match.group(2) ?? 'tab'};
+      return {'value': double.tryParse(match.group(1) ?? '1.0') ?? 1.0, 'unit': match.group(2) ?? ''};
     }
     return null;
   }
@@ -165,19 +165,22 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
   double _getDosageMultiplier(String dosageStr, String medicineName) {
     final dosage = _parseDosageOrStrength(dosageStr);
     if (dosage == null) return 1.0;
-    final isCountUnit = ['cap', 'tab', 'pcs', 'piece', 'tablet', 'capsule'].contains(dosage['unit']);
-    if (isCountUnit) return (dosage['value'] as num).toDouble();
+    final unit = (dosage['unit'] ?? '').toString();
+    final val = (dosage['value'] as num).toDouble();
+    final isCountUnit = ['cap', 'tab', 'pcs', 'piece', 'tablet', 'capsule'].contains(unit);
+    if (isCountUnit) return val;
     final medStrength = _parseStrengthFromName(medicineName);
     if (medStrength == null) return 1.0;
+    final effectiveUnit = unit.isEmpty ? (medStrength['unit'] as String) : unit;
     double norm(double v, String u) { if (u == 'g') return v * 1000; if (u == 'mcg') return v / 1000; return v; }
     final weightUnits = ['mg', 'g', 'mcg'];
-    if (weightUnits.contains(dosage['unit']) && weightUnits.contains(medStrength['unit'])) {
-      final nd = norm((dosage['value'] as num).toDouble(), dosage['unit'] as String);
+    if (weightUnits.contains(effectiveUnit) && weightUnits.contains(medStrength['unit'])) {
+      final nd = norm(val, effectiveUnit);
       final nm = norm((medStrength['value'] as num).toDouble(), medStrength['unit'] as String);
       if (nm > 0) return nd / nm;
-    } else if (dosage['unit'] == medStrength['unit']) {
+    } else if (effectiveUnit == medStrength['unit']) {
       final vm = (medStrength['value'] as num).toDouble();
-      if (vm > 0) return (dosage['value'] as num).toDouble() / vm;
+      if (vm > 0) return val / vm;
     }
     return 1.0;
   }
@@ -302,10 +305,13 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
       if (response.statusCode == 200 && body['success'] == true) {
         if (!mounted) return;
         final alerts = List<dynamic>.from(body['alerts'] ?? []);
+        final bool hasInvoice = body['invoice_id'] != null;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(alerts.isNotEmpty
               ? 'Dispensed! ⚠️ ${alerts.first}'
-              : '✅ Prescription dispensed successfully!'),
+              : (hasInvoice
+                  ? '✅ Prescription dispensed & Pharmacy bill generated!'
+                  : '✅ Prescription dispensed successfully!')),
           backgroundColor: alerts.isNotEmpty ? Colors.orange : Colors.green,
           duration: const Duration(seconds: 4),
         ));
