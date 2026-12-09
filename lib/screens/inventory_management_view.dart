@@ -560,8 +560,8 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                           hint: 'Select supply category',
                           value: category,
                           dropdownItems: Provider.of<AuthProvider>(context, listen: false).user?.role == 'Pharmacy'
-                              ? const ['Medicine', 'ICU Consumable', 'Surgical Item']
-                              : const ['Medicine', 'ICU Consumable', 'Surgical Item', 'Food Stock'],
+                              ? const ['Medicine', 'ICU Consumable', 'Surgical Item', 'Implant']
+                              : const ['Medicine', 'ICU Consumable', 'Surgical Item', 'Implant', 'Food Stock'],
                           onChanged: (val) {
                             if (val != null) {
                               setD(() {
@@ -1855,6 +1855,8 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         return Icons.monitor_heart;
       case 'Surgical Item':
         return Icons.healing;
+      case 'Implant':
+        return Icons.hardware_outlined;
       case 'Food Stock':
         return Icons.restaurant;
       default:
@@ -1870,6 +1872,8 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
         return Colors.purple;
       case 'Surgical Item':
         return Colors.teal;
+      case 'Implant':
+        return const Color(0xFFEA580C);
       case 'Food Stock':
         return Colors.orange;
       default:
@@ -1915,8 +1919,8 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: (Provider.of<AuthProvider>(context, listen: false).user?.role == 'Pharmacy'
-                      ? const ['All', 'Medicine', 'ICU Consumable', 'Surgical Item']
-                      : const ['All', 'Medicine', 'ICU Consumable', 'Surgical Item', 'Food Stock'])
+                      ? const ['All', 'Medicine', 'ICU Consumable', 'Surgical Item', 'Implant']
+                      : const ['All', 'Medicine', 'ICU Consumable', 'Surgical Item', 'Implant', 'Food Stock'])
                   .map((cat) {
                 final isSelected = _selectedCategory == cat;
                 return Padding(

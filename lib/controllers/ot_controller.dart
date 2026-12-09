@@ -10,10 +10,11 @@ import '../config/api_config.dart';
 class OtController {
   String get baseUrl => ApiEndpoints.baseUrl;
 
-  /// Fetch all OT Cases from the database
-  Future<List<OtCase>> fetchOtCases() async {
+  /// Fetch OT Cases from the database (optionally filtered by patientId)
+  Future<List<OtCase>> fetchOtCases({int? patientId}) async {
     try {
-      final response = await ApiService.get('$baseUrl/ot/cases');
+      final query = patientId != null ? '?patient_id=$patientId' : '';
+      final response = await ApiService.get('$baseUrl/ot/cases$query');
       if (response.statusCode != 200) {
         throw Exception('Failed to fetch OT cases');
       }
@@ -28,6 +29,20 @@ class OtController {
     } catch (e) {
       print('Error in fetchOtCases: $e');
       rethrow;
+    }
+  }
+
+  /// Fetch raw OT case maps for a patient (used by IPD recovery handover view)
+  Future<List<Map<String, dynamic>>> fetchPatientOtCasesRaw(int patientId) async {
+    try {
+      final response = await ApiService.get('$baseUrl/ot/cases?patient_id=$patientId');
+      if (response.statusCode != 200) return [];
+      final body = jsonDecode(response.body);
+      if (body['success'] != true) return [];
+      final List data = body['data'] ?? [];
+      return data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
     }
   }
 
@@ -248,11 +263,15 @@ class OtController {
     }
   }
 
-  /// Parse dictation text into structured section and fields
-  Future<Map<String, dynamic>> parseDictation(String dictationText) async {
+  /// Parse dictation text into structured section and fields (Steps 6 & 7)
+  Future<Map<String, dynamic>> parseDictation(
+    String dictationText, {
+    String? targetSection,
+  }) async {
     try {
       final response = await ApiService.post('$baseUrl/ot/dictate', {
         'dictationText': dictationText,
+        if (targetSection != null) 'targetSection': targetSection,
       });
       if (response.statusCode != 200) {
         final body = jsonDecode(response.body);

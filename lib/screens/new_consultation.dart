@@ -21,6 +21,7 @@ import '../services/media_service.dart';
 import '../widgets/document_view_dialog.dart';
 import '../widgets/consultation_documents_view.dart';
 import '../utils/unsaved_changes_helper.dart';
+import '../utils/vitals_validator.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../services/live_speech_service.dart';
@@ -2398,10 +2399,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                 controller: systolicCtrl,
                                 keyboardType: TextInputType.number,
                                 autovalidateMode: AutovalidateMode.onUserInteraction,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(3),
-                                ],
+                                inputFormatters: VitalsValidator.sysFormatters,
                                 decoration: InputDecoration(
                                   labelText: 'Systolic (e.g. 120)',
                                   hintText: '90 - 300',
@@ -2431,18 +2429,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                                 ),
                                 validator: (v) {
-                                  final val = v?.trim() ?? '';
-                                  if (val.isEmpty) {
-                                    if (diastolicCtrl.text.trim().isNotEmpty) {
-                                      return 'Systolic is required when Diastolic is given';
-                                    }
-                                    return null;
+                                  if ((v?.trim() ?? '').isEmpty &&
+                                      diastolicCtrl.text.trim().isNotEmpty) {
+                                    return 'Systolic is required when Diastolic is given';
                                   }
-                                  final num = int.tryParse(val);
-                                  if (num == null || num < 90 || num > 300) {
-                                    return 'Enter 90 - 300 mmHg';
-                                  }
-                                  return null;
+                                  return VitalsValidator.validateSystolic(v);
                                 },
                               ),
                             ),
@@ -2452,10 +2443,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                 controller: diastolicCtrl,
                                 keyboardType: TextInputType.number,
                                 autovalidateMode: AutovalidateMode.onUserInteraction,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(3),
-                                ],
+                                inputFormatters: VitalsValidator.diaFormatters,
                                 decoration: InputDecoration(
                                   labelText: 'Diastolic (e.g. 80)',
                                   hintText: '50 - 180',
@@ -2485,22 +2473,14 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                                 ),
                                 validator: (v) {
-                                  final val = v?.trim() ?? '';
-                                  if (val.isEmpty) {
-                                    if (systolicCtrl.text.trim().isNotEmpty) {
-                                      return 'Diastolic is required when Systolic is given';
-                                    }
-                                    return null;
+                                  if ((v?.trim() ?? '').isEmpty &&
+                                      systolicCtrl.text.trim().isNotEmpty) {
+                                    return 'Diastolic is required when Systolic is given';
                                   }
-                                  final num = int.tryParse(val);
-                                  if (num == null || num < 50 || num > 180) {
-                                    return 'Enter 50 - 180 mmHg';
-                                  }
-                                  final sysVal = int.tryParse(systolicCtrl.text.trim());
-                                  if (sysVal != null && num >= sysVal) {
-                                    return 'Must be less than Systolic';
-                                  }
-                                  return null;
+                                  return VitalsValidator.validateDiastolic(
+                                    v,
+                                    systolicText: systolicCtrl.text,
+                                  );
                                 },
                               ),
                             ),
@@ -2520,10 +2500,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           controller: sugarCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-                            LengthLimitingTextInputFormatter(6),
-                          ],
+                          inputFormatters: VitalsValidator.sugarFormatters,
                           decoration: InputDecoration(
                             labelText: 'Random / Fasting Blood Sugar',
                             hintText: '30 - 600',
@@ -2552,15 +2529,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             ),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           ),
-                          validator: (v) {
-                            final val = v?.trim() ?? '';
-                            if (val.isEmpty) return null;
-                            final num = double.tryParse(val);
-                            if (num == null || num < 30 || num > 600) {
-                              return 'Enter 30 - 600 mg/dL';
-                            }
-                            return null;
-                          },
+                          validator: (v) => VitalsValidator.validateSugar(v),
                         ),
                         const SizedBox(height: 16),
                         const Text(
@@ -2576,10 +2545,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           controller: tempCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-                            LengthLimitingTextInputFormatter(5),
-                          ],
+                          inputFormatters: VitalsValidator.tempFormatters,
                           decoration: InputDecoration(
                             labelText: 'Temperature',
                             hintText: '90 - 115',
@@ -2608,15 +2574,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             ),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           ),
-                          validator: (v) {
-                            final val = v?.trim() ?? '';
-                            if (val.isEmpty) return null;
-                            final num = double.tryParse(val);
-                            if (num == null || num < 90 || num > 115) {
-                              return 'Enter 90 - 115 °F';
-                            }
-                            return null;
-                          },
+                          validator: (v) => VitalsValidator.validateTemperature(v),
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -2639,10 +2597,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                     controller: pulseCtrl,
                                     keyboardType: TextInputType.number,
                                     autovalidateMode: AutovalidateMode.onUserInteraction,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(3),
-                                    ],
+                                    inputFormatters: VitalsValidator.pulseFormatters,
                                     decoration: InputDecoration(
                                       labelText: 'Pulse (e.g. 72)',
                                       hintText: '40 - 200',
@@ -2671,15 +2626,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                       ),
                                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                                     ),
-                                    validator: (v) {
-                                      final val = v?.trim() ?? '';
-                                      if (val.isEmpty) return null;
-                                      final num = int.tryParse(val);
-                                      if (num == null || num < 40 || num > 200) {
-                                        return 'Enter 40 - 200 bpm';
-                                      }
-                                      return null;
-                                    },
+                                    validator: (v) => VitalsValidator.validatePulse(v),
                                   ),
                                 ],
                               ),
@@ -2702,10 +2649,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                     controller: painScoreCtrl,
                                     keyboardType: TextInputType.number,
                                     autovalidateMode: AutovalidateMode.onUserInteraction,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(2),
-                                    ],
+                                    inputFormatters: VitalsValidator.painFormatters,
                                     decoration: InputDecoration(
                                       labelText: 'Pain Score (0 - 10)',
                                       hintText: '0 - 10',
@@ -2734,15 +2678,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                       ),
                                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                                     ),
-                                    validator: (v) {
-                                      final val = v?.trim() ?? '';
-                                      if (val.isEmpty) return null;
-                                      final num = int.tryParse(val);
-                                      if (num == null || num < 0 || num > 10) {
-                                        return 'Enter 0 - 10';
-                                      }
-                                      return null;
-                                    },
+                                    validator: (v) => VitalsValidator.validatePainScore(v),
                                   ),
                                 ],
                               ),

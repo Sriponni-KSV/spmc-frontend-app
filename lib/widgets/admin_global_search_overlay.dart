@@ -522,7 +522,7 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
                                 hintText: context.tr(
                                   'search_admin_global_placeholder',
                                   fallback:
-                                      'Search modules, IPD beds, staff, patients (e.g. IPD Beds, Rice, Doctor)...',
+                                      'Search modules, master catalogs, staff, or patients (e.g. IPD Beds, Doctor)...',
                                 ),
                                 hintStyle: const TextStyle(
                                   color: AppTheme.textSecondaryColor,
@@ -598,6 +598,35 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
                                   ),
                                 ],
                               ),
+                            ),
+                          ),
+
+                        if (query.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AppTheme.primaryColor.withValues(alpha: 0.18),
+                              ),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.info_outline_rounded, size: 16, color: AppTheme.primaryColor),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Quickly jump to Admin modules, Master Catalogs, Staff profiles, or Patient records.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textPrimaryColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
 

@@ -12,6 +12,7 @@ class WhoSurgicalSafetyChecklistWidget extends StatefulWidget {
   final bool isMobile;
   final String currentUser;
   final bool isPopup;
+  final int initialStageIndex;
   final Function(OtCase updatedCase)? onChecklistUpdated;
 
   const WhoSurgicalSafetyChecklistWidget({
@@ -20,6 +21,7 @@ class WhoSurgicalSafetyChecklistWidget extends StatefulWidget {
     required this.isMobile,
     required this.currentUser,
     this.isPopup = false,
+    this.initialStageIndex = 0,
     this.onChecklistUpdated,
   }) : super(key: key);
 
@@ -42,7 +44,11 @@ class _WhoSurgicalSafetyChecklistWidgetState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialStageIndex.clamp(0, 2),
+    );
     _checklist = Map<String, dynamic>.from(widget.otCase.whoChecklist);
     _initialChecklistJson = jsonEncode(_checklist);
   }
@@ -54,6 +60,12 @@ class _WhoSurgicalSafetyChecklistWidgetState
   @override
   void didUpdateWidget(covariant WhoSurgicalSafetyChecklistWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.initialStageIndex != oldWidget.initialStageIndex) {
+      final target = widget.initialStageIndex.clamp(0, 2);
+      if (_tabController.index != target) {
+        _tabController.animateTo(target);
+      }
+    }
     if (widget.otCase.whoChecklist != oldWidget.otCase.whoChecklist) {
       setState(() {
         _checklist = Map<String, dynamic>.from(widget.otCase.whoChecklist);

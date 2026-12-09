@@ -35,6 +35,7 @@ import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
 import 'my_attendance_view.dart';
 import '../widgets/consultation_documents_view.dart';
+import '../widgets/document_view_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/unsaved_changes_helper.dart';
 import '../utils/modal_history_helper.dart';
@@ -975,7 +976,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } else if (index == 4) {
       context.go(AppRoutes.doctorOt);
     } else if (index == 5) {
-      context.go(AppRoutes.doctorDictation);
+      context.go(AppRoutes.doctorOt);
     } else if (index == 6) {
       context.go(AppRoutes.doctorLabReports);
     } else if (index == 7) {
@@ -2609,24 +2610,57 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                           ],
-                          if (isCompleted && labReq['attachment_url'] != null && labReq['attachment_url'].toString().isNotEmpty) ...[
+                          if (isCompleted &&
+                              labReq['attachment_url'] != null &&
+                              labReq['attachment_url'].toString().trim().isNotEmpty) ...[
                             const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Icon(Icons.attach_file, size: 12, color: Colors.red),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    'Report: ${labReq['attachment_url']}',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.black87,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
+                            Builder(
+                              builder: (_) {
+                                final rawAtt = labReq['attachment_url'].toString().trim();
+                                final lowerAtt = rawAtt.toLowerCase();
+                                final isRealUrl = lowerAtt.startsWith('http://') ||
+                                    lowerAtt.startsWith('https://') ||
+                                    lowerAtt.startsWith('/assets/') ||
+                                    lowerAtt.startsWith('/api/');
+                                final lastSeg = Uri.tryParse(rawAtt)?.pathSegments.lastOrNull ?? rawAtt;
+                                final displayName = isRealUrl
+                                    ? (lastSeg.toLowerCase() == 'pdf'
+                                        ? '${(labReq['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${labReq['id'] ?? ''}.pdf'
+                                        : lastSeg.replaceFirst(RegExp(r'^\d{10,}_'), ''))
+                                    : rawAtt;
+                                return InkWell(
+                                  onTap: isRealUrl
+                                      ? () => showDocumentViewer(
+                                            context,
+                                            rawAtt,
+                                            '${labReq['test_name'] ?? 'Lab'} Report',
+                                            fileName: displayName,
+                                          )
+                                      : null,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.attach_file,
+                                        size: 12,
+                                        color: isRealUrl ? AppTheme.primaryColor : Colors.red,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          isRealUrl ? 'View Report: $displayName' : 'Report: $displayName',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: isRealUrl ? AppTheme.primaryColor : Colors.black87,
+                                            decoration: isRealUrl ? TextDecoration.underline : null,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
                           ],
                         ],
@@ -5459,7 +5493,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         } else if (index == 4) {
           context.go(AppRoutes.doctorOt);
         } else if (index == 5) {
-          context.go(AppRoutes.doctorDictation);
+          context.go(AppRoutes.doctorOt);
         } else if (index == 6) {
           context.go(AppRoutes.doctorLabReports);
         } else if (index == 7) {
@@ -5547,7 +5581,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
         final bool isCompact = width < 520;
-        final bool isMedium = width < 850;
 
         return Row(
           children: [
@@ -5668,27 +5701,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 },
               ),
-
-            // Help & Share on larger screens
-            if (!isMedium && !isMobile) ...[
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.help_outline, color: AppTheme.textSecondaryColor),
-                onPressed: () {},
-                tooltip: context.tr('help', fallback: 'Help'),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () {},
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  minimumSize: const Size(70, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: Text(context.tr('share', fallback: 'Share'), style: const TextStyle(fontSize: 13)),
-              ),
-            ],
 
             if (!isCompact) const SizedBox(width: 12),
             AppTopBarActions(
@@ -8902,20 +8914,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const SizedBox(height: 4),
                             Text(req['remarks'], style: const TextStyle(fontSize: 12)),
                           ],
-                          if (req['attachment_url'] != null && req['attachment_url'].toString().isNotEmpty) ...[
+                          if (req['attachment_url'] != null &&
+                              req['attachment_url'].toString().trim().isNotEmpty) ...[
                             const SizedBox(height: 12),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.picture_as_pdf, color: Colors.red, size: 16),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Report Document: ${req['attachment_url']}',
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                            Builder(
+                              builder: (_) {
+                                final rawAtt = req['attachment_url'].toString().trim();
+                                final lowerAtt = rawAtt.toLowerCase();
+                                final isRealUrl = lowerAtt.startsWith('http://') ||
+                                    lowerAtt.startsWith('https://') ||
+                                    lowerAtt.startsWith('/assets/') ||
+                                    lowerAtt.startsWith('/api/');
+                                final lastSeg = Uri.tryParse(rawAtt)?.pathSegments.lastOrNull ?? rawAtt;
+                                final displayName = isRealUrl
+                                    ? (lastSeg.toLowerCase() == 'pdf'
+                                        ? '${(req['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${req['id'] ?? ''}.pdf'
+                                        : lastSeg.replaceFirst(RegExp(r'^\d{10,}_'), ''))
+                                    : rawAtt;
+                                return InkWell(
+                                  onTap: isRealUrl
+                                      ? () => showDocumentViewer(
+                                            context,
+                                            rawAtt,
+                                            '${req['test_name'] ?? 'Lab'} Report',
+                                            fileName: displayName,
+                                          )
+                                      : null,
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.picture_as_pdf,
+                                        color: isRealUrl ? AppTheme.primaryColor : Colors.red,
+                                        size: 16,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          isRealUrl
+                                              ? 'Report Document: $displayName (Click to View)'
+                                              : 'Report Document: $displayName',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: isRealUrl ? AppTheme.primaryColor : null,
+                                            decoration: isRealUrl ? TextDecoration.underline : null,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
                           ],
                         ],

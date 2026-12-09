@@ -174,6 +174,136 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  void clearError() {
+    if (_errorMessage != null || _errorCode != null) {
+      _errorMessage = null;
+      _errorCode = null;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> patientLogin({
+    required String identifier,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _errorCode = null;
+    notifyListeners();
+
+    try {
+      final user = await _authController.patientLogin(
+        identifier: identifier,
+        password: password,
+      );
+
+      if (user != null) {
+        _user = user;
+        await TokenService.saveUser(jsonEncode(user.toJson()));
+        startPermissionWatcher();
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      } else {
+        _errorMessage = 'Patient login failed.';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+    } on RequiresPatientPortalSetupException {
+      _isLoading = false;
+      notifyListeners();
+      rethrow;
+    } on NetworkException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> patientActivate({
+    required String patientId,
+    required String phone,
+    required String password,
+    String? email,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _errorCode = null;
+    notifyListeners();
+
+    try {
+      final user = await _authController.patientActivate(
+        patientId: patientId,
+        phone: phone,
+        password: password,
+        email: email,
+      );
+
+      if (user != null) {
+        _user = user;
+        await TokenService.saveUser(jsonEncode(user.toJson()));
+        startPermissionWatcher();
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      }
+      _errorMessage = 'Account activation failed.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } on NetworkException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<String?> patientResetPassword({
+    required String patientId,
+    required String phone,
+    required String name,
+    required String newPassword,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final msg = await _authController.patientResetPassword(
+        patientId: patientId,
+        phone: phone,
+        name: name,
+        newPassword: newPassword,
+      );
+      _isLoading = false;
+      notifyListeners();
+      return msg;
+    } on NetworkException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<bool> resetPassword({
     required String email,
     required String newPassword,

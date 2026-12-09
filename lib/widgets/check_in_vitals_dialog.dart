@@ -4,6 +4,7 @@ import '../utils/app_theme.dart';
 import '../models/appointment_model.dart';
 import '../controllers/appointment_controller.dart';
 import '../utils/date_formatter.dart';
+import '../utils/vitals_validator.dart';
 
 class CheckInVitalsDialog extends StatefulWidget {
   final AppointmentModel appointment;
@@ -775,22 +776,12 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       suffixText: 'mmHg',
       isRequired: true,
       keyboardType: TextInputType.number,
-      formatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(3),
-      ],
-      validator: (val) {
-        final text = val?.trim() ?? '';
-        if (_validateForWaiting && text.isEmpty) {
-          return 'Systolic BP is required to move to Waiting';
-        }
-        if (text.isEmpty) return null;
-        final n = int.tryParse(text);
-        if (n == null || n < 90 || n > 300) {
-          return 'Valid: 90 - 300 mmHg';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.sysFormatters,
+      validator: (val) => VitalsValidator.validateSystolic(
+        val,
+        required: _validateForWaiting,
+        requiredMessage: 'Systolic BP is required to move to Waiting',
+      ),
     );
   }
 
@@ -801,18 +792,11 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       hintText: 'e.g. 80',
       suffixText: 'mmHg',
       keyboardType: TextInputType.number,
-      formatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(3),
-      ],
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return null;
-        final n = int.tryParse(val.trim());
-        if (n == null || n < 50 || n > 180) {
-          return 'Valid: 50 - 180 mmHg';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.diaFormatters,
+      validator: (val) => VitalsValidator.validateDiastolic(
+        val,
+        systolicText: _systolicCtrl.text,
+      ),
     );
   }
 
@@ -824,22 +808,12 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       suffixText: '°F',
       isRequired: true,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      formatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-        LengthLimitingTextInputFormatter(5),
-      ],
-      validator: (val) {
-        final text = val?.trim() ?? '';
-        if (_validateForWaiting && text.isEmpty) {
-          return 'Temperature is required to move to Waiting';
-        }
-        if (text.isEmpty) return null;
-        final n = double.tryParse(text);
-        if (n == null || n < 90 || n > 115) {
-          return 'Valid: 90.0 - 115.0 °F';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.tempFormatters,
+      validator: (val) => VitalsValidator.validateTemperature(
+        val,
+        required: _validateForWaiting,
+        requiredMessage: 'Temperature is required to move to Waiting',
+      ),
     );
   }
 
@@ -850,18 +824,8 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       hintText: 'e.g. 72',
       suffixText: 'bpm',
       keyboardType: TextInputType.number,
-      formatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(3),
-      ],
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return null;
-        final n = int.tryParse(val.trim());
-        if (n == null || n < 40 || n > 200) {
-          return 'Valid: 40 - 200 bpm';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.pulseFormatters,
+      validator: (val) => VitalsValidator.validatePulse(val),
     );
   }
 
@@ -872,18 +836,8 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       hintText: 'e.g. 98',
       suffixText: '%',
       keyboardType: TextInputType.number,
-      formatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(3),
-      ],
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return null;
-        final n = int.tryParse(val.trim());
-        if (n == null || n < 50 || n > 100) {
-          return 'Valid: 50 - 100 %';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.spo2Formatters,
+      validator: (val) => VitalsValidator.validateSpo2(val),
     );
   }
 
@@ -894,18 +848,8 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       hintText: 'e.g. 110',
       suffixText: 'mg/dL',
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      formatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-        LengthLimitingTextInputFormatter(5),
-      ],
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return null;
-        final n = double.tryParse(val.trim());
-        if (n == null || n < 30 || n > 600) {
-          return 'Valid: 30 - 600 mg/dL';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.sugarFormatters,
+      validator: (val) => VitalsValidator.validateSugar(val),
     );
   }
 
@@ -916,18 +860,8 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       hintText: 'e.g. 170',
       suffixText: 'cm',
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      formatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-        LengthLimitingTextInputFormatter(5),
-      ],
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return null;
-        final n = double.tryParse(val.trim());
-        if (n == null || n < 30 || n > 300) {
-          return 'Valid: 30 - 300 cm';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.heightFormatters,
+      validator: (val) => VitalsValidator.validateHeight(val),
     );
   }
 
@@ -938,18 +872,8 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
       hintText: 'e.g. 68.5',
       suffixText: 'kg',
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      formatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
-        LengthLimitingTextInputFormatter(5),
-      ],
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return null;
-        final n = double.tryParse(val.trim());
-        if (n == null || n < 0.5 || n > 500) {
-          return 'Valid: 0.5 - 500 kg';
-        }
-        return null;
-      },
+      formatters: VitalsValidator.weightFormatters,
+      validator: (val) => VitalsValidator.validateWeight(val),
     );
   }
 

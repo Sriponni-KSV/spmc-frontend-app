@@ -8,6 +8,7 @@ import '../core/routes/route_constants.dart';
 import '../utils/logout_helper.dart';
 import '../utils/app_theme.dart';
 import '../controllers/ipd_controller.dart';
+import '../controllers/ot_controller.dart';
 import '../controllers/nurse_shift_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../providers/auth_provider.dart';
@@ -17,6 +18,7 @@ import '../services/api_service.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../config/api_config.dart';
 import '../utils/app_localizations.dart';
+import '../utils/vitals_validator.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../widgets/tpr_charts_widget.dart';
 import '../widgets/ipd_mar_widget.dart';
@@ -45,6 +47,7 @@ class IPDPatientDetailPage extends StatefulWidget {
 class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     with TickerProviderStateMixin {
   final IpdController _ipdController = IpdController();
+  final OtController _otController = OtController();
   static int _activeDoctorTabIndex = 0;
   static int _activeNurseTabIndex = 0;
   late TabController _tabController;
@@ -78,6 +81,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   List<Map<String, dynamic>> _labOrders = [];
   List<Map<String, dynamic>> _fluidRecords = [];
   Map<String, dynamic> _fluidSummary = {};
+  List<Map<String, dynamic>> _otRecoveryCases = [];
   List<String> _medicineCatalog = [];
   final Set<int> _expandedLabOrderIds = {};
   bool _hasCheckedInitialShift = false;
@@ -312,6 +316,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     }
 
     try {
+      final int? patientId = int.tryParse((_admissionData['patient_id'] ?? '').toString());
       final futures = await Future.wait([
         _ipdController.fetchPrescriptions(admissionId),
         _ipdController.fetchMedicationLogs(admissionId),
@@ -320,6 +325,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         _ipdController.fetchProgressNotes(admissionId),
         _ipdController.fetchLabOrders(admissionId),
         _ipdController.fetchFluidBalance(admissionId),
+        patientId != null ? _otController.fetchPatientOtCasesRaw(patientId) : Future.value(<Map<String, dynamic>>[]),
       ]);
 
       if (mounted) {
@@ -333,6 +339,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
           final fluidData = futures[6] is Map ? Map<String, dynamic>.from(futures[6] as Map) : <String, dynamic>{};
           _fluidRecords = List<Map<String, dynamic>>.from((fluidData['records'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
           _fluidSummary = Map<String, dynamic>.from(fluidData['summary'] as Map? ?? {});
+          _otRecoveryCases = (futures[7] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
           _isLoading = false;
         });
       }
@@ -1086,7 +1093,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
       case 4:
         return AppRoutes.doctorOt;
       case 5:
-        return AppRoutes.doctorDictation;
+        return AppRoutes.doctorOt;
       case 6:
         return AppRoutes.doctorLabReports;
       case 7:
@@ -1820,7 +1827,6 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         builder: (context, constraints) {
           final double width = constraints.maxWidth;
           final bool isCompact = width < 520;
-          final bool isMedium = width < 850;
 
           return Row(
             children: [
@@ -1895,26 +1901,6 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                   ),
                 ),
               ),
-
-              if (isDoctor && !isMedium && !isMobile) ...[
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.help_outline, color: AppTheme.textSecondaryColor),
-                  onPressed: () {},
-                  tooltip: context.tr('help', fallback: 'Help'),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    minimumSize: const Size(70, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: Text(context.tr('share', fallback: 'Share'), style: const TextStyle(fontSize: 13)),
-                ),
-              ],
 
               SizedBox(width: isDoctor ? (isCompact ? 4 : 12) : 8),
               AppTopBarActions(
@@ -2841,11 +2827,160 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                   ],
                 ),
               ),
+              ..._buildOtRecoveryHandoverSection(),
             ],
           ),
         ),
       ),
     );
+  }
+
+  List<String> _parseStringListField(dynamic raw) {
+    if (raw == null) return [];
+    if (raw is List) return raw.map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList();
+    if (raw is String && raw.trim().startsWith('[')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) return decoded.map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList();
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  Map<String, dynamic> _parsePacJsonNotes(dynamic raw) {
+    if (raw == null) return {};
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return {};
+  }
+
+  List<Widget> _buildOtRecoveryHandoverSection() {
+    final relevantCases = _otRecoveryCases.where((c) {
+      final status = (c['status'] ?? '').toString();
+      final dest = (c['transfer_destination'] ?? '').toString().trim();
+      final vitals = _parseStringListField(c['nurse_care_vitals_logs']);
+      final meds = _parseStringListField(c['nurse_medications_administered']);
+      final notes = _parseStringListField(c['doctor_progress_notes']);
+      return status == 'Post-Op Monitoring' ||
+          status == 'OT Case Closed' ||
+          status == 'Surgery Completed' ||
+          dest.isNotEmpty ||
+          vitals.isNotEmpty ||
+          meds.isNotEmpty ||
+          notes.isNotEmpty;
+    }).toList();
+
+    if (relevantCases.isEmpty) return [];
+
+    return [
+      const SizedBox(height: 24),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.pink.shade50.withOpacity(0.45),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.pink.shade100),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.monitor_heart_outlined, color: Colors.pink.shade700, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'OT & PACU Recovery Handover (${relevantCases.length})',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Colors.pink.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...relevantCases.map((c) {
+              final proc = (c['procedure_performed'] ?? c['surgery_type'] ?? 'Surgical Procedure').toString();
+              final status = (c['status'] ?? '').toString();
+              final dest = (c['transfer_destination'] ?? '').toString().trim();
+              final bed = (c['transfer_details'] ?? '').toString().trim();
+              final handover = (c['nursing_handover_notes'] ?? '').toString().trim();
+              final postOpInst = (c['post_op_instructions'] ?? '').toString().trim();
+              final pacData = _parsePacJsonNotes(c['anaesthesia_notes']);
+              final consciousness = (pacData['consciousnessLevel'] ?? '').toString().trim();
+              final painScore = (pacData['painScore'] ?? '').toString().trim();
+              final pacuObs = (pacData['observations'] ?? '').toString().trim();
+              final pacuInst = (pacData['postAnesthesiaInstructions'] ?? '').toString().trim();
+              final vitals = _parseStringListField(c['nurse_care_vitals_logs']);
+              final meds = _parseStringListField(c['nurse_medications_administered']);
+              final docNotes = _parseStringListField(c['doctor_progress_notes']);
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.pink.shade100),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            proc,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.pink.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            status,
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.pink.shade800),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (dest.isNotEmpty)
+                      _buildDetailRow('Recovery Unit', '$dest${bed.isNotEmpty ? " — Bed $bed" : ""}'),
+                    if (consciousness.isNotEmpty || painScore.isNotEmpty)
+                      _buildDetailRow(
+                        'PACU Status',
+                        '${consciousness.isNotEmpty ? "Consciousness: $consciousness" : ""}${consciousness.isNotEmpty && painScore.isNotEmpty ? " | " : ""}${painScore.isNotEmpty ? "Pain: $painScore/10" : ""}',
+                      ),
+                    if (pacuObs.isNotEmpty) _buildDetailRow('PACU Observations', pacuObs),
+                    if (handover.isNotEmpty) _buildDetailRow('Nursing Handover', handover),
+                    if (pacuInst.isNotEmpty) _buildDetailRow('Post-Anesthesia Inst.', pacuInst),
+                    if (postOpInst.isNotEmpty) _buildDetailRow('Post-Op Instructions', postOpInst),
+                    if (vitals.isNotEmpty)
+                      _buildDetailRow('Recovery Vitals', vitals.map((v) => '• $v').join('\n')),
+                    if (meds.isNotEmpty)
+                      _buildDetailRow('Recovery Medications', meds.map((m) => '• $m').join('\n')),
+                    if (docNotes.isNotEmpty)
+                      _buildDetailRow('Doctor Notes', docNotes.map((n) => '• $n').join('\n')),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _buildOverviewTile(String title, String value, IconData icon, {String? subtitle}) {
@@ -3223,13 +3358,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: tempCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: VitalsValidator.tempFormatters,
                           decoration: buildDeco('Temperature', '98.6', '°F'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Temperature is required';
-                            final n = double.tryParse(val.trim());
-                            if (n == null || n < 90.0 || n > 115.0) return 'Valid range: 90.0 - 115.0 °F';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateTemperature(val, required: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -3237,13 +3368,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: pulseCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.pulseFormatters,
                           decoration: buildDeco('Pulse', '72', 'bpm'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Pulse is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 30 || n > 250) return 'Valid range: 30 - 250 bpm';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validatePulse(val, required: true),
                         ),
                       ),
                     ],
@@ -3255,13 +3382,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: respCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.respFormatters,
                           decoration: buildDeco('Respiration', '16', '/min'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Respiration is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 6 || n > 80) return 'Valid range: 6 - 80 /min';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateRespiration(val, required: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -3269,13 +3392,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: spo2Ctrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.spo2Formatters,
                           decoration: buildDeco('SpO2', '98', '%'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'SpO2 is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 50 || n > 100) return 'Valid range: 50 - 100 %';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateSpo2(val, required: true),
                         ),
                       ),
                     ],
@@ -3287,13 +3406,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: sysCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.sysFormatters,
                           decoration: buildDeco('Systolic BP', '120', 'mmHg'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Systolic BP is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 90 || n > 300) return 'Valid range: 90 - 300 mmHg';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateSystolic(val, required: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -3301,15 +3416,13 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: diaCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.diaFormatters,
                           decoration: buildDeco('Diastolic BP', '80', 'mmHg'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Diastolic BP is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 50 || n > 180) return 'Valid range: 50 - 180 mmHg';
-                            final sys = int.tryParse(sysCtrl.text.trim());
-                            if (sys != null && n >= sys) return 'Must be < Systolic BP';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateDiastolic(
+                            val,
+                            systolicText: sysCtrl.text,
+                            required: true,
+                          ),
                         ),
                       ),
                     ],

@@ -16,6 +16,7 @@ import '../../screens/front_desk_dashboard.dart';
 import '../../screens/lab_dashboard.dart';
 import '../../screens/pharmacy_dashboard.dart';
 import '../../screens/ipd_patient_detail_page.dart';
+import '../../screens/patient_portal_screen.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/logout_helper.dart';
 import '../../utils/modal_history_observer.dart';
@@ -121,9 +122,12 @@ class AppRouter {
           'Reception',
           'Lab',
           'Pharmacy',
+          'Patient',
         ];
 
-        if (userRole.isEmpty || !validRoles.contains(userRole)) {
+        if (userRole.isEmpty ||
+            !validRoles.contains(userRole) ||
+            (!AppRoutes.showPatientPortal && userRole == 'Patient')) {
           if (state.matchedLocation != AppRoutes.accessDenied) {
             return AppRoutes.accessDenied;
           }
@@ -152,6 +156,8 @@ class AppRouter {
             return AppRoutes.labDashboard;
           } else if (role == 'Pharmacy') {
             return AppRoutes.pharmacyDashboard;
+          } else if (role == 'Patient') {
+            return AppRoutes.patientDashboard;
           } else if (role == 'Doctor' || role == 'Anaesthetist') {
             return AppRoutes.doctorDashboard;
           } else {
@@ -303,13 +309,14 @@ class AppRouter {
               !currentUser.hasPermission('ot_anaesthesia_pac')) {
             return AppRoutes.doctorDashboard;
           }
-          if (path == AppRoutes.doctorDictation &&
-              !currentUser.hasPermission('ot_surgeries') &&
-              !currentUser.hasPermission('ot_anaesthesia_pac')) {
-            return AppRoutes.doctorDashboard;
+          if (path == AppRoutes.doctorDictation) {
+            if (!currentUser.hasPermission('ot_surgeries') &&
+                !currentUser.hasPermission('ot_anaesthesia_pac')) {
+              return AppRoutes.doctorDashboard;
+            }
+            return AppRoutes.doctorOt;
           }
-          if ((path == AppRoutes.doctorDictation ||
-                  path == AppRoutes.doctorLabReports) &&
+          if (path == AppRoutes.doctorLabReports &&
               userRole == 'Anaesthetist') {
             return AppRoutes.dashboard;
           }
@@ -380,6 +387,11 @@ class AppRouter {
         } else if (path.startsWith('/pharmacy')) {
           final isPharmacy = userRole == 'Pharmacy';
           if (!isPharmacy) {
+            return AppRoutes.dashboard;
+          }
+        } else if (path.startsWith('/patient')) {
+          final isPatient = AppRoutes.showPatientPortal && userRole == 'Patient';
+          if (!isPatient) {
             return AppRoutes.dashboard;
           }
         }
@@ -918,6 +930,7 @@ class AppRouter {
         ),
         GoRoute(
           path: AppRoutes.labAttendance,
+          path: AppRoutes.labSampleTracking,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('lab_dashboard'),
             child: LabDashboardScreen(initialIndex: 6),
@@ -1039,7 +1052,7 @@ class AppRouter {
           path: AppRoutes.doctorDictation,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('doctor_dashboard'),
-            child: DashboardScreen(initialIndex: 4, initialOtTab: 4),
+            child: DashboardScreen(initialIndex: 4),
           ),
         ),
         GoRoute(
@@ -1193,6 +1206,41 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('reception_dashboard'),
             child: FrontDeskDashboardScreen(initialIndex: 7),
+
+        // --- Patient Portal Protected Routes ---
+        GoRoute(
+          path: AppRoutes.patientDashboard,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 0),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientAppointments,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 1),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientPrescriptions,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 2),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientReports,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 3),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientProfile,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 4),
           ),
         ),
       ],

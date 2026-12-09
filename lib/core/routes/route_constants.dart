@@ -112,6 +112,7 @@ class AppRoutes {
   static const String labResources = '/lab/resources';
   static const String labBilling = '/lab/billing';
   static const String labAttendance = '/lab/my-attendance';
+  static const String labSampleTracking = '/lab/sample-tracking';
 
   // Pharmacy Routes
   static const String pharmacyDashboard = '/pharmacy/dashboard';
@@ -119,4 +120,12 @@ class AppRoutes {
   static const String pharmacyProfile = '/pharmacy/profile';
   static const String pharmacyBilling = '/pharmacy/billing';
   static const String pharmacyAttendance = '/pharmacy/my-attendance';
+
+  // Patient Portal Feature Flag & Routes
+  static bool get showPatientPortal => true;
+  static const String patientDashboard = '/patient/dashboard';
+  static const String patientAppointments = '/patient/appointments';
+  static const String patientPrescriptions = '/patient/prescriptions';
+  static const String patientReports = '/patient/reports';
+  static const String patientProfile = '/patient/profile';
 }

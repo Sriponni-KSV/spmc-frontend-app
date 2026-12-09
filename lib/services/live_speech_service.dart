@@ -46,8 +46,14 @@ class LiveSpeechService {
     String lang = 'en-US',
   }) async {
     if (_isListening) {
-      await stopListening();
-      await Future.delayed(const Duration(milliseconds: 60));
+      if (kIsWeb) {
+        _isListening = false;
+        _webSoundSimulationTimer?.cancel();
+        stopWebSpeechRecognition();
+      } else {
+        await stopListening();
+        await Future.delayed(const Duration(milliseconds: 60));
+      }
     }
 
     if (kIsWeb) {

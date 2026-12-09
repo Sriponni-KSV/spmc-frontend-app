@@ -202,10 +202,11 @@ class _LiveClockState extends State<LiveClock> {
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.backgroundColor,
+        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDarkMode ? AppTheme.darkBorderColor : AppTheme.borderColor.withOpacity(0.3),
+          color: isDarkMode ? AppTheme.secondaryColor : AppTheme.primaryColor,
+          width: 1.2,
         ),
       ),
       child: Row(
