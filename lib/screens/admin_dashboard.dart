@@ -3383,53 +3383,56 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               constraints: BoxConstraints(
                 maxWidth: isMobile ? double.infinity : 520,
               ),
-              child: InkWell(
-                onTap: _showSearchOverlay,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppTheme.getCardColor(context),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: AppTheme.getBorderColor(context),
-                      width: 1.2,
+              child: Tooltip(
+                message: 'Global Admin Search — quickly jump to modules, master catalogs, staff, or patients',
+                child: InkWell(
+                  onTap: _showSearchOverlay,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppTheme.getCardColor(context),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AppTheme.getBorderColor(context),
+                        width: 1.2,
+                      ),
+                      boxShadow: isDark
+                          ? []
+                          : [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
                     ),
-                    boxShadow: isDark
-                        ? []
-                        : [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.search,
-                        size: 18,
-                        color: AppTheme.getTextSecondaryColor(context),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.tr(
-                            'search_anything',
-                            fallback: isMobile
-                                ? 'Search modules, beds...'
-                                : 'Search modules, IPD beds, staff, patients (e.g. IPD Beds, Rice, Doctor)...',
-                          ),
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: AppTheme.getTextSecondaryColor(context),
-                          ),
-                          overflow: TextOverflow.ellipsis,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.search,
+                          size: 18,
+                          color: AppTheme.getTextSecondaryColor(context),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.tr(
+                              'search_admin_global_placeholder',
+                              fallback: isMobile
+                                  ? 'Search modules, staff, patients...'
+                                  : 'Search modules, staff, patients, beds (Quick Jump)...',
+                            ),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: AppTheme.getTextSecondaryColor(context),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -6567,7 +6570,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                       dayDate,
                                       currentAlloc: dayAlloc,
                                     );
-                                    if (updated == true && dialogCtx.mounted) {
+                                    if (updated == true && stfCtx.mounted) {
                                       setStfState(() {});
                                     }
                                   },
@@ -6606,7 +6609,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                       dayDate,
                                       currentAlloc: null,
                                     );
-                                    if (updated == true && dialogCtx.mounted) {
+                                    if (updated == true && stfCtx.mounted) {
                                       setStfState(() {});
                                     }
                                   },
@@ -6843,10 +6846,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                             return Card(
                               elevation: 0,
-                              color: hasConflict
-                                  ? AppTheme.dangerColor.withOpacity(0.04)
-                                  : isCurrent
-                                      ? Colors.grey.shade100
+                              color: isCurrent
+                                  ? Colors.grey.shade100
+                                  : hasConflict
+                                      ? Colors.amber.shade50.withOpacity(0.55)
                                       : Colors.transparent,
                               margin: const EdgeInsets.only(bottom: 6),
                               child: InkWell(
@@ -6854,14 +6857,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 onTap: isSaving || isCurrent
                                     ? null
                                     : () async {
-                                        if (hasConflict) {
-                                          setDialogState(() {
-                                            dialogError =
-                                                '${nurse.fullname} is already assigned to ${conflict['ward_type']} Ward (${conflict['shift_name']}) on $dateStr. A staff member cannot be assigned to multiple shifts on the same day.';
-                                          });
-                                          return;
-                                        }
-
                                         setDialogState(() {
                                           isSaving = true;
                                           savingNurseId = nurse.id;
@@ -6869,16 +6864,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         });
 
                                         try {
-                                          await _shiftCtrl.createAllocation(
-                                              nurse.id,
-                                              shiftId,
-                                              ward,
-                                              dateStr);
-                                          if (dialogCtx.mounted) {
-                                            ModalHistoryHelper.skipNextHistoryBack();
-                                            Navigator.pop(dialogCtx, true);
+                                          final created =
+                                              await _shiftCtrl.createAllocation(
+                                            nurse.id,
+                                            shiftId,
+                                            ward,
+                                            dateStr,
+                                          );
+                                          if (mounted) {
+                                            setState(() {
+                                              _rosters.removeWhere(
+                                                (r) =>
+                                                    r['ward_type'] == ward &&
+                                                    r['shift_id'] == shiftId &&
+                                                    (r['allocation_date']
+                                                            ?.toString()
+                                                            .startsWith(dateStr) ??
+                                                        false),
+                                              );
+                                              _rosters.add({
+                                                ...created,
+                                                'nurse_name': nurse.fullname,
+                                                'shift_name':
+                                                    shift['name'] ?? '',
+                                                'start_time':
+                                                    shift['start_time'],
+                                                'end_time': shift['end_time'],
+                                              });
+                                            });
                                           }
                                           await _loadShiftData();
+                                          if (dialogCtx.mounted) {
+                                            ModalHistoryHelper
+                                                .skipNextHistoryBack();
+                                            Navigator.pop(dialogCtx, true);
+                                          }
                                           if (mounted) {
                                             ScaffoldMessenger.of(context)
                                                 .showSnackBar(
@@ -6937,12 +6957,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                               style: TextStyle(
                                                 fontWeight: FontWeight.w600,
                                                 fontSize: 13,
-                                                color: hasConflict
-                                                    ? AppTheme.dangerColor
-                                                    : isCurrent
-                                                        ? Colors.grey.shade600
-                                                        : AppTheme
-                                                            .textPrimaryColor,
+                                                color: isCurrent
+                                                    ? Colors.grey.shade600
+                                                    : AppTheme
+                                                        .textPrimaryColor,
                                               ),
                                             ),
                                             if (isCurrent)
@@ -6954,11 +6972,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                               )
                                             else if (hasConflict)
                                               Text(
-                                                'Busy: ${conflict['ward_type']} Ward (${conflict['shift_name']})',
-                                                style: const TextStyle(
+                                                'Also in: ${conflict['ward_type']} Ward (${conflict['shift_name']}) — Tap to cover',
+                                                style: TextStyle(
                                                     fontSize: 11,
-                                                    color:
-                                                        AppTheme.dangerColor),
+                                                    fontWeight: FontWeight.w500,
+                                                    color: Colors
+                                                        .amber.shade900),
                                               ),
                                           ],
                                         ),
@@ -7332,7 +7351,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             return Card(
                               elevation: 0,
                               color: isAlreadyAssigned
-                                  ? AppTheme.dangerColor.withOpacity(0.04)
+                                  ? Colors.amber.shade50.withOpacity(0.55)
                                   : Colors.transparent,
                               margin: const EdgeInsets.only(bottom: 6),
                               child: InkWell(
@@ -7340,13 +7359,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 onTap: isSaving
                                     ? null
                                     : () async {
-                                        if (isAlreadyAssigned) {
-                                          setDialogState(() {
-                                            dialogError =
-                                                '${nurse.fullname} is already assigned to ${existingRoster['ward_type']} Ward (${existingRoster['shift_name']}) for this week. A staff member cannot be assigned to multiple shifts on the same day.';
-                                          });
-                                          return;
-                                        }
                                         setDialogState(() {
                                           isSaving = true;
                                           savingNurseId = nurse.id;
@@ -7432,7 +7444,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                                   ),
                                                 ),
                                                 child: Text(
-                                                  'Assigned: ${existingRoster['ward_type']} (${existingRoster['shift_name']})',
+                                                  'Also assigned: ${existingRoster['ward_type']} (${existingRoster['shift_name']}) — Tap to cover',
                                                   style: TextStyle(
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.bold,
@@ -11520,7 +11532,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     bool isControlled = false;
     bool isSaving = false;
 
-    final categories = ['Medicine', 'ICU Consumable', 'Surgical Item'];
+    final categories = ['Medicine', 'ICU Consumable', 'Surgical Item', 'Implant'];
     final defaultUnits = [
       'tabs',
       'caps',
@@ -11930,7 +11942,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     bool isControlled = med['is_controlled'] == true;
     bool isSaving = false;
 
-    final categories = ['Medicine', 'ICU Consumable', 'Surgical Item'];
+    final categories = ['Medicine', 'ICU Consumable', 'Surgical Item', 'Implant'];
     if (!categories.contains(selectedCategory)) {
       categories.add(selectedCategory);
     }
@@ -12974,6 +12986,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           ),
                           const SizedBox(width: 8),
                           _buildMedStatChip(
+                            Icons.hardware_outlined,
+                            const Color(0xFFEA580C),
+                            'Implant',
+                            context.tr('med_implant', fallback: 'Implant'),
+                            '${_medicationCatalog.where((m) => m['category'] == 'Implant').length}',
+                          ),
+                          const SizedBox(width: 8),
+                          _buildMedStatChip(
                             Icons.check_circle_outline,
                             AppTheme.secondaryColor,
                             'In Stock',
@@ -13072,6 +13092,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               'Surgical Item',
                               context.tr('med_surgical_item', fallback: 'Surgical Item'),
                               '${_medicationCatalog.where((m) => m['category'] == 'Surgical Item').length}',
+                            ),
+                            const SizedBox(width: 8),
+                            _buildMedStatChip(
+                              Icons.hardware_outlined,
+                              const Color(0xFFEA580C),
+                              'Implant',
+                              context.tr('med_implant', fallback: 'Implant'),
+                              '${_medicationCatalog.where((m) => m['category'] == 'Implant').length}',
                             ),
                             const SizedBox(width: 8),
                             _buildMedStatChip(

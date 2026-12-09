@@ -44,10 +44,9 @@ void printHospitalReceipt({
     final hasOt = otCaseDisplayId != null || otSurgeryType != null;
 
     final rawDate = invoice['created_at'];
-    final dateStr = rawDate != null
-        ? DateFormat(
-            'dd-MM-yyyy hh:mm a',
-          ).format(DateTime.parse(rawDate).toLocal())
+    final parsedDate = rawDate != null ? DateTime.tryParse(rawDate.toString()) : null;
+    final dateStr = parsedDate != null
+        ? DateFormat('dd-MM-yyyy hh:mm a').format(parsedDate.toLocal())
         : DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now());
 
     final totalAmount =
@@ -101,10 +100,9 @@ void printHospitalReceipt({
     final StringBuffer paymentsHtml = StringBuffer();
     for (final p in payments) {
       final pDateRaw = p['payment_date'];
-      final pDate = pDateRaw != null
-          ? DateFormat(
-              'dd-MM-yyyy hh:mm a',
-            ).format(DateTime.parse(pDateRaw).toLocal())
+      final parsedPDate = pDateRaw != null ? DateTime.tryParse(pDateRaw.toString()) : null;
+      final pDate = parsedPDate != null
+          ? DateFormat('dd-MM-yyyy hh:mm a').format(parsedPDate.toLocal())
           : 'N/A';
       final pAmt = double.tryParse((p['amount'] ?? 0).toString()) ?? 0.0;
       final pMode = p['payment_mode'] ?? 'Cash';
@@ -191,7 +189,7 @@ void printHospitalReceipt({
       <style>
         @page {
           size: A4 portrait;
-          margin: 15mm;
+          margin: 0;
         }
         body {
           font-family: 'Segoe UI', Arial, sans-serif;
@@ -351,7 +349,7 @@ void printHospitalReceipt({
         }
         @media print {
           body {
-            padding: 0;
+            padding: 12mm;
             background: none;
           }
           .receipt-card {
@@ -370,7 +368,7 @@ void printHospitalReceipt({
         <table class="header-table">
           <tr>
             <td style="width: 90px; vertical-align: middle;">
-              <img src="/assets/assets/image/full_logo.png" onerror="this.src='assets/image/full_logo.png'; this.onerror=function(){this.src='assets/image/sriPonniLogo.png';};" style="height: 60px; max-width: 85px; object-fit: contain;" alt="SPMC Logo" />
+              <img src="${html.window.location.origin}/assets/assets/image/full_logo.png" onerror="this.src='${html.window.location.origin}/assets/image/full_logo.png'; this.onerror=function(){this.src='${html.window.location.origin}/assets/image/sriPonniLogo.png';};" style="height: 60px; max-width: 85px; object-fit: contain;" alt="SPMC Logo" />
             </td>
             <td style="padding-left: 14px; vertical-align: middle;">
               <div class="hospital-title">SRI PONNI MEDICAL CENTRE</div>
@@ -488,32 +486,24 @@ void _printHtmlInHiddenFrame(BuildContext context, String htmlContent) {
     existingIframe.remove();
   }
 
+  final printableHtml = htmlContent.contains('</body>')
+      ? htmlContent.replaceFirst(
+          '</body>',
+          '<script>window.addEventListener("load", function() { setTimeout(function() { try { window.focus(); window.print(); } catch (e) {} }, 150); });</script></body>',
+        )
+      : htmlContent;
+
   final iframe = html.IFrameElement()
     ..id = '__spmc_print_frame__'
     ..style.position = 'fixed'
-    ..style.right = '0'
-    ..style.bottom = '0'
-    ..style.width = '0'
-    ..style.height = '0'
+    ..style.left = '-9999px'
+    ..style.top = '0'
+    ..style.width = '800px'
+    ..style.height = '1000px'
     ..style.border = '0'
-    ..srcdoc = htmlContent;
-
-  bool printed = false;
-  void triggerPrint() {
-    if (printed) return;
-    printed = true;
-    try {
-      (iframe.contentWindow as dynamic)?.focus();
-      (iframe.contentWindow as dynamic)?.print();
-    } catch (_) {}
-  }
-
-  iframe.onLoad.first.then((_) {
-    Future.delayed(const Duration(milliseconds: 150), triggerPrint);
-  });
+    ..srcdoc = printableHtml;
 
   html.document.body?.append(iframe);
-  Future.delayed(const Duration(milliseconds: 600), triggerPrint);
 }
 
 /// In-page print preview entrypoint: opens the high-fidelity printable page preview dialog

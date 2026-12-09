@@ -612,7 +612,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const AppTopBarActions(
             showClock: false,
-            showSettings: true,
+            showSettings: false,
             showLanguageToggle: false,
           ),
           if (!isMobile) ...[

@@ -2435,15 +2435,17 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.borderColor.withOpacity(0.6)),
+        border: Border.all(color: AppTheme.borderColor.withValues(alpha: 0.6)),
         boxShadow: AppTheme.cardShadow,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
           tilePadding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: 8),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2861,6 +2863,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

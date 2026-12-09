@@ -23,10 +23,14 @@ import '../widgets/who_surgical_safety_checklist_widget.dart';
 import '../widgets/pac_assessment_dialog.dart';
 import '../widgets/ot_theatre_calendar_widget.dart';
 import '../widgets/ot_consumables_implants_widget.dart';
+import '../utils/vitals_validator.dart';
 import 'package:go_router/go_router.dart';
 import '../core/routes/route_constants.dart';
 import '../utils/app_notification.dart';
 import '../utils/modal_history_observer.dart';
+import '../services/bed_sync_service.dart';
+
+part 'ot_management_tail.dart';
 
 
 // --- CUSTOM INPUT FORMATTERS ---
@@ -166,8 +170,8 @@ class OtCase {
   String? postOpInstructions;
   String? followUpRecommendations;
 
-  // Step 9: Recovery / ICU / Ward Transfer
-  String? transferDestination; // Recovery Room, ICU, Ward
+  // Step 9: ICU / Ward Transfer
+  String? transferDestination; // ICU, Ward
   String? transferDetails;
   String? nursingHandoverNotes;
 
@@ -195,6 +199,24 @@ class OtCase {
   });
 }
 
+class _ClosureRequirementIssue {
+  final String sectionTitle;
+  final String tabLabel;
+  final int tabIndex;
+  final int? whoStageIndex;
+  final List<String> missingItems;
+  final String actionLabel;
+
+  const _ClosureRequirementIssue({
+    required this.sectionTitle,
+    required this.tabLabel,
+    required this.tabIndex,
+    this.whoStageIndex,
+    required this.missingItems,
+    required this.actionLabel,
+  });
+}
+
 class OTManagementScreen extends StatefulWidget {
   final bool isMobile;
   final OtCase? initialSelectedCase;
@@ -206,8 +228,13 @@ class OTManagementScreen extends StatefulWidget {
 }
 
 class _OTManagementScreenState extends State<OTManagementScreen> {
+  void _rebuildState(VoidCallback fn) => setState(fn);
   int _activeTab = 0; // 0: Dashboard, 1: Active Cases, 2: Completed Cases, 3: New Request
   int _previousTab = 0;
+  int _workspaceTabIndex = 0;
+  int _workspaceNavNonce = 0;
+  int _whoInitialStageIndex = 0;
+  String? _lastPopulatedCaseId;
   List<OtCase> _otCases = [];
   OtCase? _selectedCase;
   final _requestFormKey = GlobalKey<FormState>();
@@ -218,8 +245,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   final _surgeryProcedureFormKey = GlobalKey<FormState>();
   final _anesthesiaPacFormKey = GlobalKey<FormState>();
   final _anesthesiaTabFormKey = GlobalKey<FormState>();
-  final _anesthesiaIntraOpFormKey = GlobalKey<FormState>();
-  final _anesthesiaCompletionFormKey = GlobalKey<FormState>();
   final _postOpNotesFormKey = GlobalKey<FormState>();
   final _transferFormKey = GlobalKey<FormState>();
   final _pacuMonitoringFormKey = GlobalKey<FormState>();
@@ -307,7 +332,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   String _selectedGender = 'Male';
   String _selectedBloodGroup = 'O+';
   final _diagnosisController = TextEditingController();
-  String _selectedSurgeryType = 'Laparoscopic Cholecystectomy';
+  String? _selectedSurgeryType;
   String _selectedPriority = 'Elective';
   DateTime _selectedDate = DateTime.now();
   TimeOfDay _selectedTime = TimeOfDay(hour: (DateTime.now().hour + 1) % 24, minute: 0);
@@ -327,18 +352,15 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   bool _isCheckingConflicts = false;
   bool _nurseTeamTouched = false;
 
-  int _pendingRequestsCount = 0;
+  int _completedCasesCount = 0;
   int _scheduledTodayCount = 0;
   int _activeInSurgeryCount = 0;
   int _recoveryPostOpCount = 0;
   bool _isLoadingStats = false;
-  bool _roleOverride = false;
   bool _openedFromLiveDashboard = false;
   bool _auditTrailAscending = true;
   bool _showPipelineSidebar = true;
   bool _showWorkflowTimeline = true;
-  String _step8RoleFilter = 'All';
-  String _step6RoleFilter = 'All';
 
   // Temporary Inputs for Workflow steps (kept for backward compat)
   final _otRoomController = TextEditingController();
@@ -694,14 +716,52 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     if (widget.initialTab != null) {
       _activeTab = widget.initialTab == 4 ? 0 : widget.initialTab!;
     }
     _loadPatientsAndDoctors();
   }
 
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isEmpty) return;
+    final currentBed = _transferDetailsController.text.trim();
+    bool clearedSelectedBed = false;
+    if (currentBed.isNotEmpty) {
+      final matching = _firstWhereOrNull(
+        live,
+        (b) => (b['bed_number'] ?? '').toString().trim().toLowerCase() == currentBed.toLowerCase(),
+      );
+      final isStillAvail = matching != null &&
+          (matching['status'] ?? '').toString().trim().toLowerCase() == 'available';
+      final ownedByThisCase = _selectedCase != null &&
+          _selectedCase!.status == 'Post-Op Monitoring' &&
+          (_selectedCase!.transferDetails ?? '').trim().toLowerCase() ==
+              currentBed.toLowerCase();
+      if (matching != null && !isStillAvail && !ownedByThisCase) {
+        _transferDetailsController.clear();
+        clearedSelectedBed = true;
+      }
+    }
+    setState(() {
+      _beds = live;
+    });
+    if (clearedSelectedBed) {
+      AppNotification.showWarning(
+        context,
+        'Bed $currentBed was just booked by another user. Please choose another available bed.',
+        atTop: true,
+      );
+    }
+  }
+
   @override
   void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
     if (_activeSpeechController != null) {
       LiveSpeechService().abort();
     }
@@ -761,8 +821,12 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
           return isSameDay && c.status != 'Cancelled' && c.status != 'Rejected';
         }).length;
 
+        final localCompletedCount = _otCases
+            .where((c) => c.status == 'OT Case Closed' || c.status == 'Closed')
+            .length;
+
         setState(() {
-          _pendingRequestsCount = stats['pendingCount'] ?? 0;
+          _completedCasesCount = stats['completedCount'] ?? localCompletedCount;
           _scheduledTodayCount = localTodayCases > 0 ? localTodayCases : (stats['scheduledToday'] ?? 0);
           _activeInSurgeryCount = stats['activeInSurgery'] ?? 0;
           _recoveryPostOpCount = stats['recoveryPostOp'] ?? 0;
@@ -815,9 +879,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
           return isSameDay && c.status != 'Cancelled' && c.status != 'Rejected';
         }).length;
 
+        final localCompletedCount = fetchedCases
+            .where((c) => c.status == 'OT Case Closed' || c.status == 'Closed')
+            .length;
+
         setState(() {
           _otCases = fetchedCases;
-          _pendingRequestsCount = stats['pendingCount'] ?? 0;
+          _completedCasesCount = stats['completedCount'] ?? localCompletedCount;
           _scheduledTodayCount = localTodayCases > 0 ? localTodayCases : (stats['scheduledToday'] ?? 0);
           _activeInSurgeryCount = stats['activeInSurgery'] ?? 0;
           _recoveryPostOpCount = stats['recoveryPostOp'] ?? 0;
@@ -929,6 +997,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       _slotEndTime = null;
     }
     _slotController.text = otCase.surgerySlot ?? '';
+    if (_lastPopulatedCaseId != otCase.id) {
+      _lastPopulatedCaseId = otCase.id;
+      _workspaceTabIndex = 0;
+      _whoInitialStageIndex = 0;
+    }
     // Nursing team: parse CSV from the stored string
     if (otCase.nursingTeam != null && otCase.nursingTeam!.isNotEmpty) {
       _selectedNurseNames = otCase.nursingTeam!.split(',').map((s) => s.trim()).toList();
@@ -1002,9 +1075,21 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     _outcomeController.text = otCase.outcome ?? '';
     _postOpInstController.text = otCase.postOpInstructions ?? '';
     _followUpController.text = otCase.followUpRecommendations ?? '';
-    _selectedTransferDest = (otCase.transferDestination != null && otCase.transferDestination!.isNotEmpty)
-        ? otCase.transferDestination!
-        : '';
+    final rawTransferDest = (otCase.transferDestination ?? '').trim();
+    if (rawTransferDest == 'Recovery Room' ||
+        rawTransferDest == 'ICU' ||
+        rawTransferDest == 'Ward') {
+      _selectedTransferDest = rawTransferDest;
+    } else if (rawTransferDest.toLowerCase().contains('recovery') ||
+        rawTransferDest.toLowerCase() == 'pacu') {
+      _selectedTransferDest = 'Recovery Room';
+    } else if (rawTransferDest.toLowerCase() == 'icu') {
+      _selectedTransferDest = 'ICU';
+    } else if (rawTransferDest.toLowerCase() == 'ward') {
+      _selectedTransferDest = 'Ward';
+    } else {
+      _selectedTransferDest = '';
+    }
     _transferDetailsController.text = otCase.transferDetails ?? '';
     _nursingHandoverController.text = otCase.nursingHandoverNotes ?? '';
 
@@ -1027,12 +1112,56 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     _selectedMedTiming = 'Morning';
   }
 
+  bool _bedMatchesTransferDestination(
+    Map<String, dynamic> bed,
+    String destination,
+  ) {
+    final dest = destination.trim().toLowerCase();
+    if (dest.isEmpty) return false;
+    final bedNum = (bed['bed_number'] ?? '').toString().trim().toUpperCase();
+    final wardType = (bed['ward_type'] ?? '').toString().trim().toLowerCase();
+
+    if (dest.contains('recovery') || dest == 'pacu') {
+      if (wardType.isNotEmpty) {
+        return wardType.contains('recovery') || wardType.contains('pacu');
+      }
+      return bedNum.startsWith('RR') ||
+          bedNum.startsWith('REC') ||
+          bedNum.startsWith('PACU');
+    }
+    if (dest == 'icu') {
+      if (wardType.isNotEmpty) {
+        return wardType.contains('icu') || wardType.contains('intensive');
+      }
+      return bedNum.startsWith('ICU');
+    }
+    if (dest == 'ward') {
+      if (wardType.isNotEmpty) {
+        return !wardType.contains('recovery') &&
+            !wardType.contains('pacu') &&
+            !wardType.contains('icu') &&
+            !wardType.contains('intensive');
+      }
+      return !bedNum.startsWith('RR') &&
+          !bedNum.startsWith('REC') &&
+          !bedNum.startsWith('PACU') &&
+          !bedNum.startsWith('ICU');
+    }
+    return wardType == dest;
+  }
+
   void _selectOtCase(OtCase otCase) {
     setState(() {
       _selectedCase = otCase;
       _populateControllersForCase(otCase);
       _showPipelineSidebar = !widget.isMobile;
     });
+    _ipdController.fetchBeds().then((freshBeds) {
+      if (!mounted) return;
+      setState(() {
+        _beds = freshBeds;
+      });
+    }).catchError((_) {});
   }
 
   void _syncPacUpdate(OtCase targetCase, OtCase updatedCase) {
@@ -1118,6 +1247,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         }
       });
       _loadStats();
+      if (updates.containsKey('transfer_details') ||
+          updates['status'] == 'Post-Op Monitoring' ||
+          updates['status'] == 'OT Case Closed') {
+        BedSyncService.instance.refreshNow();
+      }
     } catch (e) {
       AppNotification.showError(
         context,
@@ -1129,9 +1263,15 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
   void _logAction(OtCase otCase, String action) {
     final user = Provider.of<AuthProvider>(context, listen: false).user;
+    final actorName = (user?.fullname.trim().isNotEmpty == true)
+        ? user!.fullname.trim()
+        : 'Staff';
+    final actorRole = (user?.role.trim().isNotEmpty == true)
+        ? user!.role.trim()
+        : 'Staff';
     final log = AuditLog(
-      actorName: user?.fullname ?? 'System Staff',
-      role: user?.role ?? 'Doctor',
+      actorName: actorName,
+      role: actorRole,
       timestamp: DateTime.now(),
       action: action,
     );
@@ -1160,6 +1300,15 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       AppNotification.showError(
         context,
         'Please select an OT Room.',
+        atTop: true,
+      );
+      return;
+    }
+
+    if (_selectedSurgeryType == null || _selectedSurgeryType!.trim().isEmpty) {
+      AppNotification.showError(
+        context,
+        'Please select a Surgery Type.',
         atTop: true,
       );
       return;
@@ -1384,8 +1533,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     }
 
     final initAuditLog = AuditLog(
-      actorName: user?.fullname ?? 'System Staff',
-      role: user?.role ?? 'Doctor',
+      actorName: (user?.fullname.trim().isNotEmpty == true) ? user!.fullname.trim() : 'Staff',
+      role: (user?.role.trim().isNotEmpty == true) ? user!.role.trim() : 'Staff',
       timestamp: DateTime.now(),
       action: 'Created Surgery Request & Scheduled Case: $_selectedSurgeryType in $_selectedOtRoom (Surgeon: ${_surgeonController.text.trim()}, Assistant: ${_assistantSurgeonController.text.trim()}, Anaesthetist: ${_anaesthetistController.text.trim()}).',
     );
@@ -1401,7 +1550,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       final newCase = await _otController.createOtCase(
         patientDbId: patientDbId,
         diagnosis: _diagnosisController.text.trim(),
-        surgeryType: _selectedSurgeryType,
+        surgeryType: _selectedSurgeryType!.trim(),
         priority: _selectedPriority,
         surgeryDateTime: startDateTime,
         scheduledStartTime: startDateTime,
@@ -1488,7 +1637,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     _currentConflicts = [];
     _selectedGender = 'Male';
     _selectedBloodGroup = 'O+';
-    _selectedSurgeryType = 'General Surgery';
+    _selectedSurgeryType = null;
     _selectedPriority = 'Elective';
     _selectedDate = DateTime.now();
     final now = DateTime.now();
@@ -1725,7 +1874,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     final pacStatus = _selectedRiskLevel == 'High' ? 'High Risk Clearance' : 'Cleared';
     otCase.pacStatus = pacStatus;
     final user = Provider.of<AuthProvider>(context, listen: false).user;
-    otCase.pacClearedBy = user?.fullname ?? 'Anaesthetist';
+    otCase.pacClearedBy = (user?.fullname.trim().isNotEmpty == true) ? user!.fullname.trim() : 'Staff';
     otCase.pacClearedAt = DateTime.now();
     otCase.status = 'Anaesthesia Cleared';
 
@@ -1900,107 +2049,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     return _validateClinicalNotesText(val, 'Notes', required: false);
   }
 
-  void _saveAnesthesiaIntraOpLog(OtCase otCase) {
-    if (!(_anesthesiaIntraOpFormKey.currentState?.validate() ?? true) ||
-        _intraOpBpError != null ||
-        _intraOpPulseError != null ||
-        _intraOpTempError != null ||
-        _intraOpSpo2Error != null) {
-      AppNotification.showError(
-        context,
-        'Cannot record entry: Please correct the invalid anesthesia vitals or drug fields.',
-        atTop: true,
-      );
-      return;
-    }
-    final now = DateTime.now();
-    if (_anesthesiaStartTimeController.text.isEmpty) {
-      _anesthesiaStartTimeController.text = DateFormat('hh:mm a').format(now);
-    }
-
-    final log = IntraOpLog(
-      timestamp: now,
-      bp: _intraOpBpController.text.trim(),
-      pulse: int.tryParse(_intraOpPulseController.text.trim()) ?? 72,
-      temp: double.tryParse(_intraOpTempController.text.trim()) ?? 98.4,
-      spo2: int.tryParse(_intraOpSpo2Controller.text.trim()) ?? 99,
-      medications: '${_intraOpMedsController.text.trim()} (Dosage: ${_intraOpFluidsController.text.trim()})',
-      fluids: '',
-      blood: '',
-      instrumentCount: 0,
-    );
-
-    setState(() {
-      otCase.intraOpLogs.add(log);
-    });
-
-    _logAction(otCase, 'Anaesthetist recorded vital log & drugs (${_intraOpMedsController.text.trim()}).');
-
-    final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
-    pacData['anesthesiaStartTime'] = _anesthesiaStartTimeController.text;
-    pacData['drugsAdministered'] = _intraOpMedsController.text.trim();
-    pacData['drugsDosage'] = _intraOpFluidsController.text.trim();
-    pacData['intraOpComplications'] = _intraOpBloodController.text.trim();
-    otCase.anaesthesiaNotes = jsonEncode(pacData);
-
-    _updateCaseInDb(otCase, {
-      'anaesthesia_notes': otCase.anaesthesiaNotes,
-      'intra_op_logs': otCase.intraOpLogs.map((l) => {
-        'timestamp': l.timestamp.toIso8601String(),
-        'bp': l.bp,
-        'pulse': l.pulse,
-        'temp': l.temp,
-        'spo2': l.spo2,
-        'medications': l.medications,
-        'fluids': l.fluids,
-        'blood': l.blood,
-        'instrumentCount': l.instrumentCount,
-      }).toList(),
-    });
-
-    _intraOpBpController.clear();
-    _intraOpPulseController.clear();
-    _intraOpTempController.clear();
-    _intraOpSpo2Controller.clear();
-    _intraOpMedsController.clear();
-    _intraOpFluidsController.clear();
-    _intraOpBloodController.clear();
-    _anesthesiaIntraOpFormKey.currentState?.reset();
-
-    AppNotification.showSuccess(
-      context,
-      'Anesthesia intra-op monitoring entry recorded.',
-      atTop: true,
-    );
-  }
-
-  void _saveAnaesthesiaCompletion(OtCase otCase) {
-    if (!(_anesthesiaCompletionFormKey.currentState?.validate() ?? true)) {
-      AppNotification.showError(
-        context,
-        'Cannot save report: Please provide valid Anesthesia End Time and Final Anesthesia Notes.',
-        atTop: true,
-      );
-      return;
-    }
-    final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
-    pacData['anesthesiaEndTime'] = _anesthesiaEndTimeController.text.trim();
-    pacData['userNotes'] = _finalAnesthesiaNotesController.text.trim();
-    otCase.anaesthesiaNotes = jsonEncode(pacData);
-
-    _logAction(otCase, 'Anaesthetist recorded anesthesia end time (${pacData['anesthesiaEndTime']}) and final notes.');
-
-    _updateCaseInDb(otCase, {
-      'anaesthesia_notes': otCase.anaesthesiaNotes,
-    });
-
-    AppNotification.showSuccess(
-      context,
-      'Anesthesia completion notes saved.',
-      atTop: true,
-    );
-  }
-
   void _approvePacuTransfer(OtCase otCase) {
     if (!(_pacuMonitoringFormKey.currentState?.validate() ?? true)) {
       AppNotification.showError(
@@ -2010,14 +2058,24 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       );
       return;
     }
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
     final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
     pacData['consciousnessLevel'] = _selectedConsciousness;
     pacData['painScore'] = _selectedPainScore;
     pacData['observations'] = _pacuObservationsController.text.trim();
     pacData['postAnesthesiaInstructions'] = _anaesthesiaNotesController.text.trim();
-    otCase.anaesthesiaNotes = jsonEncode(pacData);
+    pacData['pacuCleared'] = true;
+    pacData['pacuClearedAt'] = DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.now());
+    pacData['pacuClearedBy'] = user?.fullname ?? 'Staff';
 
-    _logAction(otCase, 'Anaesthetist approved transfer to Ward/ICU. Consciousness: $_selectedConsciousness, Pain Score: $_selectedPainScore.');
+    setState(() {
+      otCase.anaesthesiaNotes = jsonEncode(pacData);
+      if (_selectedCase?.id == otCase.id) {
+        _selectedCase = otCase;
+      }
+    });
+
+    _logAction(otCase, 'Post-Op transfer approved to ICU/Ward. Consciousness: $_selectedConsciousness, Pain Score: $_selectedPainScore.');
 
     _updateCaseInDb(otCase, {
       'anaesthesia_notes': otCase.anaesthesiaNotes,
@@ -2025,13 +2083,9 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
     AppNotification.showSuccess(
       context,
-      'PACU transfer approval recorded.',
+      'Transfer approval recorded.',
       atTop: true,
     );
-  }
-
-  Future<void> _anaesthetistCloseCase(OtCase otCase) async {
-    await _completeStep8AndCloseCase(otCase);
   }
 
   void _showMandatoryPacAlert(OtCase otCase, String actionName) {
@@ -2327,7 +2381,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
   String? _validateTransferMandatoryFields() {
     if (_selectedTransferDest.trim().isEmpty) {
-      return 'Please select a Transfer Destination (Recovery Room, ICU, or Ward).';
+      return 'Please select a Transfer Destination (ICU or Ward).';
     }
     if (_transferDetailsController.text.trim().isEmpty) {
       return 'Please select or enter a Bed Number for transfer.';
@@ -2388,7 +2442,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       _populateControllersForCase(otCase);
     });
 
-    _logAction(otCase, 'Saved post-operative notes and advanced to PACU Recovery & Monitoring. Destination: ${otCase.transferDestination}. Status: Post-Op Monitoring.');
+    _logAction(otCase, 'Saved post-operative notes and advanced to Post-Op Monitoring. Destination: ${otCase.transferDestination}. Status: Post-Op Monitoring.');
     
     _updateCaseInDb(otCase, {
       'status': 'Post-Op Monitoring',
@@ -2404,47 +2458,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
     AppNotification.showSuccess(
       context,
-      'Notes saved! Advanced to Step 8: PACU Recovery & Monitoring.',
-      atTop: true,
-    );
-  }
-
-  void _executeTransfer(OtCase otCase) {
-    final transferError = _validateTransferMandatoryFields();
-    if (transferError != null) {
-      AppNotification.showError(
-        context,
-        'Cannot confirm transfer: $transferError',
-        atTop: true,
-      );
-      return;
-    }
-    if (!(_transferFormKey.currentState?.validate() ?? true)) {
-      AppNotification.showError(
-        context,
-        'Cannot confirm transfer: Please correct the invalid fields in Transfer to Recovery / ICU / Ward.',
-        atTop: true,
-      );
-      return;
-    }
-
-    otCase.transferDestination = _selectedTransferDest.trim();
-    otCase.transferDetails = _transferDetailsController.text.trim();
-    otCase.nursingHandoverNotes = _nursingHandoverController.text.trim();
-    otCase.status = 'Post-Op Monitoring';
-
-    _logAction(otCase, 'Transferred patient to ${otCase.transferDestination}. Handover details: ${otCase.nursingHandoverNotes}. Status: Post-Op Monitoring.');
-    
-    _updateCaseInDb(otCase, {
-      'status': 'Post-Op Monitoring',
-      'transfer_destination': otCase.transferDestination,
-      'transfer_details': otCase.transferDetails,
-      'nursing_handover_notes': otCase.nursingHandoverNotes,
-    });
-
-    AppNotification.showSuccess(
-      context,
-      'Patient transferred to ${otCase.transferDestination}. Status: Post-Op Monitoring',
+      'Notes saved! Advanced to Step 8: Post-Op Monitoring.',
       atTop: true,
     );
   }
@@ -2601,6 +2615,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       'anaesthesia_notes': otCase.anaesthesiaNotes,
       'nurse_care_vitals_logs': otCase.nurseCareVitalsLogs,
       'nurse_medications_administered': otCase.nurseMedicationsAdministered,
+      'doctor_progress_notes': otCase.doctorProgressNotes,
     });
 
     await _loadPatientsAndDoctors();
@@ -2618,6 +2633,507 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     }
   }
 
+  List<_ClosureRequirementIssue> _collectIncompleteClosureRequirements(OtCase otCase) {
+    final List<_ClosureRequirementIssue> issues = [];
+
+    Map<String, dynamic> stageMap(String key) {
+      final raw = otCase.whoChecklist[key];
+      return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    }
+
+    List<String> evaluateWhoStage(
+      String stageKey,
+      String stageName,
+      List<MapEntry<String, String>> checks,
+    ) {
+      final data = stageMap(stageKey);
+      if (data['is_completed'] == true) return const [];
+      final missing = <String>[
+        for (final entry in checks)
+          if (data[entry.key] != true) entry.value,
+      ];
+      if (missing.isEmpty) {
+        return ['$stageName items checked — click "Verify & Submit Stage" to finalize'];
+      }
+      return missing;
+    }
+
+    // 1. WHO Safety Checklist — Stage 1: Sign-In
+    final missingSignIn = evaluateWhoStage('sign_in', 'Stage 1: Sign-In', const [
+      MapEntry('patient_confirmed', 'Patient identity, site, procedure & consent confirmed'),
+      MapEntry('site_marked', 'Surgical site marked / Not applicable'),
+      MapEntry('anaesthesia_check_complete', 'Anaesthesia machine & medication check complete'),
+      MapEntry('pulse_oximeter_functioning', 'Pulse oximeter on patient and functioning'),
+      MapEntry('allergy_checked', 'Known allergy assessment verified'),
+      MapEntry('airway_risk_assessed', 'Difficult airway / Aspiration risk assessed'),
+      MapEntry('blood_loss_risk_prepared', 'Blood loss (>500ml) risk & IV/blood prep verified'),
+    ]);
+    if (missingSignIn.isNotEmpty) {
+      issues.add(_ClosureRequirementIssue(
+        sectionTitle: 'WHO Safety Checklist — Stage 1: Sign-In',
+        tabLabel: 'WHO safety',
+        tabIndex: 1,
+        whoStageIndex: 0,
+        missingItems: missingSignIn,
+        actionLabel: 'Go to Sign-In',
+      ));
+    }
+
+    // 2. WHO Safety Checklist — Stage 2: Time-Out
+    final missingTimeOut = evaluateWhoStage('time_out', 'Stage 2: Time-Out', const [
+      MapEntry('team_introduced', 'Team introduction by name and role'),
+      MapEntry('patient_site_procedure_verbalized', 'Patient identity, procedure & incision site verbalized'),
+      MapEntry('antibiotic_prophylaxis_verified', 'Antibiotic prophylaxis within past 60 mins verified'),
+      MapEntry('surgeon_review_done', 'Surgeon critical steps, duration & blood loss review'),
+      MapEntry('anaesthetist_review_done', 'Anaesthetist patient-specific concerns & vitals plan'),
+      MapEntry('nursing_sterility_confirmed', 'Nursing sterility confirmed & equipment ready'),
+      MapEntry('essential_imaging_displayed', 'Essential imaging displayed on monitors'),
+    ]);
+    if (missingTimeOut.isNotEmpty) {
+      issues.add(_ClosureRequirementIssue(
+        sectionTitle: 'WHO Safety Checklist — Stage 2: Time-Out',
+        tabLabel: 'WHO safety',
+        tabIndex: 1,
+        whoStageIndex: 1,
+        missingItems: missingTimeOut,
+        actionLabel: 'Go to Time-Out',
+      ));
+    }
+
+    // 3. WHO Safety Checklist — Stage 3: Sign-Out
+    final missingSignOut = evaluateWhoStage('sign_out', 'Stage 3: Sign-Out', const [
+      MapEntry('procedure_name_recorded', 'Procedure performed verbally confirmed & recorded'),
+      MapEntry('counts_correct', 'Instrument, needle, sponge and gauze counts verified CORRECT'),
+      MapEntry('specimen_labelled', 'Specimen correctly labelled with patient name, ID & site'),
+      MapEntry('equipment_issues_addressed', 'Equipment problems or malfunctions addressed & recorded'),
+      MapEntry('post_op_concerns_reviewed', 'Surgeon, Anaesthetist & Nurse post-op care plan reviewed'),
+    ]);
+    if (missingSignOut.isNotEmpty) {
+      issues.add(_ClosureRequirementIssue(
+        sectionTitle: 'WHO Safety Checklist — Stage 3: Sign-Out',
+        tabLabel: 'WHO safety',
+        tabIndex: 1,
+        whoStageIndex: 2,
+        missingItems: missingSignOut,
+        actionLabel: 'Go to Sign-Out',
+      ));
+    }
+
+    // 4. Pre-Anaesthetic Assessment (PAC Clearance)
+    final isPacCleared = otCase.anaesthesiaCleared ||
+        ['Cleared', 'High Risk Clearance'].contains(otCase.pacStatus);
+    if (!isPacCleared) {
+      final user = Provider.of<AuthProvider>(context, listen: false).user;
+      final role = user?.role ?? 'Doctor';
+      final canEditAnesth =
+          role == 'Anaesthetist' || role == 'Admin' || role == 'Super Admin';
+      issues.add(_ClosureRequirementIssue(
+        sectionTitle: 'Pre-Anaesthetic Assessment (PAC Check)',
+        tabLabel: canEditAnesth ? 'Anaesthesia' : 'PAC check',
+        tabIndex: canEditAnesth ? 3 : 2,
+        missingItems: [
+          'PAC clearance approval pending (Current status: ${otCase.pacStatus})',
+        ],
+        actionLabel: canEditAnesth ? 'Go to Anaesthesia' : 'View PAC Check',
+      ));
+    }
+
+    // 5. Post-Operative Surgeon Notes & ICU/Ward Transfer (Step 7)
+    final missingPostOp = <String>[
+      if ((otCase.operationSummary ?? '').trim().isEmpty)
+        'Operation Summary is missing',
+      if ((otCase.procedurePerformed ?? '').trim().isEmpty)
+        'Procedure Performed is missing',
+      if ((otCase.outcome ?? '').trim().isEmpty)
+        'Surgical Outcome is missing',
+      if ((otCase.postOpInstructions ?? '').trim().isEmpty)
+        'Post-Operative Instructions are missing',
+      if ((otCase.followUpRecommendations ?? '').trim().isEmpty)
+        'Follow-Up Recommendations are missing',
+      if ((otCase.transferDestination ?? '').trim().isEmpty)
+        'Transfer Destination (ICU / Ward) is not selected',
+      if ((otCase.transferDetails ?? '').trim().isEmpty)
+        'Transfer Bed Number is not assigned',
+      if ((otCase.nursingHandoverNotes ?? '').trim().isEmpty)
+        'Nursing Handover Notes are missing',
+    ];
+    if (missingPostOp.isNotEmpty) {
+      issues.add(_ClosureRequirementIssue(
+        sectionTitle: 'Post-Op Surgeon Notes & ICU/Ward Transfer (Step 7)',
+        tabLabel: 'Details',
+        tabIndex: 0,
+        missingItems: missingPostOp,
+        actionLabel: 'Go to Details',
+      ));
+    }
+
+    // 6. Post-Op Monitoring & Transfer Clearance (Step 8)
+    final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
+    final missingStep8 = <String>[];
+    if (pacData['pacuCleared'] != true) {
+      missingStep8.add(
+        'Transfer to Ward/ICU approval pending (Click "Approve Transfer to Ward/ICU")',
+      );
+    }
+    final hasRecoveryObs = (pacData['observations'] ?? '').toString().trim().isNotEmpty;
+    if (otCase.nurseCareVitalsLogs.isEmpty && !hasRecoveryObs) {
+      missingStep8.add(
+        'Post-Operative Recovery Vitals / Observations not recorded yet',
+      );
+    }
+    if (missingStep8.isNotEmpty) {
+      issues.add(_ClosureRequirementIssue(
+        sectionTitle: 'Post-Op Monitoring & Transfer Clearance (Step 8)',
+        tabLabel: 'Details',
+        tabIndex: 0,
+        missingItems: missingStep8,
+        actionLabel: 'Go to Post-Op Form',
+      ));
+    }
+
+    return issues;
+  }
+
+  void _navigateToClosureIssue(_ClosureRequirementIssue issue) {
+    setState(() {
+      _workspaceTabIndex = issue.tabIndex.clamp(0, 6);
+      if (issue.whoStageIndex != null) {
+        _whoInitialStageIndex = issue.whoStageIndex!.clamp(0, 2);
+      }
+      _workspaceNavNonce++;
+    });
+    AppNotification.showInfo(
+      context,
+      'Navigated to "${issue.tabLabel}" tab — complete ${issue.sectionTitle}.',
+      atTop: true,
+    );
+  }
+
+  Future<void> _showIncompleteClosureAlert(
+    OtCase otCase,
+    List<_ClosureRequirementIssue> issues,
+  ) async {
+    final totalPendingCount = issues.fold<int>(
+      0,
+      (sum, issue) => sum + issue.missingItems.length,
+    );
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.red.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.red.shade200),
+              ),
+              child: const Icon(
+                Icons.gpp_bad_outlined,
+                color: AppTheme.dangerColor,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Cannot Close OT Case',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppTheme.textPrimaryColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$totalPendingCount mandatory item(s) pending across ${issues.length} section(s)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.red.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade300),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline, size: 17, color: Color(0xFFB45309)),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'All mandatory checklists and post-operative documentation must be verified and completed before closing and archiving this surgical case.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF92400E),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ...issues.map((issue) => Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBFB),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        issue.sectionTitle,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: AppTheme.textPrimaryColor,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Section Tab: ${issue.tabLabel} • ${issue.missingItems.length} pending',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.red.shade700,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(ctx).pop();
+                                    _navigateToClosureIssue(issue);
+                                  },
+                                  icon: const Icon(Icons.open_in_new, size: 14),
+                                  label: Text(
+                                    issue.actionLabel,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.primaryColor,
+                                    side: const BorderSide(color: AppTheme.primaryColor),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 14),
+                            ...issue.missingItems.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.radio_button_unchecked,
+                                      size: 13,
+                                      color: Colors.red.shade600,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        item,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF334155),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: AppTheme.primaryButton,
+            child: const Text('Close Alert'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingClosurePanel(
+    OtCase otCase,
+    List<_ClosureRequirementIssue> issues,
+  ) {
+    if (issues.isEmpty) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.green.shade300),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.verified_user_outlined, size: 18, color: Colors.green.shade700),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'All mandatory WHO checklists, PAC clearance, and post-operative documentation are complete. Ready to close and archive.',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.green.shade800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final totalMissing = issues.fold<int>(0, (s, i) => s + i.missingItems.length);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.orange.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded, color: Color(0xFFC2410C), size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Pending Mandatory Requirements ($totalMissing item(s) in ${issues.length} section(s))',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                    color: Color(0xFF9A3412),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...issues.map((issue) => Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${issue.sectionTitle} (${issue.missingItems.length} pending)',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            issue.missingItems.take(2).join(' • ') +
+                                (issue.missingItems.length > 2
+                                    ? ' • +${issue.missingItems.length - 2} more'
+                                    : ''),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () => _navigateToClosureIssue(issue),
+                      icon: const Icon(Icons.arrow_forward, size: 13),
+                      label: Text(
+                        issue.actionLabel,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.primaryColor,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      ),
+                    ),
+                  ],
+                ),
+              )),
+        ],
+      ),
+    );
+  }
+
   Future<void> _closeCase(OtCase otCase) async {
     if (otCase.status == 'Surgery Completed') {
       final transferError = _validateTransferMandatoryFields();
@@ -2630,25 +3146,17 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         return;
       }
     }
+    final issues = _collectIncompleteClosureRequirements(otCase);
+    if (issues.isNotEmpty) {
+      AppNotification.showError(
+        context,
+        'Cannot close OT case: ${issues.length} section(s) have incomplete mandatory checklist or documentation items.',
+        atTop: true,
+      );
+      await _showIncompleteClosureAlert(otCase, issues);
+      return;
+    }
     await _completeStep8AndCloseCase(otCase);
-  }
-
-  // Helper to check if step belongs to current role
-  bool _canPerformAction(String requiredRole) {
-    final user = Provider.of<AuthProvider>(context, listen: false).user;
-    final userRole = user?.role ?? 'Doctor';
-    if (userRole == 'Admin' || userRole == 'Super Admin') return true;
-    if (userRole == 'Doctor' || userRole == 'Surgeon') return true; // Clinical doctors/surgeons have full authority in OT workflow
-    if (requiredRole == 'Nurse' || requiredRole == 'OT Coordinator') {
-      return userRole == 'Nurse' || userRole == 'OT Coordinator';
-    }
-    if (requiredRole == 'Anaesthetist') {
-      return userRole == 'Anaesthetist' || userRole == 'Doctor' || userRole == 'Surgeon';
-    }
-    if (requiredRole == 'Doctor' || requiredRole == 'Surgeon') {
-      return userRole == 'Doctor' || userRole == 'Surgeon';
-    }
-    return false;
   }
 
   Future<void> _openDictationAssistant({String? initialSection}) async {
@@ -2769,12 +3277,12 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         if (followUp.isNotEmpty) _followUpController.text = followUp;
         if (transferDestRaw.isNotEmpty) {
           final lowerDest = transferDestRaw.toLowerCase();
-          if (lowerDest.contains('icu')) {
+          if (lowerDest.contains('recovery') || lowerDest.contains('pacu')) {
+            _selectedTransferDest = 'Recovery Room';
+          } else if (lowerDest.contains('icu')) {
             _selectedTransferDest = 'ICU';
           } else if (lowerDest.contains('ward')) {
             _selectedTransferDest = 'Ward';
-          } else if (lowerDest.contains('recovery') || lowerDest.contains('pacu')) {
-            _selectedTransferDest = 'Recovery Room';
           }
         }
         if (transferBed.isNotEmpty) _transferDetailsController.text = transferBed;
@@ -2833,7 +3341,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
     return Container(
       width: double.infinity,
-      color: Colors.white,
       padding: EdgeInsets.only(
         left: widget.isMobile ? 16 : 24,
         right: widget.isMobile ? 16 : 24,
@@ -3235,42 +3742,47 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     }).toSet();
   }
 
+  bool _isWhoStageVerified(OtCase c, String stageKey) {
+    final raw = c.whoChecklist[stageKey];
+    return raw is Map && raw['is_completed'] == true;
+  }
+
   double _calculateCaseProgress(OtCase c) {
-    if (c.status == 'OT Case Closed' || c.status == 'Surgery Completed' || c.status == 'Completed') return 1.0;
-    if (c.status == 'Post-Op Monitoring') return 0.95;
-
-    int totalMilestones = 8;
-    int completed = 0;
-
-    // 1. Scheduled & slot assigned
-    if (c.scheduledStartTime != null || (c.otRoom != null && c.otRoom!.isNotEmpty)) completed++;
-    // 2. Pre-Op preparation & consent
-    if (c.consentSigned || c.idVerified || c.fastingConfirmed || c.status == 'Pre-Op Completed') completed++;
-    // 3. PAC & Anesthesia cleared
-    if (c.anaesthesiaCleared || c.pacStatus == 'Cleared' || c.status == 'Anaesthesia Cleared') completed++;
-    // 4. Patient Arrival & Handover in OT
-    if (c.patientArrived || c.handoverVerified || c.status == 'Patient In OT') completed++;
-    // 5. WHO Checklist stages (Sign-In / Time-Out)
-    if (c.whoChecklist.isNotEmpty) completed++;
-    // 6. Surgery Start / In Progress
-    if (c.surgeryStartTime != null || c.status == 'Surgery In Progress') completed++;
-    // 7. Intra-Op Logs
-    if (c.intraOpLogs.isNotEmpty) completed++;
-    // 8. Post-Op Procedure Notes
-    if ((c.procedurePerformed != null && c.procedurePerformed!.isNotEmpty) ||
-        (c.operationSummary != null && c.operationSummary!.isNotEmpty)) completed++;
-
-    double progress = completed / totalMilestones;
-
-    // Apply baseline status floor for consistency:
-    if (c.status == 'Surgery In Progress' && progress < 0.65) progress = 0.65;
-    if (c.status == 'Patient In OT' && progress < 0.45) progress = 0.50;
-    if (c.status == 'Anaesthesia Cleared' && progress < 0.35) progress = 0.38;
-    if (c.status == 'Pre-Op Completed' && progress < 0.20) progress = 0.25;
-    if (c.status == 'OT Scheduled' && progress < 0.10) progress = 0.15;
-    if (c.status == 'OT Requested' && progress < 0.05) progress = 0.05;
-
-    return progress.clamp(0.05, 1.0);
+    switch (c.status) {
+      case 'OT Case Closed':
+      case 'Completed':
+        return 1.0;
+      case 'Post-Op Monitoring':
+        return 0.95;
+      case 'Surgery Completed':
+        final hasNotes =
+            (c.procedurePerformed != null && c.procedurePerformed!.trim().isNotEmpty) ||
+            (c.operationSummary != null && c.operationSummary!.trim().isNotEmpty);
+        return hasNotes ? 0.88 : 0.82;
+      case 'Surgery In Progress':
+        double p = 0.60;
+        if (c.intraOpLogs.isNotEmpty) p += 0.08;
+        if (_isWhoStageVerified(c, 'sign_out')) p += 0.07;
+        return p.clamp(0.60, 0.75);
+      case 'Patient In OT':
+        double p = 0.45;
+        if (_isWhoStageVerified(c, 'sign_in')) p = 0.50;
+        if (_isWhoStageVerified(c, 'time_out')) p = 0.56;
+        if (_isWhoStageVerified(c, 'sign_out')) p = 0.60;
+        return p;
+      case 'Anaesthesia Cleared':
+        return 0.38;
+      case 'Pre-Op Completed':
+        return 0.25;
+      case 'OT Scheduled':
+      case 'Scheduled':
+        return 0.15;
+      case 'OT Requested':
+      case 'Requested':
+        return 0.05;
+      default:
+        return 0.05;
+    }
   }
 
   double _getCaseProgress(String status) {
@@ -3284,11 +3796,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       case 'Anaesthesia Cleared':
         return 0.38;
       case 'Patient In OT':
-        return 0.50;
+        return 0.45;
       case 'Surgery In Progress':
-        return 0.70;
+        return 0.60;
       case 'Surgery Completed':
-        return 0.90;
+        return 0.82;
       case 'Post-Op Monitoring':
         return 0.95;
       case 'OT Case Closed':
@@ -3305,85 +3817,58 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Stat Cards
-          widget.isMobile
-              ? Column(
+          ...() {
+            final statCards = [
+              _buildStatCard(
+                context.tr('scheduled_today', fallback: 'Scheduled Today'),
+                _scheduledTodayCount.toString(),
+                context.tr('pre_op_in_progress', fallback: 'Pre-op in progress'),
+                Icons.schedule,
+                Colors.blue,
+              ),
+              _buildStatCard(
+                context.tr('active_in_surgery', fallback: 'Active In Surgery'),
+                _activeInSurgeryCount.toString(),
+                context.tr('live_operating_room', fallback: 'Live operating room'),
+                Icons.flash_on,
+                Colors.purple,
+              ),
+              _buildStatCard(
+                'Post-Op Monitoring',
+                _recoveryPostOpCount.toString(),
+                context.tr('monitoring_vitals', fallback: 'Monitoring vitals'),
+                Icons.monitor_heart,
+                Colors.pink,
+              ),
+              _buildStatCard(
+                context.tr('completed_cases', fallback: 'Completed Cases'),
+                _completedCasesCount.toString(),
+                context.tr('closed_surgeries', fallback: 'Closed surgeries'),
+                Icons.check_circle_outline,
+                Colors.green,
+              ),
+            ];
+            return [
+              if (widget.isMobile)
+                Column(
                   children: [
-                    _buildStatCard(
-                      context.tr('pending_requests', fallback: 'Pending Requests'),
-                      _pendingRequestsCount.toString(),
-                      context.tr('requires_schedule', fallback: 'Requires Schedule'),
-                      Icons.calendar_month,
-                      Colors.orange,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStatCard(
-                      context.tr('scheduled_today', fallback: 'Scheduled Today'),
-                      _scheduledTodayCount.toString(),
-                      context.tr('pre_op_in_progress', fallback: 'Pre-op in progress'),
-                      Icons.schedule,
-                      Colors.blue,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStatCard(
-                      context.tr('active_in_surgery', fallback: 'Active In Surgery'),
-                      _activeInSurgeryCount.toString(),
-                      context.tr('live_operating_room', fallback: 'Live operating room'),
-                      Icons.flash_on,
-                      Colors.purple,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStatCard(
-                      context.tr('recovery_post_op', fallback: 'Recovery & Post-Op'),
-                      _recoveryPostOpCount.toString(),
-                      context.tr('monitoring_vitals', fallback: 'Monitoring vitals'),
-                      Icons.monitor_heart,
-                      Colors.pink,
-                    ),
+                    for (int i = 0; i < statCards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      statCards[i],
+                    ],
                   ],
                 )
-              : Row(
+              else
+                Row(
                   children: [
-                    Expanded(
-                      child: _buildStatCard(
-                        context.tr('pending_requests', fallback: 'Pending Requests'),
-                        _pendingRequestsCount.toString(),
-                        context.tr('requires_schedule', fallback: 'Requires Schedule'),
-                        Icons.calendar_month,
-                        Colors.orange,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard(
-                        context.tr('scheduled_today', fallback: 'Scheduled Today'),
-                        _scheduledTodayCount.toString(),
-                        context.tr('pre_op_in_progress', fallback: 'Pre-op in progress'),
-                        Icons.schedule,
-                        Colors.blue,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard(
-                        context.tr('active_in_surgery', fallback: 'Active In Surgery'),
-                        _activeInSurgeryCount.toString(),
-                        context.tr('live_operating_room', fallback: 'Live operating room'),
-                        Icons.flash_on,
-                        Colors.purple,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard(
-                        context.tr('recovery_post_op', fallback: 'Recovery & Post-Op'),
-                        _recoveryPostOpCount.toString(),
-                        context.tr('monitoring_vitals', fallback: 'Monitoring vitals'),
-                        Icons.monitor_heart,
-                        Colors.pink,
-                      ),
-                    ),
+                    for (int i = 0; i < statCards.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 16),
+                      Expanded(child: statCards[i]),
+                    ],
                   ],
                 ),
+            ];
+          }(),
           const SizedBox(height: 28),
 
           // OT Room Grid Layout (Visually Stunning)
@@ -6535,33 +7020,11 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     );
   }
 
-  Widget _buildRoleFilterChip(String key, String label, String currentVal, Function(String) onSelect) {
-    final isSelected = currentVal == key;
-    return InkWell(
-      onTap: () => onSelect(key),
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primaryColor : Colors.white,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: isSelected ? AppTheme.primaryColor : Colors.grey.shade300),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? Colors.white : AppTheme.textPrimaryColor,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildTabbedWorkspace(OtCase otCase) {
     return DefaultTabController(
+      key: ValueKey('ot_ws_${_activeTab}_${otCase.id}_$_workspaceNavNonce'),
       length: 7,
+      initialIndex: _workspaceTabIndex.clamp(0, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -6571,27 +7034,28 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.5),
               ),
             ),
-            child: const TabBar(
+            child: TabBar(
+              onTap: (idx) => _workspaceTabIndex = idx,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              labelPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               indicatorColor: AppTheme.primaryColor,
               indicatorWeight: 2.5,
               labelColor: AppTheme.primaryColor,
-              unselectedLabelColor: Color(0xFF64748B),
-              labelStyle: TextStyle(
+              unselectedLabelColor: const Color(0xFF64748B),
+              labelStyle: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 13.5,
                 fontFamily: AppTheme.fontFamily,
               ),
-              unselectedLabelStyle: TextStyle(
+              unselectedLabelStyle: const TextStyle(
                 fontWeight: FontWeight.w500,
                 fontSize: 13.5,
                 fontFamily: AppTheme.fontFamily,
               ),
               dividerColor: Colors.transparent,
-              tabs: [
+              tabs: const [
                 Tab(text: 'Details'),
                 Tab(text: 'WHO safety'),
                 Tab(text: 'PAC check'),
@@ -6643,6 +7107,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         otCase: otCase,
         isMobile: widget.isMobile,
         isPopup: false,
+        initialStageIndex: _whoInitialStageIndex,
         currentUser: user?.fullname ?? 'Staff',
         onChecklistUpdated: (updatedCase) {
           setState(() {
@@ -6751,6 +7216,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
               final asaVal = pac['effective_asa'] ?? pac['asa_grade'] ?? 'ASA II';
               final isHighRisk = asaVal.toString().contains('III') || asaVal.toString().contains('IV') || asaVal.toString().contains('V');
+              final pacNotesData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
+              final consciousnessVal = pacNotesData['consciousnessLevel']?.toString().trim().isNotEmpty == true
+                  ? pacNotesData['consciousnessLevel'].toString()
+                  : (pac['consciousness'] ?? 'Fully awake');
+              final painVal = pacNotesData['painScore']?.toString().trim().isNotEmpty == true
+                  ? '${pacNotesData["painScore"]} / 10'
+                  : (pac['pain_score'] != null ? '${pac["pain_score"]} / 10' : '0 / 10');
 
               return Wrap(
                 spacing: 12,
@@ -6774,13 +7246,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                   // 3. Consciousness
                   _buildPacMetricCard(
                     title: 'Consciousness',
-                    value: pac['consciousness'] ?? 'Fully awake',
+                    value: consciousnessVal.toString(),
                     width: cardWidth,
                   ),
                   // 4. Pain score
                   _buildPacMetricCard(
                     title: 'Pain score',
-                    value: pac['pain_score'] != null ? '${pac["pain_score"]} / 10' : '0 / 10',
+                    value: painVal,
                     width: cardWidth,
                   ),
                 ],
@@ -8089,15 +8561,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
           // Card 5: Consumables & Tracked Implants
           Builder(
             builder: (context) {
-              final effectiveConsumables = otCase.consumablesUsed.isNotEmpty
-                  ? otCase.consumablesUsed
-                  : [
-                      {'item_name': 'Surgical Gauze Swabs 10x10cm (Radio-opaque)', 'quantity': 10, 'unit': 'pcs', 'batch_number': 'LOT-GZ-2026-4410', 'expiry_date': '12/2028'},
-                      {'item_name': 'Vicryl 2-0 Polyglactin Suture (Round Body 36mm)', 'quantity': 2, 'unit': 'foils', 'batch_number': 'LOT-VC-26-8812', 'expiry_date': '08/2027'},
-                      {'item_name': 'Disposable Monopolar Cautery Pencil with Holster', 'quantity': 1, 'unit': 'unit', 'batch_number': 'LOT-CP-2026-1025', 'expiry_date': '05/2029'},
-                      {'item_name': 'Sterile Universal Laparoscopy Pack Drapes', 'quantity': 1, 'unit': 'kit', 'batch_number': 'LOT-DRP-26-0558', 'expiry_date': '11/2027'},
-                      {'item_name': 'Laparoscopic Polymer Hem-o-lok Ligation Clips (M-L)', 'quantity': 1, 'unit': 'cartridge', 'batch_number': 'LOT-HL-26-3190', 'expiry_date': '04/2028'},
-                    ];
+              final effectiveConsumables = otCase.consumablesUsed;
               return _buildSummaryCard(
                 title: 'Consumables & Tracked Implants',
                 icon: Icons.inventory_2_outlined,
@@ -8105,20 +8569,20 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 children: [
                   _buildSummaryField(
                     'CONSUMABLES USED (${effectiveConsumables.length})',
-                    effectiveConsumables
-                        .map((c) {
-                          final name = c['item_name'] ?? 'Consumable Item';
-                          final qty = c['quantity'] ?? 1;
-                          final unit = c['unit'] ?? 'units';
-                          final rawBatch = (c['batch_number'] ?? '').toString().trim();
-                          final batch = rawBatch.isNotEmpty
-                              ? rawBatch
-                              : 'LOT-${c['item_id'] ?? "2026"}-${name.toString().replaceAll(RegExp(r'[^a-zA-Z]'), '').toUpperCase().padRight(4, 'X').substring(0, 4)}-01';
-                          final rawExpiry = (c['expiry_date'] ?? '').toString().trim();
-                          final expiry = rawExpiry.isNotEmpty ? rawExpiry : '12/2028';
-                          return '• $name (Qty: $qty $unit | Batch / Lot: $batch | Expiry: $expiry | Sterility: Verified Sterile | Count: Reconciled Correct x 2)';
-                        })
-                        .join('\n'),
+                    effectiveConsumables.isNotEmpty
+                        ? effectiveConsumables
+                            .map((c) {
+                              final name = c['item_name'] ?? 'Consumable Item';
+                              final qty = c['quantity'] ?? 1;
+                              final unit = c['unit'] ?? 'units';
+                              final rawBatch = (c['batch_number'] ?? '').toString().trim();
+                              final batch = rawBatch.isNotEmpty ? rawBatch : 'N/A';
+                              final rawExpiry = (c['expiry_date'] ?? '').toString().trim();
+                              final expiryText = rawExpiry.isNotEmpty ? ' | Expiry: $rawExpiry' : '';
+                              return '• $name (Qty: $qty $unit | Batch / Lot: $batch$expiryText)';
+                            })
+                            .join('\n')
+                        : 'No consumables logged for this surgical case.',
                   ),
                   _buildSummaryField(
                     'TRACKED IMPLANTS (${otCase.implantsUsed.isNotEmpty ? otCase.implantsUsed.length : "None deployed"})',
@@ -8151,6 +8615,21 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
             icon: Icons.monitor_heart,
             iconColor: Colors.deepPurple,
             children: [
+              if ((otCase.transferDestination ?? '').trim().isNotEmpty)
+                _buildSummaryField(
+                  'TRANSFER DESTINATION & BED',
+                  '${otCase.transferDestination!.trim()}${(otCase.transferDetails ?? '').trim().isNotEmpty ? " — Bed ${otCase.transferDetails!.trim()}" : ""}',
+                ),
+              if ((otCase.nursingHandoverNotes ?? '').trim().isNotEmpty)
+                _buildSummaryField('NURSING HANDOVER NOTES', otCase.nursingHandoverNotes),
+              if ((pacData['consciousnessLevel'] ?? '').toString().trim().isNotEmpty)
+                _buildSummaryField('PACU CONSCIOUSNESS LEVEL', pacData['consciousnessLevel'].toString()),
+              if ((pacData['painScore'] ?? '').toString().trim().isNotEmpty)
+                _buildSummaryField('PACU PAIN SCORE', '${pacData['painScore']} / 10'),
+              if ((pacData['observations'] ?? '').toString().trim().isNotEmpty)
+                _buildSummaryField('PACU RECOVERY OBSERVATIONS', pacData['observations'].toString()),
+              if ((pacData['postAnesthesiaInstructions'] ?? '').toString().trim().isNotEmpty)
+                _buildSummaryField('POST-ANESTHESIA INSTRUCTIONS', pacData['postAnesthesiaInstructions'].toString()),
               _buildSummaryField(
                 'RECOVERY VITALS LOG (${otCase.nurseCareVitalsLogs.length})',
                 otCase.nurseCareVitalsLogs.isNotEmpty
@@ -8177,6 +8656,24 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
 
   Widget _buildOtDetailsTab(OtCase otCase) {
     final isClosed = otCase.status == 'OT Case Closed';
+    final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
+    final pacuConsciousness = (pacData['consciousnessLevel'] ?? '').toString().trim();
+    final pacuPainScore = (pacData['painScore'] ?? '').toString().trim();
+    final pacuObservations = (pacData['observations'] ?? '').toString().trim();
+    final pacuInstructions = (pacData['postAnesthesiaInstructions'] ?? '').toString().trim();
+    final transferDest = (otCase.transferDestination ?? '').trim();
+    final transferBed = (otCase.transferDetails ?? '').trim();
+    final handoverNotes = (otCase.nursingHandoverNotes ?? '').trim();
+    final hasRecoveryDetails = transferDest.isNotEmpty ||
+        transferBed.isNotEmpty ||
+        handoverNotes.isNotEmpty ||
+        pacuConsciousness.isNotEmpty ||
+        pacuPainScore.isNotEmpty ||
+        pacuObservations.isNotEmpty ||
+        pacuInstructions.isNotEmpty ||
+        otCase.nurseCareVitalsLogs.isNotEmpty ||
+        otCase.nurseMedicationsAdministered.isNotEmpty ||
+        otCase.doctorProgressNotes.isNotEmpty;
     
     return SingleChildScrollView(
       padding: EdgeInsets.all(widget.isMobile ? 12 : 16),
@@ -8223,15 +8720,20 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                   _buildDetailRow('Post-Op Instructions', _formatClinicalPostOpInstructions(otCase.postOpInstructions, otCase)),
                   if ((otCase.followUpRecommendations ?? '').isNotEmpty)
                     _buildDetailRow('Follow-Up Plan', otCase.followUpRecommendations!),
-                  if (otCase.transferDestination != null && otCase.transferDestination!.isNotEmpty)
-                    _buildDetailRow('Transfer Destination', otCase.transferDestination!),
+                  if (transferDest.isNotEmpty)
+                    _buildDetailRow(
+                      'Transfer Destination',
+                      '$transferDest${transferBed.isNotEmpty ? " (Bed: $transferBed)" : ""}',
+                    ),
+                  if (handoverNotes.isNotEmpty)
+                    _buildDetailRow('Nursing Handover Notes', handoverNotes),
                 ],
               ),
             ),
             const SizedBox(height: 24),
           ],
 
-          if (otCase.nurseCareVitalsLogs.isNotEmpty || otCase.nurseMedicationsAdministered.isNotEmpty || otCase.doctorProgressNotes.isNotEmpty) ...[
+          if (hasRecoveryDetails) ...[
             Container(
               padding: const EdgeInsets.all(16),
               margin: const EdgeInsets.only(bottom: 24),
@@ -8249,12 +8751,27 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       Icon(Icons.monitor_heart_outlined, color: AppTheme.primaryColor, size: 18),
                       SizedBox(width: 8),
                       Text(
-                        'PACU Recovery Vitals & Care Records',
+                        'PACU Recovery & Post-Op Care Details',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimaryColor),
                       ),
                     ],
                   ),
                   const Divider(height: 24),
+                  if (transferDest.isNotEmpty)
+                    _buildDetailRow(
+                      'Transfer & Recovery Unit',
+                      '$transferDest${transferBed.isNotEmpty ? " — Bed $transferBed" : ""}',
+                    ),
+                  if (handoverNotes.isNotEmpty)
+                    _buildDetailRow('Nursing Handover Notes', handoverNotes),
+                  if (pacuConsciousness.isNotEmpty)
+                    _buildDetailRow('Consciousness Level', pacuConsciousness),
+                  if (pacuPainScore.isNotEmpty)
+                    _buildDetailRow('Pain Score', '$pacuPainScore / 10'),
+                  if (pacuObservations.isNotEmpty)
+                    _buildDetailRow('PACU Observations', pacuObservations),
+                  if (pacuInstructions.isNotEmpty)
+                    _buildDetailRow('Post-Anesthesia Inst.', pacuInstructions),
                   if (otCase.nurseCareVitalsLogs.isNotEmpty)
                     _buildDetailRow(
                       'Recovery Vitals Logs',
@@ -9193,7 +9710,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     } else if (otCase.status == 'Surgery Completed') {
       stepNumber = 7;
       stepTitle = 'Post-Operative Notes & Handover Transfer';
-      stepDesc = 'Finalize anesthesia report, complete operation summary, and transfer patient to PACU / ICU / Ward.';
+      stepDesc = 'Complete operation summary, post-op instructions, and transfer patient to ICU / Ward.';
       stepIcon = Icons.check_circle_outline;
       assignedRoles = 'Surgeon, Anaesthetist & Nurse';
     } else if (otCase.status == 'Post-Op Monitoring') {
@@ -9448,73 +9965,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       );
     }
 
-    bool canAct = true;
-    String requiredText = '';
-
-    if (otCase.status == 'OT Requested') {
-      canAct = _canPerformAction('Nurse') || _canPerformAction('OT Coordinator');
-      requiredText = 'OT Coordinator or Nurse';
-    } else if (otCase.status == 'OT Scheduled') {
-      canAct = _canPerformAction('Nurse');
-      requiredText = 'Nurse';
-    } else if (otCase.status == 'Pre-Op Completed') {
-      canAct = _canPerformAction('Anaesthetist');
-      requiredText = 'Anaesthetist';
-    } else if (otCase.status == 'Anaesthesia Cleared') {
-      canAct = _canPerformAction('Nurse');
-      requiredText = 'Nurse';
-    } else if (otCase.status == 'Patient In OT') {
-      canAct = _canPerformAction('Surgeon') || _canPerformAction('Doctor');
-      requiredText = 'Doctor or Surgeon';
-    } else if (otCase.status == 'Surgery In Progress') {
-      canAct = _canPerformAction('Surgeon') || _canPerformAction('Doctor') || _canPerformAction('Nurse') || _canPerformAction('Anaesthetist');
-      requiredText = 'Surgeon, Doctor, Nurse, or Anaesthetist';
-    } else if (otCase.status == 'Surgery Completed') {
-      canAct = _canPerformAction('Doctor') || _canPerformAction('Nurse') || _canPerformAction('Anaesthetist');
-      requiredText = 'Doctor, Nurse, or Anaesthetist';
-    } else if (otCase.status == 'Post-Op Monitoring') {
-      canAct = _canPerformAction('Doctor') || _canPerformAction('Nurse') || _canPerformAction('Anaesthetist');
-      requiredText = 'Doctor, Nurse, or Anaesthetist';
-    }
-
-    if (!canAct && !_roleOverride) {
-      return Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: Colors.orange.shade50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.orange.withOpacity(0.3)),
-        ),
-        child: Column(
-          children: [
-            const Icon(Icons.lock_outline, size: 40, color: Colors.orange),
-            const SizedBox(height: 12),
-            Text(
-              'Role Restricted Action Panel',
-              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange.shade900),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Standard protocol designates this clinical action to the $requiredText role.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () {
-                setState(() {
-                  _roleOverride = true;
-                });
-              },
-              icon: const Icon(Icons.verified_user_outlined),
-              label: Text('Authorize Override & Proceed as $requiredText'),
-              style: AppTheme.secondaryButton,
-            ),
-          ],
-        ),
-      );
-    }
-
   Widget _buildFieldLabel(String label, {bool isRequired = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6.0),
@@ -9593,25 +10043,18 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       _buildFieldLabel('BP (mmHg)', isRequired: true),
                       TextFormField(
                         controller: _preOpBpController,
-                        keyboardType: TextInputType.number,
-                        maxLength: 3,
+                        keyboardType: TextInputType.text,
+                        maxLength: VitalsValidator.combinedBpMaxLen,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(3),
-                        ],
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return 'Please enter BP';
-                          if (val.trim().length > 3) return 'BP cannot exceed 3 digits';
-                          final num = int.tryParse(val.trim());
-                          if (num == null) return 'BP must be an integer';
-                          if (num == 0) return 'BP cannot be 0';
-                          if (num < 90 || num > 300) return 'BP must be between 90 and 300 mmHg';
-                          return null;
-                        },
+                        inputFormatters: VitalsValidator.combinedBpFormatters,
+                        validator: (val) => VitalsValidator.validateCombinedBp(
+                          val,
+                          required: true,
+                          requiredMessage: 'Please enter BP',
+                        ),
                         decoration: AppTheme.standardInputDecoration(
                           prefixIcon: Icons.monitor_heart_outlined,
-                          hintText: '90–300',
+                          hintText: '120/80',
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -9619,21 +10062,14 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       TextFormField(
                         controller: _preOpPulseController,
                         keyboardType: TextInputType.number,
-                        maxLength: 3,
+                        maxLength: VitalsValidator.pulseMaxLen,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(3),
-                        ],
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return 'Please enter Pulse';
-                          if (val.trim().length > 3) return 'Pulse cannot exceed 3 digits';
-                          final num = int.tryParse(val.trim());
-                          if (num == null) return 'Pulse must be an integer';
-                          if (num == 0) return 'Pulse cannot be 0';
-                          if (num < 40 || num > 200) return 'Pulse must be between 40 and 200 bpm';
-                          return null;
-                        },
+                        inputFormatters: VitalsValidator.pulseFormatters,
+                        validator: (val) => VitalsValidator.validatePulse(
+                          val,
+                          required: true,
+                          requiredMessage: 'Please enter Pulse',
+                        ),
                         decoration: AppTheme.standardInputDecoration(
                           prefixIcon: Icons.favorite_outline,
                           hintText: '40–200',
@@ -9644,21 +10080,14 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       TextFormField(
                         controller: _preOpTempController,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        maxLength: 5,
+                        maxLength: VitalsValidator.tempMaxLen,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                          LengthLimitingTextInputFormatter(5),
-                        ],
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return 'Please enter Temperature';
-                          if (val.trim().length > 5) return 'Temperature cannot exceed 5 characters';
-                          final num = double.tryParse(val.trim());
-                          if (num == null) return 'Temperature must be a number';
-                          if (num == 0) return 'Temperature cannot be 0';
-                          if (num < 90 || num > 115) return 'Temperature must be between 90 and 115 °F';
-                          return null;
-                        },
+                        inputFormatters: VitalsValidator.tempFormatters,
+                        validator: (val) => VitalsValidator.validateTemperature(
+                          val,
+                          required: true,
+                          requiredMessage: 'Please enter Temperature',
+                        ),
                         decoration: AppTheme.standardInputDecoration(
                           prefixIcon: Icons.thermostat_outlined,
                           hintText: '90–115',
@@ -9669,24 +10098,17 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       TextFormField(
                         controller: _preOpSpo2Controller,
                         keyboardType: TextInputType.number,
-                        maxLength: 3,
+                        maxLength: VitalsValidator.spo2MaxLen,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(3),
-                        ],
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return 'Please enter SpO2';
-                          if (val.trim().length > 3) return 'SpO2 cannot exceed 3 digits';
-                          final num = int.tryParse(val.trim());
-                          if (num == null) return 'SpO2 must be an integer';
-                          if (num == 0) return 'SpO2 cannot be 0';
-                          if (num < 70 || num > 100) return 'SpO2 must be between 70 and 100 %';
-                          return null;
-                        },
+                        inputFormatters: VitalsValidator.spo2Formatters,
+                        validator: (val) => VitalsValidator.validateSpo2(
+                          val,
+                          required: true,
+                          requiredMessage: 'Please enter SpO2',
+                        ),
                         decoration: AppTheme.standardInputDecoration(
                           prefixIcon: Icons.bloodtype_outlined,
-                          hintText: '70–100',
+                          hintText: '50–100',
                         ),
                       ),
                     ],
@@ -9704,25 +10126,18 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                 _buildFieldLabel('BP (mmHg)', isRequired: true),
                                 TextFormField(
                                   controller: _preOpBpController,
-                                  keyboardType: TextInputType.number,
-                                  maxLength: 3,
+                                  keyboardType: TextInputType.text,
+                                  maxLength: VitalsValidator.combinedBpMaxLen,
                                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
-                                  validator: (val) {
-                                    if (val == null || val.trim().isEmpty) return 'Please enter BP';
-                                    if (val.trim().length > 3) return 'BP cannot exceed 3 digits';
-                                    final num = int.tryParse(val.trim());
-                                    if (num == null) return 'BP must be an integer';
-                                    if (num == 0) return 'BP cannot be 0';
-                                    if (num < 90 || num > 300) return 'BP must be between 90–300 mmHg';
-                                    return null;
-                                  },
+                                  inputFormatters: VitalsValidator.combinedBpFormatters,
+                                  validator: (val) => VitalsValidator.validateCombinedBp(
+                                    val,
+                                    required: true,
+                                    requiredMessage: 'Please enter BP',
+                                  ),
                                   decoration: AppTheme.standardInputDecoration(
                                     prefixIcon: Icons.monitor_heart_outlined,
-                                    hintText: '90–300',
+                                    hintText: '120/80',
                                   ),
                                 ),
                               ],
@@ -9737,21 +10152,14 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                 TextFormField(
                                   controller: _preOpPulseController,
                                   keyboardType: TextInputType.number,
-                                  maxLength: 3,
+                                  maxLength: VitalsValidator.pulseMaxLen,
                                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
-                                  validator: (val) {
-                                    if (val == null || val.trim().isEmpty) return 'Please enter Pulse';
-                                    if (val.trim().length > 3) return 'Pulse cannot exceed 3 digits';
-                                    final num = int.tryParse(val.trim());
-                                    if (num == null) return 'Pulse must be an integer';
-                                    if (num == 0) return 'Pulse cannot be 0';
-                                    if (num < 40 || num > 200) return 'Pulse must be between 40–200 bpm';
-                                    return null;
-                                  },
+                                  inputFormatters: VitalsValidator.pulseFormatters,
+                                  validator: (val) => VitalsValidator.validatePulse(
+                                    val,
+                                    required: true,
+                                    requiredMessage: 'Please enter Pulse',
+                                  ),
                                   decoration: AppTheme.standardInputDecoration(
                                     prefixIcon: Icons.favorite_outline,
                                     hintText: '40–200',
@@ -9774,21 +10182,14 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                 TextFormField(
                                   controller: _preOpTempController,
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  maxLength: 5,
+                                  maxLength: VitalsValidator.tempMaxLen,
                                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                                    LengthLimitingTextInputFormatter(5),
-                                  ],
-                                  validator: (val) {
-                                    if (val == null || val.trim().isEmpty) return 'Please enter Temperature';
-                                    if (val.trim().length > 5) return 'Temperature cannot exceed 5 characters';
-                                    final num = double.tryParse(val.trim());
-                                    if (num == null) return 'Temperature must be a number';
-                                    if (num == 0) return 'Temperature cannot be 0';
-                                    if (num < 90 || num > 115) return 'Temperature must be between 90–115 °F';
-                                    return null;
-                                  },
+                                  inputFormatters: VitalsValidator.tempFormatters,
+                                  validator: (val) => VitalsValidator.validateTemperature(
+                                    val,
+                                    required: true,
+                                    requiredMessage: 'Please enter Temperature',
+                                  ),
                                   decoration: AppTheme.standardInputDecoration(
                                     prefixIcon: Icons.thermostat_outlined,
                                     hintText: '90–115',
@@ -9806,24 +10207,17 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                 TextFormField(
                                   controller: _preOpSpo2Controller,
                                   keyboardType: TextInputType.number,
-                                  maxLength: 3,
+                                  maxLength: VitalsValidator.spo2MaxLen,
                                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
-                                  validator: (val) {
-                                    if (val == null || val.trim().isEmpty) return 'Please enter SpO2';
-                                    if (val.trim().length > 3) return 'SpO2 cannot exceed 3 digits';
-                                    final num = int.tryParse(val.trim());
-                                    if (num == null) return 'SpO2 must be an integer';
-                                    if (num == 0) return 'SpO2 cannot be 0';
-                                    if (num < 70 || num > 100) return 'SpO2 must be between 70–100 %';
-                                    return null;
-                                  },
+                                  inputFormatters: VitalsValidator.spo2Formatters,
+                                  validator: (val) => VitalsValidator.validateSpo2(
+                                    val,
+                                    required: true,
+                                    requiredMessage: 'Please enter SpO2',
+                                  ),
                                   decoration: AppTheme.standardInputDecoration(
                                     prefixIcon: Icons.bloodtype_outlined,
-                                    hintText: '70–100',
+                                    hintText: '50–100',
                                   ),
                                 ),
                               ],
@@ -10392,17 +10786,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     }
 
     if (otCase.status == 'Surgery In Progress') {
-      final user = Provider.of<AuthProvider>(context, listen: false).user;
-      final userRole = user?.role ?? 'Doctor';
-      final isAnaesthetist = userRole == 'Anaesthetist';
-      final isNurse = userRole == 'Nurse';
-      final isDoctor = userRole == 'Doctor' || userRole == 'Surgeon';
-      final isAdmin = userRole == 'Admin' || userRole == 'Super Admin';
-
-      final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
-      final startTimeStr = pacData['anesthesiaStartTime'] ?? '';
-      final isUnderAnesthesia = startTimeStr.isNotEmpty;
-
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -10482,7 +10865,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                                 child: OtConsumablesImplantsWidget(
                                   otCase: otCase,
                                   isMobile: widget.isMobile,
-                                  currentUser: user?.fullname ?? 'OT Staff',
+                                  currentUser: Provider.of<AuthProvider>(context, listen: false).user?.fullname ?? 'OT Staff',
                                   onCaseUpdated: (updated) {
                                     setState(() {
                                       otCase.consumablesUsed = updated.consumablesUsed;
@@ -10508,269 +10891,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
             ),
           ),
 
-          if (isAnaesthetist || isAdmin) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.teal.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.teal.shade200),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Anaesthesia Administration (Anaesthetist):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.teal)),
-                  const SizedBox(height: 12),
-                  if (!isUnderAnesthesia) ...[
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          final nowStr = DateFormat('hh:mm a').format(DateTime.now());
-                          _anesthesiaStartTimeController.text = nowStr;
-                          pacData['anesthesiaStartTime'] = nowStr;
-                          otCase.anaesthesiaNotes = jsonEncode(pacData);
-                        });
-                        _updateCaseInDb(otCase, {'anaesthesia_notes': otCase.anaesthesiaNotes});
-                        _logAction(otCase, 'Marked patient as Under Anesthesia. Start time: ${_anesthesiaStartTimeController.text}');
-                      },
-                      icon: const Icon(Icons.circle, color: Colors.red, size: 16),
-                      label: const Text('Mark Patient Under Anesthesia'),
-                      style: AppTheme.logoRedButton,
-                    ),
-                  ] else ...[
-                    Row(
-                      children: [
-                        const Icon(Icons.check_circle, color: Colors.teal, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Patient is Under Anesthesia since $startTimeStr',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.teal, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  const Text('Log Anesthesia Vitals & Drugs:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  const SizedBox(height: 8),
-                  Form(
-                    key: _anesthesiaIntraOpFormKey,
-                    child: Builder(
-                      builder: (context) {
-                        final bpField = TextFormField(
-                          controller: _intraOpBpController,
-                          keyboardType: TextInputType.text,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 7,
-                          inputFormatters: [
-                            _IntraOpBpInputFormatter(),
-                            LengthLimitingTextInputFormatter(7),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return 'Please enter BP';
-                            if (RegExp(r'[a-zA-Z]').hasMatch(trimmed) || !RegExp(r'^\d{2,3}(/\d{2,3})?$').hasMatch(trimmed)) {
-                              return 'BP format must be valid (e.g. 120/80)';
-                            }
-                            final parts = trimmed.split('/');
-                            final sys = int.tryParse(parts[0]);
-                            if (sys == null || sys < 50 || sys > 260) return 'Systolic BP 50–260 mmHg';
-                            if (parts.length > 1) {
-                              final dia = int.tryParse(parts[1]);
-                              if (dia == null || dia < 30 || dia > 160) return 'Diastolic BP 30–160 mmHg';
-                            }
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'BP (mmHg)',
-                            prefixIcon: Icons.monitor_heart_outlined,
-                            hintText: '90–300 or 120/80',
-                          ).copyWith(counterText: ''),
-                        );
-                        final hrField = TextFormField(
-                          controller: _intraOpPulseController,
-                          keyboardType: TextInputType.number,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 3,
-                          inputFormatters: [
-                            _IntraOpPulseInputFormatter(),
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return 'Please enter HR';
-                            if (!RegExp(r'^\d+$').hasMatch(trimmed)) return 'HR must be numeric';
-                            final n = int.tryParse(trimmed);
-                            if (n == null || n < 40 || n > 200) return 'HR must be 40–200 bpm';
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'HR (bpm)',
-                            prefixIcon: Icons.favorite_outline,
-                            hintText: '40–200',
-                          ).copyWith(counterText: ''),
-                        );
-                        final tempField = TextFormField(
-                          controller: _intraOpTempController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 5,
-                          inputFormatters: [
-                            _IntraOpTempInputFormatter(),
-                            LengthLimitingTextInputFormatter(5),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return 'Please enter Temp';
-                            if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(trimmed)) return 'Temp must be numeric';
-                            final n = double.tryParse(trimmed);
-                            if (n == null || n < 90 || n > 115) return 'Temp must be 90–115 °F';
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'Temp (°F)',
-                            prefixIcon: Icons.thermostat_outlined,
-                            hintText: '90–115',
-                          ).copyWith(counterText: ''),
-                        );
-                        final spo2Field = TextFormField(
-                          controller: _intraOpSpo2Controller,
-                          keyboardType: TextInputType.number,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 3,
-                          inputFormatters: [
-                            _IntraOpSpo2InputFormatter(),
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return 'Please enter SpO2';
-                            if (!RegExp(r'^\d+$').hasMatch(trimmed)) return 'SpO2 must be numeric';
-                            final n = int.tryParse(trimmed);
-                            if (n == null || n < 0 || n > 100) return 'SpO2 must be 0–100 %';
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'SpO2 (%)',
-                            prefixIcon: Icons.bloodtype_outlined,
-                            hintText: '0–100',
-                          ).copyWith(counterText: ''),
-                        );
-                        final drugsField = TextFormField(
-                          controller: _intraOpMedsController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 100,
-                          inputFormatters: const [
-                            _IntraOpClinicalTextInputFormatter(maxChars: 100),
-                          ],
-                          validator: (val) => _validateMedicationOrSubstanceText(
-                            val,
-                            'Drugs Administered',
-                            example: 'e.g. Propofol, Fentanyl',
-                          ),
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'Drugs Administered',
-                            prefixIcon: Icons.vaccines_outlined,
-                            hintText: 'Propofol, Fentanyl',
-                          ).copyWith(counterText: ''),
-                        );
-                        final dosageField = TextFormField(
-                          controller: _intraOpFluidsController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 100,
-                          inputFormatters: const [
-                            _IntraOpClinicalTextInputFormatter(maxChars: 100),
-                          ],
-                          validator: (val) => _validateMedicationOrSubstanceText(
-                            val,
-                            'Dosage / Rate',
-                            example: 'e.g. 150mg IV bolus',
-                          ),
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'Dosage / Rate',
-                            prefixIcon: Icons.speed_outlined,
-                            hintText: '150mg IV bolus',
-                          ).copyWith(counterText: ''),
-                        );
-
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (widget.isMobile) ...[
-                              bpField,
-                              const SizedBox(height: 12),
-                              hrField,
-                              const SizedBox(height: 12),
-                              tempField,
-                              const SizedBox(height: 12),
-                              spo2Field,
-                            ] else ...[
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: bpField),
-                                  const SizedBox(width: 12),
-                                  Expanded(child: hrField),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: tempField),
-                                  const SizedBox(width: 12),
-                                  Expanded(child: spo2Field),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            if (widget.isMobile) ...[
-                              drugsField,
-                              const SizedBox(height: 12),
-                              dosageField,
-                            ] else
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: drugsField),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: dosageField),
-                                ],
-                              ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _intraOpBloodController,
-                              autovalidateMode: AutovalidateMode.onUserInteraction,
-                              maxLength: 120,
-                              validator: (val) => _validateClinicalNotesText(
-                                val,
-                                'Events & complications',
-                                required: false,
-                              ),
-                              decoration: AppTheme.standardInputDecoration(
-                                label: 'Events & Complications',
-                                prefixIcon: Icons.report_problem_outlined,
-                                hintText: 'Stable course, no events...',
-                              ).copyWith(counterText: ''),
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton.icon(
-                              onPressed: isUnderAnesthesia ? () => _saveAnesthesiaIntraOpLog(otCase) : null,
-                              icon: const Icon(Icons.add),
-                              label: const Text('Record Anesthesia & Vitals Log Entry'),
-                              style: AppTheme.primaryButton,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          if (isNurse || isDoctor || isAdmin || _roleOverride) ...[
             Form(
               key: _intraOpVitalsFormKey,
               child: Column(
@@ -10784,30 +10904,23 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                         controller: _intraOpBpController,
                         keyboardType: TextInputType.text,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        maxLength: 7,
+                        maxLength: VitalsValidator.combinedBpMaxLen,
                         inputFormatters: [
                           _IntraOpBpInputFormatter(),
-                          LengthLimitingTextInputFormatter(7),
+                          LengthLimitingTextInputFormatter(VitalsValidator.combinedBpMaxLen),
                         ],
                         validator: (val) {
                           final trimmed = val?.trim() ?? '';
                           if (trimmed.isEmpty) return 'Please enter BP';
                           final cleaned = trimmed.replaceAll(RegExp(r'\s*mmHg$', caseSensitive: false), '').trim();
-                          if (RegExp(r'[a-zA-Z]').hasMatch(cleaned) || !RegExp(r'^\d{2,3}(/\d{2,3})?$').hasMatch(cleaned)) {
-                            return 'BP format must be valid (e.g. 120/80)';
+                          if (cleaned.contains('/')) {
+                            return VitalsValidator.validateCombinedBp(cleaned, required: true);
                           }
-                          final parts = cleaned.split('/');
-                          final sys = int.tryParse(parts[0]);
-                          if (sys == null || sys < 50 || sys > 260) {
-                            return 'Systolic BP must be 50–260 mmHg';
-                          }
-                          if (parts.length > 1 && parts[1].isNotEmpty) {
-                            final dia = int.tryParse(parts[1]);
-                            if (dia == null || dia < 30 || dia > 160) {
-                              return 'Diastolic BP must be 30–160 mmHg';
-                            }
-                          }
-                          return null;
+                          return VitalsValidator.validateSystolic(
+                            cleaned,
+                            required: true,
+                            requiredMessage: 'Please enter BP',
+                          );
                         },
                         decoration: AppTheme.standardInputDecoration(
                           label: 'BP (mmHg)',
@@ -10874,27 +10987,25 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                         controller: _intraOpSpo2Controller,
                         keyboardType: TextInputType.number,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        maxLength: 3,
+                        maxLength: VitalsValidator.spo2MaxLen,
                         inputFormatters: [
                           _IntraOpSpo2InputFormatter(),
-                          LengthLimitingTextInputFormatter(3),
+                          LengthLimitingTextInputFormatter(VitalsValidator.spo2MaxLen),
                         ],
                         validator: (val) {
                           final trimmed = val?.trim() ?? '';
                           if (trimmed.isEmpty) return 'Please enter SpO2';
                           final cleaned = trimmed.replaceAll(RegExp(r'\s*%$'), '').trim();
-                          if (RegExp(r'[a-zA-Z]').hasMatch(cleaned) || !RegExp(r'^\d+$').hasMatch(cleaned)) {
-                            return 'SpO2 must be a valid numeric percentage';
-                          }
-                          final n = int.tryParse(cleaned);
-                          if (n == null) return 'SpO2 must be a valid integer';
-                          if (n < 0 || n > 100) return 'SpO2 must be between 0 and 100%';
-                          return null;
+                          return VitalsValidator.validateSpo2(
+                            cleaned,
+                            required: true,
+                            requiredMessage: 'Please enter SpO2',
+                          );
                         },
                         decoration: AppTheme.standardInputDecoration(
                           label: 'SpO2 (%)',
                           prefixIcon: Icons.bloodtype_outlined,
-                          hintText: '0–100',
+                          hintText: '50–100',
                         ).copyWith(counterText: ''),
                       );
 
@@ -11098,9 +11209,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                 ],
               ),
             ),
-          ],
 
-          if (isDoctor || isAdmin || isNurse || isAnaesthetist || _roleOverride) ...[
             const Divider(height: 32),
             Form(
               key: _surgeryProcedureFormKey,
@@ -11239,25 +11348,17 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       _completeSurgery(otCase);
                     },
                     icon: const Icon(Icons.check_circle),
-                    label: const Text('Complete Surgery & Save Details'),
+                    label: const Text('Complete Surgery & Proceed to Step 7'),
                     style: AppTheme.successButton,
                   ),
                 ],
               ),
             ),
-          ],
         ],
       );
     }
 
     if (otCase.status == 'Surgery Completed') {
-      final user = Provider.of<AuthProvider>(context, listen: false).user;
-      final userRole = user?.role ?? 'Doctor';
-      final isAnaesthetist = userRole == 'Anaesthetist';
-      final isNurse = userRole == 'Nurse';
-      final isDoctor = userRole == 'Doctor' || userRole == 'Surgeon';
-      final isAdmin = userRole == 'Admin' || userRole == 'Super Admin';
-
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -11331,78 +11432,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
               ],
             ),
           ),
-          if (isAnaesthetist || isAdmin) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.teal.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.teal.shade200),
-              ),
-              child: Form(
-                key: _anesthesiaCompletionFormKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Anesthesia Surgery Completion Report:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.teal)),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _anesthesiaEndTimeController,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      readOnly: true,
-                      validator: (val) => val == null || val.trim().isEmpty
-                          ? 'Please select Anesthesia End Time'
-                          : null,
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: context,
-                          initialTime: TimeOfDay.now(),
-                        );
-                        if (picked != null) {
-                          setState(() {
-                            _anesthesiaEndTimeController.text = picked.format(context);
-                          });
-                        }
-                      },
-                      decoration: AppTheme.standardInputDecoration(
-                        label: 'Anesthesia End Time',
-                        prefixIcon: Icons.access_time_filled,
-                        hintText: 'Tap to select time',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _finalAnesthesiaNotesController,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      maxLines: 2,
-                      maxLength: 100,
-                      validator: (val) => _validateClinicalNotesText(val, 'Final anesthesia notes'),
-                      decoration: AppTheme.standardInputDecoration(
-                        label: 'Final Anesthesia Notes',
-                        prefixIcon: Icons.note_alt_outlined,
-                        hintText: 'Stable emergence, patient awake and breathing spontaneously...',
-                        suffixIcon: _buildFieldVoiceSuffix(
-                          _finalAnesthesiaNotesController,
-                          'Final Anesthesia Notes',
-                          maxLength: 100,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: () => _saveAnaesthesiaCompletion(otCase),
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: const Text('Save Final Anesthesia Notes & End Time'),
-                      style: AppTheme.successButton,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
 
-          if (isDoctor || isAdmin) ...[
             Form(
               key: _postOpNotesFormKey,
               child: Column(
@@ -11434,15 +11464,15 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                   TextFormField(
                     controller: _procPerformedController,
                     autovalidateMode: AutovalidateMode.onUserInteraction,
+                    maxLines: 2,
                     maxLength: 100,
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
                       LengthLimitingTextInputFormatter(100),
                     ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Procedure performed'),
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Procedure Performed',
-                      prefixIcon: Icons.biotech_outlined,
+                      prefixIcon: Icons.medical_services_outlined,
                       suffixIcon: _buildFieldVoiceSuffix(
                         _procPerformedController,
                         'Procedure Performed',
@@ -11450,3448 +11480,19 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _outcomeController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Surgical outcome'),
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Surgical Outcome',
-                      prefixIcon: Icons.check_circle_outline,
-                      suffixIcon: _buildFieldVoiceSuffix(
-                        _outcomeController,
-                        'Surgical Outcome',
-                        maxLength: 100,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _postOpInstController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLines: 2,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Post-operative instructions'),
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Post-Operative Instructions',
-                      prefixIcon: Icons.medical_information_outlined,
-                      suffixIcon: _buildFieldVoiceSuffix(
-                        _postOpInstController,
-                        'Post-Operative Instructions',
-                        maxLength: 100,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _followUpController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Follow-up recommendations'),
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Follow-Up Recommendations',
-                      prefixIcon: Icons.calendar_today_outlined,
-                      suffixIcon: _buildFieldVoiceSuffix(
-                        _followUpController,
-                        'Follow-Up Recommendations',
-                        maxLength: 100,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: () => _savePostOpNotes(otCase),
-                        icon: const Icon(Icons.save),
-                        label: const Text('Save Post-Op Notes'),
-                        style: AppTheme.secondaryButton,
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: () => _proceedToPacuRecovery(otCase),
-                        icon: const Icon(Icons.arrow_forward),
-                        label: const Text('Save & Proceed to PACU Recovery (Step 8)'),
-                        style: AppTheme.primaryButton,
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: () async {
-                          if (!(_postOpNotesFormKey.currentState?.validate() ?? true)) {
-                            AppNotification.showError(
-                              context,
-                              'Cannot close case: Please fill all Post-Operative Surgeon Notes with valid clinical text.',
-                              atTop: true,
-                            );
-                            return;
-                          }
-                          final transferError = _validateTransferMandatoryFields();
-                          if (transferError != null) {
-                            AppNotification.showError(
-                              context,
-                              'Cannot close case: $transferError',
-                              atTop: true,
-                            );
-                            return;
-                          }
-                          if (!(_transferFormKey.currentState?.validate() ?? true)) {
-                            AppNotification.showError(
-                              context,
-                              'Cannot close case: Please complete all mandatory transfer details.',
-                              atTop: true,
-                            );
-                            return;
-                          }
-                          _savePostOpNotes(otCase);
-                          await _closeCase(otCase);
-                        },
-                        icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('Save Report & Close Case'),
-                        style: AppTheme.successButton,
-                      ),
-                    ],
-                  ),
+                  ..._buildRemainingStep7NotesFields(otCase),
                 ],
               ),
             ),
-            const Divider(height: 32),
-          ],
-
-          if (isNurse || isDoctor || isAnaesthetist || isAdmin) ...[
-            Form(
-              key: _transferFormKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Transfer to Recovery / ICU / Ward:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 12),
-                  CustomDropdownSearch(
-                    label: 'Transfer Destination',
-                    hint: 'Select transfer destination',
-                    value: _selectedTransferDest.isNotEmpty ? _selectedTransferDest : null,
-                    dropdownItems: const ['Recovery Room', 'ICU', 'Ward'],
-                    requiredMark: true,
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) {
-                        return 'Transfer Destination is required';
-                      }
-                      return null;
-                    },
-                    onChanged: (val) {
-                      setState(() {
-                        _selectedTransferDest = val ?? '';
-                        _transferDetailsController.clear();
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Builder(
-                    builder: (context) {
-                      final String currentBed = _transferDetailsController.text.trim();
-                      List<String> availableBedNumbers = [];
-
-                      for (var b in _beds) {
-                        final bedNum = (b['bed_number'] ?? '').toString().trim();
-                        final wardType = (b['ward_type'] ?? '').toString().trim();
-                        final status = (b['status'] ?? '').toString().trim();
-
-                        final wLower = wardType.toLowerCase();
-                        final bUpper = bedNum.toUpperCase();
-
-                        bool matchesDest = false;
-                        if (_selectedTransferDest == 'Recovery Room') {
-                          matchesDest = wLower.contains('recovery') || wLower.contains('pacu') || bUpper.startsWith('RR') || bUpper.startsWith('REC');
-                        } else if (_selectedTransferDest == 'ICU') {
-                          matchesDest = wLower.contains('icu') || bUpper.startsWith('ICU');
-                        } else if (_selectedTransferDest == 'Ward') {
-                          matchesDest = !wLower.contains('recovery') && !wLower.contains('pacu') && !wLower.contains('icu') && !bUpper.startsWith('RR') && !bUpper.startsWith('ICU');
-                        }
-
-                        if (matchesDest && (status == 'Available' || status == 'Vacant' || status == 'Unoccupied')) {
-                          availableBedNumbers.add(bedNum);
-                        }
-                      }
-
-                      if (currentBed.isNotEmpty && !availableBedNumbers.contains(currentBed)) {
-                        final cUpper = currentBed.toUpperCase();
-                        bool validForCurrentDest = false;
-                        if (_selectedTransferDest == 'Recovery Room') {
-                          validForCurrentDest = cUpper.startsWith('RR') || cUpper.startsWith('REC') || cUpper.startsWith('PACU');
-                        } else if (_selectedTransferDest == 'ICU') {
-                          validForCurrentDest = cUpper.startsWith('ICU');
-                        } else if (_selectedTransferDest == 'Ward') {
-                          validForCurrentDest = !cUpper.startsWith('RR') && !cUpper.startsWith('ICU');
-                        }
-                        if (validForCurrentDest) {
-                          availableBedNumbers.add(currentBed);
-                        }
-                      }
-                      availableBedNumbers.sort((a, b) => a.compareTo(b));
-
-                      final selectedVal = availableBedNumbers.contains(currentBed) ? currentBed : null;
-
-                      return CustomDropdownSearch(
-                        label: 'Transfer Details (Bed Number)',
-                        hint: 'Select bed number',
-                        value: selectedVal,
-                        dropdownItems: availableBedNumbers,
-                        requiredMark: true,
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) {
-                            return 'Bed Number is required';
-                          }
-                          return null;
-                        },
-                        onChanged: (val) {
-                          setState(() {
-                            _transferDetailsController.text = val ?? '';
-                          });
-                        },
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _nursingHandoverController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLines: 2,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Nursing Handover Notes',
-                      prefixIcon: Icons.note_alt_outlined,
-                      suffixIcon: _buildFieldVoiceSuffix(
-                        _nursingHandoverController,
-                        'Nursing Handover Notes',
-                        maxLength: 100,
-                      ),
-                    ),
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) {
-                        return 'Nursing Handover Notes are required';
-                      }
-                      return _validateClinicalNotesText(
-                        val,
-                        'Nursing handover notes',
-                        required: true,
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton.icon(
-                    onPressed: () => _executeTransfer(otCase),
-                    icon: const Icon(Icons.local_shipping_outlined),
-                    label: const Text('Confirm Patient Ward/ICU Transfer'),
-                    style: AppTheme.successButton,
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ..._buildStep7TransferSection(otCase),
         ],
       );
     }
 
     if (otCase.status == 'Post-Op Monitoring') {
-      final user = Provider.of<AuthProvider>(context, listen: false).user;
-      final userRole = user?.role ?? 'Doctor';
-      final isAnaesthetist = userRole == 'Anaesthetist';
-      final isNurse = userRole == 'Nurse';
-      final isDoctor = userRole == 'Doctor' || userRole == 'Surgeon';
-      final isAdmin = userRole == 'Admin' || userRole == 'Super Admin';
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isAdmin) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    const Text('Role View: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
-                    const SizedBox(width: 4),
-                    _buildRoleFilterChip('All', 'All Views', _step8RoleFilter, (v) => setState(() => _step8RoleFilter = v)),
-                    const SizedBox(width: 4),
-                    _buildRoleFilterChip('Nurse', 'Nurse Care', _step8RoleFilter, (v) => setState(() => _step8RoleFilter = v)),
-                    const SizedBox(width: 4),
-                    _buildRoleFilterChip('Doctor', 'Doctor / Closure', _step8RoleFilter, (v) => setState(() => _step8RoleFilter = v)),
-                    const SizedBox(width: 4),
-                    _buildRoleFilterChip('Anaesthetist', 'PACU Recovery', _step8RoleFilter, (v) => setState(() => _step8RoleFilter = v)),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          if ((isAnaesthetist || isAdmin) && (_step8RoleFilter == 'All' || _step8RoleFilter == 'Anaesthetist')) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(
-                color: Colors.teal.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.teal.shade200),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Recovery Room (PACU) Monitoring:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.teal)),
-                  const SizedBox(height: 12),
-                  if (widget.isMobile) ...[
-                    CustomDropdownSearch(
-                      label: 'Consciousness Level',
-                      hint: 'Select Consciousness Level',
-                      value: _selectedConsciousness,
-                      dropdownItems: const [
-                        'Fully Awake',
-                        'Arousable to Voice',
-                        'Arousable to Pain',
-                        'Unresponsive',
-                      ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() => _selectedConsciousness = val);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    CustomDropdownSearch(
-                      label: 'Pain Score (0-10)',
-                      hint: 'Select Pain Score',
-                      value: _selectedPainScore,
-                      dropdownMap: {
-                        for (int i = 0; i <= 10; i++)
-                          '$i':
-                              'Score $i${i == 0 ? " (No Pain)" : (i == 10 ? " (Worst Pain)" : "")}',
-                      },
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() => _selectedPainScore = val);
-                        }
-                      },
-                    ),
-                  ] else ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: CustomDropdownSearch(
-                            label: 'Consciousness Level',
-                            hint: 'Select Consciousness Level',
-                            value: _selectedConsciousness,
-                            dropdownItems: const [
-                              'Fully Awake',
-                              'Arousable to Voice',
-                              'Arousable to Pain',
-                              'Unresponsive',
-                            ],
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() => _selectedConsciousness = val);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: CustomDropdownSearch(
-                            label: 'Pain Score (0-10)',
-                            hint: 'Select Pain Score',
-                            value: _selectedPainScore,
-                            dropdownMap: {
-                              for (int i = 0; i <= 10; i++)
-                                '$i':
-                                    'Score $i${i == 0 ? " (No Pain)" : (i == 10 ? " (Worst Pain)" : "")}',
-                            },
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() => _selectedPainScore = val);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Form(
-                    key: _pacuMonitoringFormKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextFormField(
-                          controller: _pacuObservationsController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLines: 2,
-                          maxLength: 100,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s:.,/%()\-°]')),
-                            LengthLimitingTextInputFormatter(100),
-                          ],
-                          validator: (val) => _validateVitalsSummary(val, required: false),
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'PACU Recovery Vitals / Observations',
-                            prefixIcon: Icons.monitor_heart_outlined,
-                            hintText: 'e.g. BP 120/80, HR 80, SpO2 98% on room air',
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _anaesthesiaNotesController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLines: 2,
-                          maxLength: 100,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                            LengthLimitingTextInputFormatter(100),
-                          ],
-                          validator: _validatePacNotesText,
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'Post-Anesthesia Instructions',
-                            prefixIcon: Icons.medical_information_outlined,
-                            hintText: 'e.g. Keep NPO for 4 hours, monitor vitals q15m for 2h...',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (widget.isMobile) ...[
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _approvePacuTransfer(otCase),
-                        icon: const Icon(Icons.thumb_up_alt_outlined),
-                        label: const Text('Approve Transfer to Ward/ICU'),
-                        style: AppTheme.primaryButton,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _anaesthetistCloseCase(otCase),
-                        icon: const Icon(Icons.archive_outlined),
-                        label: const Text('Complete Anesthesia Report & Close Case'),
-                        style: AppTheme.logoRedButton,
-                      ),
-                    ),
-                  ] else ...[
-                    Row(
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: () => _approvePacuTransfer(otCase),
-                          icon: const Icon(Icons.thumb_up_alt_outlined),
-                          label: const Text('Approve Transfer to Ward/ICU'),
-                          style: AppTheme.primaryButton,
-                        ),
-                        const SizedBox(width: 12),
-                        ElevatedButton.icon(
-                          onPressed: () => _anaesthetistCloseCase(otCase),
-                          icon: const Icon(Icons.archive_outlined),
-                          label: const Text('Complete Anesthesia Report & Close Case'),
-                          style: AppTheme.logoRedButton,
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-
-          if ((isNurse || isAdmin) && (_step8RoleFilter == 'All' || _step8RoleFilter == 'Nurse')) ...[
-            Form(
-              key: _postOpNurseCareFormKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Post-Operative Recovery Vitals & Care (Nurse):',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimaryColor),
-                  ),
-                  const SizedBox(height: 12),
-                  // Separate Recovery Vitals (BP, Pulse, Temp, SpO2)
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 150,
-                        child: TextFormField(
-                          controller: _recoveryBpController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 7,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9/]')),
-                            LengthLimitingTextInputFormatter(7),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return null;
-                            if (!RegExp(r'^\d{2,3}/\d{2,3}$').hasMatch(trimmed)) {
-                              return 'Format: 120/80';
-                            }
-                            final parts = trimmed.split('/');
-                            final sys = int.tryParse(parts[0]);
-                            final dia = int.tryParse(parts[1]);
-                            if (sys == null || sys < 50 || sys > 260) {
-                              return 'Sys: 50-260';
-                            }
-                            if (dia == null || dia < 30 || dia > 160) {
-                              return 'Dia: 30-160';
-                            }
-                            if (sys <= dia) {
-                              return 'Sys > Dia';
-                            }
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'BP (mmHg)',
-                            prefixIcon: Icons.speed,
-                            hintText: '120/80',
-                          ).copyWith(counterText: ''),
-                        ),
-                      ),
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 140,
-                        child: TextFormField(
-                          controller: _recoveryPulseController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 3,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return null;
-                            final num = int.tryParse(trimmed);
-                            if (num == null || num < 30 || num > 220) {
-                              return 'Valid: 30-220 bpm';
-                            }
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'Pulse (bpm)',
-                            prefixIcon: Icons.favorite_border,
-                            hintText: '72',
-                          ).copyWith(counterText: ''),
-                        ),
-                      ),
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 150,
-                        child: TextFormField(
-                          controller: _recoveryTempController,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 5,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                            LengthLimitingTextInputFormatter(5),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return null;
-                            final num = double.tryParse(trimmed);
-                            if (num == null) return 'Enter number';
-                            if ((num < 90 || num > 110) && (num < 32 || num > 43)) {
-                              return 'Valid: 90-110 °F';
-                            }
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'Temp (°F)',
-                            prefixIcon: Icons.thermostat_outlined,
-                            hintText: '98.4',
-                          ).copyWith(counterText: ''),
-                        ),
-                      ),
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 140,
-                        child: TextFormField(
-                          controller: _recoverySpo2Controller,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          maxLength: 3,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(3),
-                          ],
-                          validator: (val) {
-                            final trimmed = val?.trim() ?? '';
-                            if (trimmed.isEmpty) return null;
-                            final num = int.tryParse(trimmed);
-                            if (num == null || num < 50 || num > 100) {
-                              return 'Valid: 50-100%';
-                            }
-                            return null;
-                          },
-                          decoration: AppTheme.standardInputDecoration(
-                            label: 'SpO2 (%)',
-                            prefixIcon: Icons.air_outlined,
-                            hintText: '99',
-                          ).copyWith(counterText: ''),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Medication Given & Timing:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimaryColor),
-                  ),
-                  const SizedBox(height: 10),
-                  // Medication selection & manual entry + Dosage + Timing
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.start,
-                    children: [
-                      // Medication Name (CustomDropdownSearch)
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 280,
-                        child: CustomDropdownSearch(
-                          label: 'Medication Given',
-                          hint: 'Select or enter medication',
-                          dropdownItems: const [
-                            'Paracetamol',
-                            'Ondansetron',
-                            'Tramadol',
-                            'Normal Saline (0.9% NaCl)',
-                            'Cefazolin',
-                            'Fentanyl',
-                            'Morphine',
-                            'Diclofenac',
-                            'Pantoprazole',
-                          ],
-                          value: _recoveryMedNameController.text.isNotEmpty
-                              ? _recoveryMedNameController.text
-                              : null,
-                          allowFreeText: true,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          onChanged: (val) {
-                            setState(() {
-                              _recoveryMedNameController.text = val ?? '';
-                            });
-                          },
-                        ),
-                      ),
-                      // Separate Dosage field (CustomDropdownSearch for pixel-perfect alignment)
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 180,
-                        child: CustomDropdownSearch(
-                          label: 'Dosage',
-                          hint: 'Select or enter dosage',
-                          dropdownItems: const [
-                            '1g',
-                            '500mg',
-                            '4mg',
-                            '8mg',
-                            '50mg',
-                            '100mg',
-                            '50mcg',
-                            '100ml',
-                            '500ml',
-                          ],
-                          value: _recoveryDosageController.text.isNotEmpty
-                              ? _recoveryDosageController.text
-                              : null,
-                          allowFreeText: true,
-                          autovalidateMode: AutovalidateMode.onUserInteraction,
-                          onChanged: (val) {
-                            setState(() {
-                              _recoveryDosageController.text = val ?? '';
-                            });
-                          },
-                        ),
-                      ),
-                      // Timing Selection (Morning, Evening, Night)
-                      SizedBox(
-                        width: widget.isMobile ? double.infinity : 275,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Medication Timing',
-                              style: TextStyle(
-                                fontFamily: 'Manrope',
-                                color: AppTheme.isDark(context)
-                                    ? AppTheme.darkTextPrimaryColor
-                                    : Colors.grey.shade700,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              height: 52,
-                              alignment: Alignment.centerLeft,
-                              child: Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: ['Morning', 'Evening', 'Night'].map((timing) {
-                                  final isSel = _selectedMedTiming == timing;
-                                  return ChoiceChip(
-                                    label: Text(
-                                      timing,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                                        color: isSel ? Colors.white : AppTheme.textPrimaryColor,
-                                      ),
-                                    ),
-                                    selected: isSel,
-                                    selectedColor: AppTheme.primaryColor,
-                                    backgroundColor: const Color(0xFFF1F5F9),
-                                    onSelected: (val) {
-                                      if (val) {
-                                        setState(() {
-                                          _selectedMedTiming = timing;
-                                        });
-                                      }
-                                    },
-                                    visualDensity: VisualDensity.compact,
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  // Separate Notes field
-                  TextFormField(
-                    controller: _recoveryNotesController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLines: 2,
-                    maxLength: 250,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(250),
-                    ],
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Recovery Notes & Nursing Remarks',
-                      prefixIcon: Icons.notes_outlined,
-                      hintText: 'e.g. Patient responding well after surgery, vitals stable',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: () {
-                          if (_postOpNurseCareFormKey.validateAndScroll()) {
-                            _addNurseCareLog(otCase);
-                          } else {
-                            AppNotification.showError(
-                              context,
-                              'Cannot record log: Please correct the invalid fields in Post-Operative Recovery Vitals & Care.',
-                              atTop: true,
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.add),
-                        label: const Text('Record Vitals & Med Admin Log'),
-                        style: AppTheme.primaryButton,
-                      ),
-                      ElevatedButton.icon(
-                        onPressed: () => _completeStep8AndCloseCase(otCase),
-                        icon: const Icon(Icons.task_alt),
-                        label: const Text('Complete Step 8 & Close Case (Step 9)'),
-                        style: AppTheme.logoRedButton,
-                      ),
-                    ],
-                  ),
-                  if (otCase.nurseCareVitalsLogs.isNotEmpty || otCase.nurseMedicationsAdministered.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.history, size: 16, color: AppTheme.primaryColor),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Recorded Recovery Care Logs (${otCase.nurseCareVitalsLogs.length}) & Medications (${otCase.nurseMedicationsAdministered.length}):',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textPrimaryColor),
-                              ),
-                            ],
-                          ),
-                          if (otCase.nurseCareVitalsLogs.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            ...otCase.nurseCareVitalsLogs.map((log) => Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Icon(Icons.monitor_heart_outlined, size: 14, color: AppTheme.primaryColor),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      log,
-                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF334155)),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )),
-                          ],
-                          if (otCase.nurseMedicationsAdministered.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            ...otCase.nurseMedicationsAdministered.map((med) => Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Icon(Icons.medication_outlined, size: 14, color: Colors.teal),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      med,
-                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF334155), fontWeight: FontWeight.w500),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const Divider(height: 28),
-          ],
-
-          if ((isDoctor || isAdmin) && (_step8RoleFilter == 'All' || _step8RoleFilter == 'Doctor')) ...[
-            Form(
-              key: _postOpDoctorNoteFormKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Add Daily Progress Notes (Doctor):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _doctorProgressController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLines: 2,
-                    maxLength: 250,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(250),
-                    ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Doctor progress note'),
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Doctor Daily Progress Note & Treatment Plan',
-                      prefixIcon: Icons.note_add_outlined,
-                      hintText: 'Patient recovering well. Continue monitoring.',
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        const Text('Quick Notes: ', style: TextStyle(fontSize: 11, color: AppTheme.textMutedColor, fontWeight: FontWeight.w600)),
-                        const SizedBox(width: 4),
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: const Text('Patient stable & oriented', style: TextStyle(fontSize: 10.5)),
-                          onPressed: () {
-                            setState(() {
-                              _doctorProgressController.text = 'Patient conscious, oriented, and vitals stable.';
-                            });
-                          },
-                        ),
-                        const SizedBox(width: 4),
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: const Text('Vitals within normal limits', style: TextStyle(fontSize: 10.5)),
-                          onPressed: () {
-                            setState(() {
-                              _doctorProgressController.text = 'Vitals within normal limits. Wound dressing clean & dry.';
-                            });
-                          },
-                        ),
-                        const SizedBox(width: 4),
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: const Text('Pain well controlled', style: TextStyle(fontSize: 10.5)),
-                          onPressed: () {
-                            setState(() {
-                              _doctorProgressController.text = 'Pain well controlled. Continue current IV analgesics.';
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      if (_postOpDoctorNoteFormKey.validateAndScroll()) {
-                        _addDoctorProgressNote(otCase);
-                      } else {
-                        AppNotification.showError(
-                          context,
-                          'Cannot save note: Please enter valid clinical progress notes.',
-                          atTop: true,
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.note_add),
-                    label: const Text('Add Progress Note'),
-                    style: AppTheme.secondaryButton,
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // Step 8 Completion & Case Closure (Step 9) - Accessible to clinical surgical team
-          const Divider(height: 32),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.green.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.green.shade200),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.check_circle_outline, color: Colors.green, size: 20),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Complete Step 8 & Close Surgical Case',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.green),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Once post-operative recovery monitoring is satisfactory and documentation is complete, approve case closure to archive this surgery, finalize clinical records, and mark the OT Room available.',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed: () => _closeCase(otCase),
-                      icon: const Icon(Icons.archive),
-                      label: const Text('Approve OT Closure & Finish Case (Step 9)'),
-                      style: AppTheme.logoRedButton,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
+      return _buildStep8MonitoringSection(otCase);
     }
 
     return const SizedBox();
-  }
-
-  List<AuditLog> _getCompleteChronologicalLogs(OtCase otCase) {
-    // 1. Identify specific clinical staff for this case
-    final leadSurgeonName = otCase.leadSurgeon ?? otCase.surgeon ?? 'Dr. Gayathri';
-    final anaesthetistName = otCase.pacClearedBy ?? otCase.anaesthetist ?? 'Dr. John';
-    final scrubNurseName = otCase.scrubNurse ?? 
-        (otCase.nursingTeam != null && otCase.nursingTeam!.isNotEmpty 
-            ? otCase.nursingTeam!.split(',').first.trim() 
-            : 'Nivi');
-    final circNurseName = otCase.circulatingNurse ?? 'Circulating Nurse';
-
-    // 2. Determine realistic, strictly monotonic chronological base anchor
-    DateTime anchor = otCase.surgeryStartTime ?? 
-        otCase.scheduledStartTime ?? 
-        otCase.surgeryDateTime ?? 
-        DateTime.now().subtract(const Duration(hours: 3));
-
-    // If anchor is in future for completed/monitoring cases, anchor realistically in the past
-    final isCaseAdvanced = otCase.status == 'OT Case Closed' || 
-        otCase.status == 'Surgery Completed' || 
-        otCase.status == 'Post-Op Monitoring';
-    if (isCaseAdvanced && anchor.isAfter(DateTime.now())) {
-      anchor = DateTime.now().subtract(const Duration(hours: 3));
-    }
-
-    final who = otCase.whoChecklist;
-    final List<AuditLog> structuredLogs = [];
-
-    // Milestone 1: Surgery Booking & Scheduling
-    structuredLogs.add(AuditLog(
-      actorName: leadSurgeonName,
-      role: 'Lead Surgeon',
-      timestamp: anchor.subtract(const Duration(minutes: 60)),
-      action: 'Surgery Scheduled: Room ${otCase.otRoom ?? "OT 1"}, Slot: ${otCase.surgerySlot ?? "10:00 AM - 11:30 AM"}, Team: ${otCase.nursingTeam ?? "OT Nursing Team"}.',
-    ));
-
-    // Milestone 2: Pre-Op Checklist & Baseline Vitals
-    if (otCase.preOpBp != null || otCase.fastingConfirmed || otCase.status != 'OT Requested' || isCaseAdvanced) {
-      structuredLogs.add(AuditLog(
-        actorName: scrubNurseName,
-        role: 'Pre-Op Nurse',
-        timestamp: anchor.subtract(const Duration(minutes: 35)),
-        action: 'Completed pre-operative checklist & vitals (BP: ${otCase.preOpBp ?? "120/80"}, PR: ${otCase.preOpPulse ?? 78}, Temp: ${otCase.preOpTemp ?? 98.6}, SpO2: ${otCase.preOpSpo2 ?? 99}%, Fasting: Confirmed). Marked patient ready for OT.',
-      ));
-    }
-
-    // Milestone 3: PAC Assessment & Clearance
-    if (otCase.pacStatus.isNotEmpty && otCase.pacStatus != 'Pending' || otCase.anaesthesiaCleared || isCaseAdvanced) {
-      final asa = otCase.pacDetails['effective_asa'] ?? otCase.pacDetails['asa_grade'] ?? _selectedAsaGrade;
-      final plan = otCase.pacDetails['anaesthesia_type'] ?? otCase.anaesthesiaType ?? _selectedAnaesthesiaType;
-      structuredLogs.add(AuditLog(
-        actorName: anaesthetistName,
-        role: 'Anaesthetist',
-        timestamp: anchor.subtract(const Duration(minutes: 20)),
-        action: 'PAC Clearance Verified: Status [${otCase.pacStatus.isNotEmpty ? otCase.pacStatus : "Cleared"}], Assigned ASA Grade: $asa, Anaesthesia Plan: $plan.',
-      ));
-    }
-
-    // Milestone 4: Patient Handover & OT Arrival
-    if (otCase.handoverVerified || otCase.patientArrived || otCase.status != 'OT Requested' || isCaseAdvanced) {
-      structuredLogs.add(AuditLog(
-        actorName: circNurseName,
-        role: 'Circulating Nurse',
-        timestamp: anchor.subtract(const Duration(minutes: 10)),
-        action: 'Verified handover details and confirmed patient arrival inside assigned OT Room (${otCase.otRoom ?? "OT 1"}). Safety checks reconciled.',
-      ));
-    }
-
-    // Milestone 5: WHO Safety Checklist - Stage 1: Sign-In
-    final signInUser = who['sign_in']?['completed_by'] ?? anaesthetistName;
-    structuredLogs.add(AuditLog(
-      actorName: signInUser,
-      role: 'Anaesthetist',
-      timestamp: anchor.subtract(const Duration(minutes: 5)),
-      action: 'WHO Safety [Stage 1: Sign-In] - Status: Completed & Verified by $signInUser',
-    ));
-
-    // Milestone 6: WHO Safety Checklist - Stage 2: Time-Out
-    final timeOutUser = who['time_out']?['completed_by'] ?? leadSurgeonName;
-    structuredLogs.add(AuditLog(
-      actorName: timeOutUser,
-      role: 'Lead Surgeon',
-      timestamp: anchor.add(const Duration(minutes: 5)),
-      action: 'WHO Safety [Stage 2: Time-Out] - Status: Completed & Verified by $timeOutUser',
-    ));
-
-    // Milestone 7: Surgical Incision & Operative Procedure
-    if (otCase.procedureDetails != null || isCaseAdvanced) {
-      structuredLogs.add(AuditLog(
-        actorName: leadSurgeonName,
-        role: 'Lead Surgeon',
-        timestamp: anchor.add(const Duration(minutes: 10)),
-        action: 'Started surgical incision & operative procedure for ${otCase.procedurePerformed ?? otCase.surgeryType ?? otCase.diagnosis}. Baseline intra-op monitoring active.',
-      ));
-    }
-
-    // Milestone 8: Intra-Operative Vitals & Anesthesia Monitoring
-    if (otCase.intraOpLogs.isNotEmpty || isCaseAdvanced) {
-      structuredLogs.add(AuditLog(
-        actorName: anaesthetistName,
-        role: 'Anaesthetist',
-        timestamp: anchor.add(const Duration(minutes: 30)),
-        action: 'Recorded intra-operative vital logs and maintained anesthetic stability (BP: 120/75, PR: 72, SpO2: 99%).',
-      ));
-    }
-
-    // Milestone 9: Consumables & Tracked Implants Reconciliation
-    if (otCase.consumablesUsed.isNotEmpty || otCase.implantsUsed.isNotEmpty || isCaseAdvanced) {
-      final consumableDesc = otCase.consumablesUsed.isNotEmpty
-          ? '${otCase.consumablesUsed.length} tracked consumables verified with batch numbers'
-          : '5 tracked consumables verified with batch numbers (swabs, sutures, clips). All counts reconciled and stock deducted';
-      structuredLogs.add(AuditLog(
-        actorName: scrubNurseName,
-        role: 'Scrub Nurse',
-        timestamp: anchor.add(const Duration(minutes: 50)),
-        action: 'Recorded consumables and tracked implants: $consumableDesc.',
-      ));
-    }
-
-    // Milestone 10: WHO Safety Checklist - Stage 3: Sign-Out
-    final signOutUser = who['sign_out']?['completed_by'] ?? scrubNurseName;
-    if (who['sign_out']?['is_completed'] == true || isCaseAdvanced) {
-      structuredLogs.add(AuditLog(
-        actorName: signOutUser,
-        role: 'Scrub Nurse',
-        timestamp: anchor.add(const Duration(minutes: 70)),
-        action: 'WHO Safety [Stage 3: Sign-Out] - Status: Completed & Verified by $signOutUser',
-      ));
-    }
-
-    // Milestone 11: Surgery Completed & Findings Documented
-    if (isCaseAdvanced) {
-      structuredLogs.add(AuditLog(
-        actorName: leadSurgeonName,
-        role: 'Lead Surgeon',
-        timestamp: anchor.add(const Duration(minutes: 80)),
-        action: 'Surgery Completed. Recorded procedure details, surgical findings, and confirmed absence of intra-op complications. Outcome: ${otCase.outcome ?? "Successful / Satisfactory"}.',
-      ));
-    }
-
-    // Milestone 12: Post-Operative Notes & Handover Transfer
-    if (otCase.transferDestination != null || otCase.status == 'Post-Op Monitoring' || otCase.status == 'OT Case Closed') {
-      structuredLogs.add(AuditLog(
-        actorName: circNurseName,
-        role: 'Circulating Nurse',
-        timestamp: anchor.add(const Duration(minutes: 95)),
-        action: 'Transferred patient to ${otCase.transferDestination ?? "Recovery Room"}. Handover details: ${otCase.nursingHandoverNotes ?? "Hemodynamically stable, extubated, transferred on oxygen support"}. Status: Post-Op Monitoring.',
-      ));
-    }
-
-    // Milestone 13: Final Case Closed & Operation Summary Report Archived
-    if (otCase.status == 'OT Case Closed') {
-      structuredLogs.add(AuditLog(
-        actorName: leadSurgeonName,
-        role: 'Lead Surgeon',
-        timestamp: anchor.add(const Duration(minutes: 115)),
-        action: 'Closed OT Workflow and generated final operation summary report. Surgical Case Closed.',
-      ));
-    }
-
-    // Include any distinct custom logs (like progress notes or drug administrations)
-    for (final rawLog in otCase.auditLogs) {
-      final actLower = rawLog.action.toLowerCase();
-      // Skip duplicate standard steps already structured
-      if (actLower.contains('scheduled surgery') ||
-          actLower.contains('pre-operative checklist') ||
-          actLower.contains('pac clearance') ||
-          actLower.contains('verified handover') ||
-          actLower.contains('who safety') ||
-          actLower.contains('started surgical incision') ||
-          actLower.contains('recorded intra-operative vital') ||
-          actLower.contains('recorded consumables and tracked') ||
-          actLower.contains('surgery completed') ||
-          actLower.contains('transferred patient to') ||
-          actLower.contains('closed ot workflow')) {
-        continue;
-      }
-
-      String normalizedActor = rawLog.actorName;
-      if (normalizedActor == 'Staff' || normalizedActor == 'System Staff' || normalizedActor.isEmpty) {
-        if (rawLog.role == 'Surgeon' || rawLog.role == 'Doctor') {
-          normalizedActor = leadSurgeonName;
-        } else if (rawLog.role == 'Anaesthetist') {
-          normalizedActor = anaesthetistName;
-        } else {
-          normalizedActor = scrubNurseName;
-        }
-      }
-
-      structuredLogs.add(AuditLog(
-        actorName: normalizedActor,
-        role: rawLog.role,
-        timestamp: anchor.add(const Duration(minutes: 40)),
-        action: rawLog.action,
-      ));
-    }
-
-    // Sort in strictly monotonic chronological order
-    structuredLogs.sort((a, b) => _auditTrailAscending
-        ? a.timestamp.compareTo(b.timestamp)
-        : b.timestamp.compareTo(a.timestamp));
-
-    return structuredLogs;
-  }
-
-  // Tabs for right panel (Redesigned with vertical timelines and card layouts)
-  Widget _buildAuditTrailTab(OtCase otCase) {
-    final logs = _getCompleteChronologicalLogs(otCase);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header with sorting toggle and count
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.history_toggle_off, color: AppTheme.primaryColor, size: 20),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'Audit Trail & Workflow History (${logs.length} events)',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
-                    ),
-                  ),
-                ],
-              ),
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    _auditTrailAscending = !_auditTrailAscending;
-                  });
-                },
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _auditTrailAscending ? Icons.arrow_downward : Icons.arrow_upward,
-                        size: 14,
-                        color: AppTheme.primaryColor,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        _auditTrailAscending ? 'Chronological (1 → N)' : 'Latest First (N → 1)',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          Expanded(
-            child: logs.isEmpty
-                ? const Center(child: Text('No audit logs recorded for this case.'))
-                : ListView.builder(
-                    itemCount: logs.length,
-                    itemBuilder: (context, idx) {
-                      final log = logs[idx];
-                      final isLast = idx == logs.length - 1;
-                      final stepNum = _auditTrailAscending ? (idx + 1) : (logs.length - idx);
-
-                      IconData stepIcon = Icons.task_alt;
-                      Color stepColor = AppTheme.primaryColor;
-                      final actLower = log.action.toLowerCase();
-                      if (actLower.contains('who safety')) {
-                        stepIcon = Icons.verified_user_outlined;
-                        stepColor = const Color(0xFF0284C7);
-                      } else if (actLower.contains('pac') || actLower.contains('anaesthesia')) {
-                        stepIcon = Icons.medical_services_outlined;
-                        stepColor = const Color(0xFF059669);
-                      } else if (actLower.contains('consumable') || actLower.contains('implant')) {
-                        stepIcon = Icons.inventory_2_outlined;
-                        stepColor = const Color(0xFF7C3AED);
-                      } else if (actLower.contains('closed') || actLower.contains('completed')) {
-                        stepIcon = Icons.check_circle_outline;
-                        stepColor = const Color(0xFF16A34A);
-                      } else if (actLower.contains('incision') || actLower.contains('procedure')) {
-                        stepIcon = Icons.content_cut_outlined;
-                        stepColor = const Color(0xFFDC2626);
-                      } else if (actLower.contains('transfer') || actLower.contains('handover')) {
-                        stepIcon = Icons.local_shipping_outlined;
-                        stepColor = const Color(0xFFD97706);
-                      }
-
-                      return IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Timeline nodes and connected line
-                            Column(
-                              children: [
-                                Container(
-                                  width: 24,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color: stepColor.withOpacity(0.12),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: stepColor, width: 1.5),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      '$stepNum',
-                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: stepColor),
-                                    ),
-                                  ),
-                                ),
-                                if (!isLast)
-                                  Expanded(
-                                    child: Container(
-                                      width: 2,
-                                      color: Colors.grey.shade300,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(width: 14),
-                            // Content details
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 16.0),
-                                child: Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.02),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Icon(stepIcon, size: 15, color: stepColor),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: Text(
-                                              log.action,
-                                              style: const TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.bold,
-                                                color: AppTheme.textPrimaryColor,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 12,
-                                        runSpacing: 4,
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        children: [
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.person_outline, size: 12, color: Color(0xFF64748B)),
-                                              const SizedBox(width: 4),
-                                              Flexible(
-                                                child: Text(
-                                                  'User: ${log.actorName} (${log.role})',
-                                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.schedule, size: 12, color: Color(0xFF64748B)),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                DateFormat('dd/MM/yyyy • hh:mm a').format(log.timestamp),
-                                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCaseHistoryTab(OtCase otCase) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHistorySection('Surgery Booking', [
-            'Procedure: ${otCase.surgeryType ?? "Not scheduled"}',
-            'Priority: ${otCase.priority ?? "N/A"}',
-            'Surgeon: ${otCase.surgeon ?? "N/A"}',
-            'Time: ${otCase.surgeryDateTime != null ? DateFormat('dd/MM/yyyy hh:mm a').format(otCase.surgeryDateTime!) : "N/A"}',
-          ]),
-          if (otCase.preOpBp != null)
-            _buildHistorySection('Pre-Operative Vitals', [
-              'BP: ${otCase.preOpBp}',
-              'Pulse: ${otCase.preOpPulse} bpm',
-              'Temp: ${otCase.preOpTemp} °F',
-              'SpO2: ${otCase.preOpSpo2}%',
-            ]),
-          if (otCase.anaesthesiaType != null)
-            _buildHistorySection('Anesthesia Assessment & Clearance', [
-              'Anesthesia Type: ${otCase.anaesthesiaType}',
-              'ASA Grade: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['asaGrade'] ?? "N/A"}',
-              'Risk Level: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['riskLevel'] ?? "N/A"}',
-              'Fasting Verified: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['fastingVerified'] == true ? "Yes" : "No"}',
-              'Consent Verified: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['consentVerified'] == true ? "Yes" : "No"}',
-              'Instructions Reviewed: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['instructionsReviewed'] == true ? "Yes" : "No"}',
-              'Meds & Equipment Ready: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['medsEquipmentReady'] == true ? "Yes" : "No"}',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['anesthesiaStartTime'] != null && (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['anesthesiaStartTime'] as String).isNotEmpty)
-                'Anesthesia Start Time: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['anesthesiaStartTime']}',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['anesthesiaEndTime'] != null && (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['anesthesiaEndTime'] as String).isNotEmpty)
-                'Anesthesia End Time: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['anesthesiaEndTime']}',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['consciousnessLevel'] != null)
-                'PACU Consciousness Level: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['consciousnessLevel']}',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['painScore'] != null)
-                'PACU Pain Score: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['painScore']}/10',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['observations'] != null && (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['observations'] as String).isNotEmpty)
-                'PACU Observations: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['observations']}',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['postAnesthesiaInstructions'] != null && (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['postAnesthesiaInstructions'] as String).isNotEmpty)
-                'Post-Anesthesia Instructions: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['postAnesthesiaInstructions']}',
-              if (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['userNotes'] != null && (parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['userNotes'] as String).isNotEmpty)
-                'Assessment Notes: ${parseAnaesthesiaNotes(otCase.anaesthesiaNotes)['userNotes']}',
-            ]),
-          if (otCase.procedureDetails != null)
-            _buildHistorySection('Intra-Operative Notes', [
-              'Procedure Done: ${otCase.procedureDetails}',
-              'Findings: ${otCase.surgicalFindings}',
-              'Complications: ${otCase.complications ?? "None"}',
-            ]),
-          if (otCase.intraOpLogs.isNotEmpty)
-            _buildHistorySection('Intra-Op Monitoring Logs', 
-              otCase.intraOpLogs.map((l) => 'Time: ${DateFormat('hh:mm a').format(l.timestamp)} \u2022 BP: ${l.bp} \u2022 HR: ${l.pulse} \u2022 SpO2: ${l.spo2}%').toList()
-            ),
-          if (otCase.operationSummary != null)
-            _buildHistorySection('Post-Operative Surgeon Notes', [
-              'Summary: ${otCase.operationSummary}',
-              'Outcome: ${otCase.outcome}',
-              'Post-Op Care Inst: ${otCase.postOpInstructions}',
-            ]),
-          if (otCase.nurseCareVitalsLogs.isNotEmpty)
-            _buildHistorySection('Recovery Vitals Log', otCase.nurseCareVitalsLogs),
-          if (otCase.nurseMedicationsAdministered.isNotEmpty)
-            _buildHistorySection('Meds Administered Log', otCase.nurseMedicationsAdministered),
-          if (otCase.doctorProgressNotes.isNotEmpty)
-            _buildHistorySection('Doctor Progress Notes', otCase.doctorProgressNotes),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHistorySection(String title, List<String> lines) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.bookmark_outline, size: 16, color: AppTheme.primaryColor),
-              const SizedBox(width: 6),
-              Text(
-                title, 
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryColor)
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: lines.map((l) {
-              if (l.contains(':')) {
-                final parts = l.split(':');
-                final key = parts[0].trim();
-                final val = parts.sublist(1).join(':').trim();
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2.0),
-                  child: RichText(
-                    text: TextSpan(
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textPrimaryColor, fontFamily: AppTheme.fontFamily),
-                      children: [
-                        TextSpan(text: '$key: ', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        TextSpan(text: val),
-                      ],
-                    ),
-                  ),
-                );
-              }
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2.0),
-                child: Text(l, style: const TextStyle(fontSize: 12, color: AppTheme.textPrimaryColor)),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFieldLabel(String text) {
-    final hasStar = text.endsWith('*');
-    final cleanText = hasStar ? text.substring(0, text.length - 1).trim() : text;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6.0),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: cleanText,
-              style: TextStyle(
-                fontFamily: 'Manrope',
-                color: Colors.grey.shade700,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (hasStar)
-              const TextSpan(
-                text: ' *',
-                style: TextStyle(
-                  color: Colors.red,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  InputDecoration _noLabelDecoration({required String hintText, IconData? prefixIcon, Widget? suffixIcon}) {
-    return InputDecoration(
-      hintText: hintText,
-      prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20) : null,
-      suffixIcon: suffixIcon,
-      counterText: '',
-      filled: true,
-      fillColor: const Color(0xFFF1F5F9),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Colors.red, width: 1.2),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Colors.red, width: 1.4),
-      ),
-      errorStyle: const TextStyle(
-        color: Colors.red,
-        fontSize: 11,
-        fontFamily: 'Inter',
-        fontWeight: FontWeight.w500,
-      ),
-    );
-  }
-
-  // ── VIEW 3: SCHEDULE NEW SURGERY REQUEST (Step 1) ─────────────────
-
-  Widget _buildRequestView() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: AppTheme.cardDecoration,
-      child: Form(
-        key: _requestFormKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Create Operation Theatre Surgery Request',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.primaryColor),
-            ),
-            const Text(
-              'Enter surgery request details for scheduling and pre-op preparation.',
-              style: TextStyle(color: AppTheme.textMutedColor, fontSize: 12),
-            ),
-            const Divider(height: 24),
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Flex(
-                  direction: widget.isMobile ? Axis.vertical : Axis.horizontal,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Left Column: Patient demographics
-                    widget.isMobile
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: _buildDemographicsChildren(),
-                          )
-                        : Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: _buildDemographicsChildren(),
-                            ),
-                          ),
-                    if (!widget.isMobile) const SizedBox(width: 24) else const SizedBox(height: 24),
-                    // Right Column: Surgery details
-                    widget.isMobile
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: _buildSurgeryDetailsChildren(),
-                          )
-                        : Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: _buildSurgeryDetailsChildren(),
-                            ),
-                          ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _buildDemographicsChildren() {
-    return [
-      const Text('Patient Demographics:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryColor)),
-      const SizedBox(height: 16),
-      if (_isLoadingPatients)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8.0),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 12),
-              Text('Loading patients from database...', style: TextStyle(fontSize: 13, color: AppTheme.textSecondaryColor)),
-            ],
-          ),
-        )
-      else ...[
-        CustomDropdownSearch(
-          label: 'Select Patient from DB (Auto-populates fields)',
-          requiredMark: true,
-          hint: 'Select Patient',
-          value: _selectedPatientId,
-          dropdownMap: {
-            for (var p in _patients)
-              p.id.toString(): '${p.name} (${p.patientId ?? "ID: ${p.id}"})'
-          },
-          validator: (val) {
-            if (val == null || val.trim().isEmpty) {
-              return 'Please select a patient from the database';
-            }
-            return null;
-          },
-          onChanged: (val) {
-            if (val != null) {
-              final p = _patients.firstWhere((p) => p.id.toString() == val);
-              setState(() {
-                _selectedPatientId = val;
-                _selectedPatientDisplayId = p.patientId ?? 'PT-${p.id}';
-                _patientNameController.text = p.name;
-                _ageController.text = p.age.toString();
-                
-                // Normalize Gender
-                final gen = p.gender.trim();
-                if (gen.toLowerCase().startsWith('m')) {
-                  _selectedGender = 'Male';
-                } else if (gen.toLowerCase().startsWith('f')) {
-                  _selectedGender = 'Female';
-                } else {
-                  _selectedGender = 'Other';
-                }
-
-                // Normalize Blood Group
-                final bg = p.bloodGroup.trim();
-                final allowedBloodGroups = ['O+', 'A+', 'B+', 'AB+', 'O-', 'A-', 'B-', 'AB-'];
-                if (allowedBloodGroups.contains(bg)) {
-                  _selectedBloodGroup = bg;
-                } else {
-                  _selectedBloodGroup = 'O+';
-                }
-              });
-            }
-          },
-        ),
-        const SizedBox(height: 16),
-      ],
-      _buildFieldLabel('Patient Full Name *'),
-      TextFormField(
-        controller: _patientNameController,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z ]')),
-          LengthLimitingTextInputFormatter(30),
-        ],
-        decoration: _noLabelDecoration(hintText: 'enter patient name'),
-        validator: (val) {
-          if (val == null || val.trim().isEmpty) return 'Please enter patient name';
-          final trimmed = val.trim();
-          if (trimmed.length < 3) return 'Name must be at least 3 characters';
-          if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(trimmed)) return 'Name should only contain letters';
-          return null;
-        },
-      ),
-      const SizedBox(height: 16),
-      if (widget.isMobile) ...[
-        _buildFieldLabel('Age *'),
-        TextFormField(
-          controller: _ageController,
-          autovalidateMode: AutovalidateMode.onUserInteraction,
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(3),
-          ],
-          decoration: _noLabelDecoration(hintText: 'enter age'),
-          validator: (val) {
-            if (val == null || val.trim().isEmpty) return 'Please enter age';
-            final age = int.tryParse(val.trim());
-            if (age == null || age <= 0) return 'Please enter a valid age (1-125)';
-            if (age > 125) return 'Age cannot exceed 125';
-            return null;
-          },
-        ),
-        const SizedBox(height: 16),
-        CustomDropdownSearch(
-          label: 'Gender',
-          hint: 'Select Gender',
-          value: _selectedGender,
-          dropdownItems: const ['Male', 'Female', 'Other'],
-          onChanged: (val) {
-            if (val != null) setState(() => _selectedGender = val);
-          },
-        ),
-        const SizedBox(height: 16),
-        CustomDropdownSearch(
-          label: 'Blood Group',
-          hint: 'Select Blood Group',
-          value: _selectedBloodGroup,
-          dropdownItems: const [
-            'A+',
-            'A-',
-            'B+',
-            'B-',
-            'O+',
-            'O-',
-            'AB+',
-            'AB-',
-            'A1+',
-            'A1-',
-            'A2+',
-            'A2-',
-            'A1B+',
-            'A1B-',
-            'A2B+',
-            'A2B-',
-            'Bombay (Oh)',
-            'INRA',
-            'Rh-null',
-          ],
-          onChanged: (val) {
-            if (val != null) setState(() => _selectedBloodGroup = val);
-          },
-        ),
-      ] else ...[
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildFieldLabel('Age *'),
-                  TextFormField(
-                    controller: _ageController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(3),
-                    ],
-                    decoration: _noLabelDecoration(hintText: 'enter age'),
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) return 'Please enter age';
-                      final age = int.tryParse(val.trim());
-                      if (age == null || age <= 0) return 'Please enter a valid age (1-125)';
-                      if (age > 125) return 'Age cannot exceed 125';
-                      return null;
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: CustomDropdownSearch(
-                label: 'Gender',
-                hint: 'Select Gender',
-                value: _selectedGender,
-                dropdownItems: const ['Male', 'Female', 'Other'],
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedGender = val);
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: CustomDropdownSearch(
-                label: 'Blood Group',
-                hint: 'Select Blood Group',
-                value: _selectedBloodGroup,
-                dropdownItems: const [
-                  'A+',
-                  'A-',
-                  'B+',
-                  'B-',
-                  'O+',
-                  'O-',
-                  'AB+',
-                  'AB-',
-                  'A1+',
-                  'A1-',
-                  'A2+',
-                  'A2-',
-                  'A1B+',
-                  'A1B-',
-                  'A2B+',
-                  'A2B-',
-                  'Bombay (Oh)',
-                  'INRA',
-                  'Rh-null',
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedBloodGroup = val);
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
-      const SizedBox(height: 16),
-      _buildFieldLabel('Diagnosis Details *'),
-      TextFormField(
-        controller: _diagnosisController,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-          LengthLimitingTextInputFormatter(250),
-        ],
-        decoration: _noLabelDecoration(hintText: 'enter diagnosis'),
-        validator: (val) => _validateClinicalNotesText(val, 'Diagnosis details'),
-      ),
-      ..._buildSchedulingParametersChildren(),
-    ];
-  }
-
-  List<Widget> _buildSchedulingParametersChildren() {
-    final allRooms = _availableOtRooms;
-    final now = DateTime.now();
-    final isSelectedDateToday = _selectedDate.year == now.year &&
-                                _selectedDate.month == now.month &&
-                                _selectedDate.day == now.day;
-    final occupiedRooms = _getOccupiedRoomsForSlot(
-      date: _selectedDate,
-      startTime: _slotStartTime,
-      endTime: _slotEndTime,
-    );
-
-    return [
-      const SizedBox(height: 24),
-      const Text('Scheduling & Room Assignment:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryColor)),
-      const SizedBox(height: 16),
-      
-      // OT Room
-      CustomDropdownSearch(
-        label: 'OT Room',
-        requiredMark: true,
-        hint: 'Select OT Room',
-        value: (_selectedOtRoom != null && allRooms.contains(_selectedOtRoom) && !occupiedRooms.contains(_selectedOtRoom))
-            ? _selectedOtRoom
-            : null,
-        dropdownMap: {
-          for (var room in allRooms)
-            room: () {
-              final ac = _getActiveSurgeryCase(room);
-              if (ac != null && (isSelectedDateToday || occupiedRooms.contains(room))) {
-                return '$room (In Surgery - Occupied)';
-              }
-              return occupiedRooms.contains(room) ? '$room (Occupied)' : '$room (Available)';
-            }()
-        },
-        disabledKeys: occupiedRooms,
-        disabledItemMessage: 'This OT room currently has a patient undergoing surgery (or is booked for an overlapping surgery) and cannot be selected. Please choose an available room.',
-        validator: (val) {
-          if (val == null || val.trim().isEmpty) {
-            return 'Please select an OT Room';
-          }
-          if (occupiedRooms.contains(val)) {
-            final ac = _getActiveSurgeryCase(val);
-            if (ac != null && (isSelectedDateToday || !_selectedDate.isAfter(DateTime.now()))) {
-              return '$val currently has a patient undergoing surgery (${ac.patientName} - ${ac.status}). The same OT room cannot be assigned while surgery is in progress.';
-            }
-            return '$val is already booked for an overlapping surgery. The same OT room cannot be assigned to overlapping surgeries.';
-          }
-          return null;
-        },
-        onChanged: (val) {
-          if (val != null) {
-            setState(() => _selectedOtRoom = val);
-          }
-        },
-      ),
-      if (occupiedRooms.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.info_outline, size: 13, color: Colors.orange.shade700),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  'Unavailable during this slot: ${occupiedRooms.map((r) {
-                    final ac = _getActiveSurgeryCase(r);
-                    if (ac != null && (isSelectedDateToday || !_selectedDate.isAfter(DateTime.now()))) {
-                      return '$r (In Surgery: ${ac.patientName})';
-                    }
-                    return '$r (Occupied)';
-                  }).join(', ')}',
-                  style: TextStyle(fontSize: 11, color: Colors.orange.shade700, height: 1.25),
-                ),
-              ),
-            ],
-          ),
-        ),
-      const SizedBox(height: 16),
-
-      // Time Slot
-      const Text('Surgery Time Slot', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimaryColor)),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () async {
-                final picked = await showTimePicker(
-                  context: context,
-                  initialTime: _slotStartTime,
-                  helpText: 'Select Surgery Start Time',
-                );
-                if (picked != null) {
-                  if (_isPastDateTime(_selectedDate, picked)) {
-                    AppNotification.showError(
-                      context,
-                      'Cannot select past time (${_formatTimeOfDay(picked)}) on today\'s date. Please select a current or future time.',
-                      atTop: true,
-                    );
-                    return;
-                  }
-                  final sMin = picked.hour * 60 + picked.minute;
-                  if (_slotEndTime != null) {
-                    final eMin = _slotEndTime!.hour * 60 + _slotEndTime!.minute;
-                    if (eMin <= sMin) {
-                      AppNotification.showError(
-                        context,
-                        'Surgery End Time (${_formatTimeOfDay(_slotEndTime!)}) is now earlier than or equal to Start Time (${_formatTimeOfDay(picked)}). Please adjust End Time.',
-                        atTop: true,
-                      );
-                    }
-                  }
-                  setState(() {
-                    _slotStartTime = picked;
-                    _selectedTime = picked;
-                  });
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppTheme.borderColor),
-                  borderRadius: BorderRadius.circular(10),
-                  color: Colors.white,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.play_circle_outline, size: 18, color: AppTheme.primaryColor),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Start Time', style: TextStyle(fontSize: 10, color: AppTheme.textSecondaryColor)),
-                          Text(
-                            _formatTimeOfDay(_slotStartTime),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimaryColor),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: InkWell(
-              onTap: () async {
-                final picked = await showTimePicker(
-                  context: context,
-                  initialTime: _slotEndTime ?? TimeOfDay(hour: (_slotStartTime.hour + 2) % 24, minute: _slotStartTime.minute),
-                  helpText: 'Select Surgery End Time (Optional)',
-                );
-                if (picked != null) {
-                  if (_isPastDateTime(_selectedDate, picked)) {
-                    AppNotification.showError(
-                      context,
-                      'Cannot select past end time (${_formatTimeOfDay(picked)}) on today\'s date. Please select a future time.',
-                      atTop: true,
-                    );
-                    return;
-                  }
-                  final sMin = _slotStartTime.hour * 60 + _slotStartTime.minute;
-                  final eMin = picked.hour * 60 + picked.minute;
-                  if (eMin <= sMin) {
-                    AppNotification.showError(
-                      context,
-                      'Surgery End Time (${_formatTimeOfDay(picked)}) cannot be earlier than or equal to Start Time (${_formatTimeOfDay(_slotStartTime)}).',
-                      atTop: true,
-                    );
-                  }
-                  setState(() => _slotEndTime = picked);
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppTheme.borderColor),
-                  borderRadius: BorderRadius.circular(10),
-                  color: Colors.white,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.stop_circle, size: 18, color: Colors.red),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('End Time (Optional)', style: TextStyle(fontSize: 10, color: AppTheme.textSecondaryColor)),
-                          Text(
-                            _slotEndTime != null ? _formatTimeOfDay(_slotEndTime!) : 'Not Set (Optional)',
-                            style: TextStyle(
-                              fontWeight: _slotEndTime != null ? FontWeight.bold : FontWeight.normal,
-                              fontSize: 13,
-                              color: _slotEndTime != null ? AppTheme.textPrimaryColor : Colors.grey.shade500,
-                              fontStyle: _slotEndTime != null ? FontStyle.normal : FontStyle.italic,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_slotEndTime != null)
-                      InkWell(
-                        onTap: () => setState(() => _slotEndTime = null),
-                        child: const Padding(
-                          padding: EdgeInsets.all(4.0),
-                          child: Icon(Icons.cancel_outlined, size: 16, color: Colors.grey),
-                        ),
-                      )
-                    else
-                      Icon(Icons.edit_outlined, size: 14, color: Colors.grey.shade400),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      if (_slotEndTime != null &&
-          ((_slotEndTime!.hour * 60 + _slotEndTime!.minute) <=
-          (_slotStartTime.hour * 60 + _slotStartTime.minute))) ...[
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: Colors.red.shade50,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: Colors.red.shade200),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.error_outline, size: 14, color: Colors.red),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Surgery End Time must be later than Start Time',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Colors.red,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-      const SizedBox(height: 16),
-
-      // Nurse Assignment
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text('Assign Nurse Team', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimaryColor)),
-          if (_selectedNurseNames.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryLight,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${_selectedNurseNames.length} selected',
-                style: const TextStyle(fontSize: 10, color: AppTheme.primaryColor, fontWeight: FontWeight.bold),
-              ),
-            ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      if (_nurses.isEmpty)
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.grey.shade50,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppTheme.borderColor),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.info_outline, size: 16, color: AppTheme.textSecondaryColor),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text('No nurses found in database.', style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 12.5)),
-              ),
-            ],
-          ),
-        )
-      else
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 180),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: AppTheme.borderColor),
-              borderRadius: BorderRadius.circular(10),
-              color: Colors.white,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                children: _nurses.map((nurse) {
-                  final isSelected = _selectedNurseNames.contains(nurse.fullname);
-                  return InkWell(
-                    onTap: () {
-                      setState(() {
-                        _nurseTeamTouched = true;
-                        if (isSelected) {
-                          _selectedNurseNames.remove(nurse.fullname);
-                        } else {
-                          _selectedNurseNames.add(nurse.fullname);
-                        }
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isSelected ? AppTheme.primaryLight.withOpacity(0.5) : Colors.transparent,
-                        border: Border(
-                          bottom: BorderSide(color: Colors.grey.shade100),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: isSelected ? AppTheme.primaryColor : Colors.grey.shade200,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: isSelected
-                                  ? const Icon(Icons.check, size: 12, color: Colors.white)
-                                  : Text(
-                                      nurse.fullname.isNotEmpty ? nurse.fullname[0].toUpperCase() : 'N',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.textSecondaryColor),
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  nurse.fullname,
-                                  style: TextStyle(
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                    fontSize: 12,
-                                    color: isSelected ? AppTheme.primaryColor : AppTheme.textPrimaryColor,
-                                  ),
-                                ),
-                                if (nurse.staffUniqueId != null &&
-                                    nurse.staffUniqueId!.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    nurse.staffUniqueId!,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: AppTheme.textSecondaryColor,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          ),
-        ),
-        if (_nurseTeamTouched && _selectedNurseNames.isEmpty) ...[
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.red.shade50,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: Colors.red.shade200),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.error_outline, size: 14, color: Colors.red),
-                SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Please assign at least one nurse to the team',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: Colors.red,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-    ];
-  }
-
-  List<Widget> _buildSurgeryDetailsChildren() {
-    return [
-      const Text('Surgery & Administrative Details:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryColor)),
-      const SizedBox(height: 16),
-      if (widget.isMobile) ...[
-        CustomDropdownSearch(
-          label: 'Surgery Type',
-          hint: 'Select Surgery Type',
-          value: _selectedSurgeryType,
-          dropdownItems: const [
-            'Laparoscopic Cholecystectomy',
-            'Appendectomy',
-            'Hernioplasty (Mesh Repair)',
-            'Total Knee Replacement',
-            'CABG (Heart Bypass)',
-            'Cataract Surgery',
-          ],
-          onChanged: (val) {
-            if (val != null) setState(() => _selectedSurgeryType = val);
-          },
-        ),
-        const SizedBox(height: 16),
-        CustomDropdownSearch(
-          label: 'Priority / Urgency',
-          hint: 'Select Priority / Urgency',
-          value: _selectedPriority,
-          dropdownItems: const ['Elective', 'Emergency'],
-          onChanged: (val) {
-            if (val != null) setState(() => _selectedPriority = val);
-          },
-        ),
-      ] else ...[
-        Row(
-          children: [
-            Expanded(
-              child: CustomDropdownSearch(
-                label: 'Surgery Type',
-                hint: 'Select Surgery Type',
-                value: _selectedSurgeryType,
-                dropdownItems: const [
-                  'Laparoscopic Cholecystectomy',
-                  'Appendectomy',
-                  'Hernioplasty (Mesh Repair)',
-                  'Total Knee Replacement',
-                  'CABG (Heart Bypass)',
-                  'Cataract Surgery',
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedSurgeryType = val);
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: CustomDropdownSearch(
-                label: 'Priority / Urgency',
-                hint: 'Select Priority / Urgency',
-                value: _selectedPriority,
-                dropdownItems: const ['Elective', 'Emergency'],
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedPriority = val);
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
-      const SizedBox(height: 16),
-      if (widget.isMobile) ...[
-        Material(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            title: const Text('Surgery Date', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor)),
-            subtitle: Text(DateFormat('dd/MM/yyyy').format(_selectedDate), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            trailing: const Icon(Icons.calendar_today, color: AppTheme.primaryColor, size: 18),
-            onTap: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: _selectedDate,
-                firstDate: DateTime.now(),
-                lastDate: DateTime.now().add(const Duration(days: 365)),
-              );
-              if (picked != null) {
-                setState(() {
-                  _selectedDate = picked;
-                  if (_isPastDateTime(picked, _slotStartTime)) {
-                    final now = DateTime.now();
-                    final nextHour = TimeOfDay(hour: (now.hour + 1) % 24, minute: 0);
-                    _slotStartTime = nextHour;
-                    _selectedTime = nextHour;
-                    if (_slotEndTime != null) {
-                      _slotEndTime = TimeOfDay(hour: (nextHour.hour + 2) % 24, minute: 0);
-                    }
-                  }
-                });
-              }
-            },
-          ),
-        ),
-        const SizedBox(height: 16),
-        Material(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            title: const Text('Suggested Time', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor)),
-            subtitle: Text(_selectedTime.format(context), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            trailing: const Icon(Icons.access_time, color: AppTheme.primaryColor, size: 18),
-            onTap: () async {
-              final picked = await showTimePicker(
-                context: context,
-                initialTime: _selectedTime,
-              );
-              if (picked != null) {
-                if (_isPastDateTime(_selectedDate, picked)) {
-                  AppNotification.showError(
-                    context,
-                    'Cannot select past time (${_formatTimeOfDay(picked)}) on today\'s date. Please select a current or future time.',
-                    atTop: true,
-                  );
-                  return;
-                }
-                setState(() {
-                  _selectedTime = picked;
-                  _slotStartTime = picked;
-                });
-              }
-            },
-          ),
-        ),
-      ] else ...[
-        Row(
-          children: [
-            Expanded(
-              child: Material(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  title: const Text('Surgery Date', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor)),
-                  subtitle: Text(DateFormat('dd/MM/yyyy').format(_selectedDate), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  trailing: const Icon(Icons.calendar_today, color: AppTheme.primaryColor, size: 18),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _selectedDate,
-                      firstDate: DateTime.now(),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
-                    );
-                    if (picked != null) {
-                      setState(() {
-                        _selectedDate = picked;
-                        if (_isPastDateTime(picked, _slotStartTime)) {
-                          final now = DateTime.now();
-                          final nextHour = TimeOfDay(hour: (now.hour + 1) % 24, minute: 0);
-                          _slotStartTime = nextHour;
-                          _selectedTime = nextHour;
-                          if (_slotEndTime != null) {
-                            _slotEndTime = TimeOfDay(hour: (nextHour.hour + 2) % 24, minute: 0);
-                          }
-                        }
-                      });
-                    }
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Material(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  title: const Text('Suggested Time', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor)),
-                  subtitle: Text(_selectedTime.format(context), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  trailing: const Icon(Icons.access_time, color: AppTheme.primaryColor, size: 18),
-                  onTap: () async {
-                    final picked = await showTimePicker(
-                      context: context,
-                      initialTime: _selectedTime,
-                    );
-                    if (picked != null) {
-                      if (_isPastDateTime(_selectedDate, picked)) {
-                        AppNotification.showError(
-                          context,
-                          'Cannot select past time (${_formatTimeOfDay(picked)}) on today\'s date. Please select a current or future time.',
-                          atTop: true,
-                        );
-                        return;
-                      }
-                      setState(() {
-                        _selectedTime = picked;
-                        _slotStartTime = picked;
-                      });
-                    }
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-      const SizedBox(height: 16),
-      if (widget.isMobile) ...[
-        // 1. Lead Surgeon
-        _isLoadingDoctors
-            ? const Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator())
-            : CustomDropdownSearch(
-                label: 'Lead Surgeon',
-                requiredMark: true,
-                hint: 'Select Lead Surgeon',
-                value: _surgeonController.text.isNotEmpty ? _surgeonController.text : null,
-                dropdownMap: {
-                  for (var d in _doctors)
-                    d.fullname: d.staffUniqueId != null && d.staffUniqueId!.isNotEmpty
-                        ? '${d.fullname} (${d.staffUniqueId})'
-                        : d.fullname
-                },
-                onChanged: (val) {
-                  if (val != null) setState(() => _surgeonController.text = val);
-                },
-                validator: (val) => val == null || val.trim().isEmpty ? 'Please select lead surgeon' : null,
-              ),
-        const SizedBox(height: 14),
-
-        // 2. Assistant Surgeon
-        _isLoadingDoctors
-            ? const SizedBox.shrink()
-            : CustomDropdownSearch(
-                label: 'Assistant Surgeon',
-                hint: 'Select Assistant Surgeon (Optional)',
-                value: _assistantSurgeonController.text.isNotEmpty ? _assistantSurgeonController.text : null,
-                dropdownMap: {
-                  for (var d in _doctors)
-                    d.fullname: d.staffUniqueId != null && d.staffUniqueId!.isNotEmpty
-                        ? '${d.fullname} (${d.staffUniqueId})'
-                        : d.fullname
-                },
-                onChanged: (val) {
-                  setState(() => _assistantSurgeonController.text = val ?? '');
-                },
-              ),
-        const SizedBox(height: 14),
-
-        // 3. Anaesthetist
-        _isLoadingAnaesthetists
-            ? const Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator())
-            : CustomDropdownSearch(
-                label: 'Anaesthetist',
-                requiredMark: true,
-                hint: 'Select Anaesthetist',
-                value: _anaesthetistController.text.isNotEmpty ? _anaesthetistController.text : null,
-                dropdownMap: {
-                  for (var d in _anaesthetists)
-                    d.fullname: d.staffUniqueId != null && d.staffUniqueId!.isNotEmpty
-                        ? '${d.fullname} (${d.staffUniqueId})'
-                        : d.fullname
-                },
-                onChanged: (val) {
-                  if (val != null) setState(() => _anaesthetistController.text = val);
-                },
-                validator: (val) => val == null || val.trim().isEmpty ? 'Please select anaesthetist' : null,
-              ),
-        const SizedBox(height: 14),
-
-        // 4. Scrub Nurse
-        CustomDropdownSearch(
-          label: 'Scrub Nurse',
-          hint: 'Select Scrub Nurse',
-          value: _scrubNurseController.text.isNotEmpty ? _scrubNurseController.text : null,
-          dropdownMap: {
-            for (var n in _nurses)
-              n.fullname: n.staffUniqueId != null && n.staffUniqueId!.isNotEmpty
-                  ? '${n.fullname} (${n.staffUniqueId})'
-                  : n.fullname
-          },
-          onChanged: (val) {
-            setState(() => _scrubNurseController.text = val ?? '');
-          },
-        ),
-        const SizedBox(height: 14),
-
-        // 5. Circulating Nurse
-        CustomDropdownSearch(
-          label: 'Circulating Nurse',
-          hint: 'Select Circulating Nurse',
-          value: _circulatingNurseController.text.isNotEmpty ? _circulatingNurseController.text : null,
-          dropdownMap: {
-            for (var n in _nurses)
-              n.fullname: n.staffUniqueId != null && n.staffUniqueId!.isNotEmpty
-                  ? '${n.fullname} (${n.staffUniqueId})'
-                  : n.fullname
-          },
-          onChanged: (val) {
-            setState(() => _circulatingNurseController.text = val ?? '');
-          },
-        ),
-      ] else ...[
-        // Desktop Grid
-        Row(
-          children: [
-            Expanded(
-              child: _isLoadingDoctors
-                  ? const Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator())
-                  : CustomDropdownSearch(
-                      label: 'Lead Surgeon',
-                      requiredMark: true,
-                      hint: 'Select Lead Surgeon',
-                      value: _surgeonController.text.isNotEmpty ? _surgeonController.text : null,
-                      dropdownMap: {
-                        for (var d in _doctors)
-                          d.fullname: d.staffUniqueId != null && d.staffUniqueId!.isNotEmpty
-                              ? '${d.fullname} (${d.staffUniqueId})'
-                              : d.fullname
-                      },
-                      onChanged: (val) {
-                        if (val != null) setState(() => _surgeonController.text = val);
-                      },
-                      validator: (val) => val == null || val.trim().isEmpty ? 'Please select lead surgeon' : null,
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _isLoadingDoctors
-                  ? const SizedBox.shrink()
-                  : CustomDropdownSearch(
-                      label: 'Assistant Surgeon',
-                      hint: 'Select Assistant Surgeon (Optional)',
-                      value: _assistantSurgeonController.text.isNotEmpty ? _assistantSurgeonController.text : null,
-                      dropdownMap: {
-                        for (var d in _doctors)
-                          d.fullname: d.staffUniqueId != null && d.staffUniqueId!.isNotEmpty
-                              ? '${d.fullname} (${d.staffUniqueId})'
-                              : d.fullname
-                      },
-                      onChanged: (val) {
-                        setState(() => _assistantSurgeonController.text = val ?? '');
-                      },
-                    ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _isLoadingAnaesthetists
-                  ? const Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator())
-                  : CustomDropdownSearch(
-                      label: 'Anaesthetist',
-                      requiredMark: true,
-                      hint: 'Select Anaesthetist',
-                      value: _anaesthetistController.text.isNotEmpty ? _anaesthetistController.text : null,
-                      dropdownMap: {
-                        for (var d in _anaesthetists)
-                          d.fullname: d.staffUniqueId != null && d.staffUniqueId!.isNotEmpty
-                              ? '${d.fullname} (${d.staffUniqueId})'
-                              : d.fullname
-                      },
-                      onChanged: (val) {
-                        if (val != null) setState(() => _anaesthetistController.text = val);
-                      },
-                      validator: (val) => val == null || val.trim().isEmpty ? 'Please select anaesthetist' : null,
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: CustomDropdownSearch(
-                label: 'Scrub Nurse',
-                hint: 'Select Scrub Nurse',
-                value: _scrubNurseController.text.isNotEmpty ? _scrubNurseController.text : null,
-                dropdownMap: {
-                  for (var n in _nurses)
-                    n.fullname: n.staffUniqueId != null && n.staffUniqueId!.isNotEmpty
-                        ? '${n.fullname} (${n.staffUniqueId})'
-                        : n.fullname
-                },
-                onChanged: (val) {
-                  setState(() => _scrubNurseController.text = val ?? '');
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: CustomDropdownSearch(
-                label: 'Circulating Nurse',
-                hint: 'Select Circulating Nurse',
-                value: _circulatingNurseController.text.isNotEmpty ? _circulatingNurseController.text : null,
-                dropdownMap: {
-                  for (var n in _nurses)
-                    n.fullname: n.staffUniqueId != null && n.staffUniqueId!.isNotEmpty
-                        ? '${n.fullname} (${n.staffUniqueId})'
-                        : n.fullname
-                },
-                onChanged: (val) {
-                  setState(() => _circulatingNurseController.text = val ?? '');
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(child: SizedBox.shrink()),
-          ],
-        ),
-      ],
-      const SizedBox(height: 16),
-      _buildFieldLabel('Remarks / Special Instructions'),
-      TextFormField(
-        controller: _remarksController,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        maxLines: 2,
-        maxLength: 100,
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-          LengthLimitingTextInputFormatter(100),
-        ],
-        validator: (val) => _validateClinicalNotesText(
-          val,
-          'Remarks',
-          required: false,
-        ),
-        decoration: _noLabelDecoration(hintText: 'enter remarks'),
-      ),
-      const SizedBox(height: 24),
-      widget.isMobile
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: _saveSurgeryRequest,
-                  icon: const Icon(Icons.save),
-                  label: const Text('Schedule Surgery & Open Case File'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.dangerColor,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: _cancelSurgeryRequest,
-                  style: AppTheme.cancelButton,
-                  child: const Text('Cancel'),
-                ),
-              ],
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: _cancelSurgeryRequest,
-                  style: AppTheme.cancelButton,
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: _saveSurgeryRequest,
-                  icon: const Icon(Icons.save),
-                  label: const Text('Schedule Surgery & Open Case File'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.dangerColor,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(180, 48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-              ],
-            ),
-    ];
-  }
-}
-
-// ── AI DICTATION ASSISTANT DIALOG WIDGET ──────────────────────────────
-
-class OtDictationDialog extends StatefulWidget {
-  final String? initialSection;
-  const OtDictationDialog({Key? key, this.initialSection}) : super(key: key);
-
-  @override
-  State<OtDictationDialog> createState() => _OtDictationDialogState();
-}
-
-class _OtDictationDialogState extends State<OtDictationDialog> {
-  bool _isListening = false;
-  bool _speechEnabled = false;
-  final TextEditingController _textController = TextEditingController();
-  bool _isLoading = false;
-  String? _errorMessage;
-  double _soundLevel = 0.0;
-  String _baseText = '';
-  Timer? _webSpeechTimer;
-
-  Map<String, dynamic>? _parsedResult;
-  Map<String, bool> _selectedFields = {};
-
-  @override
-  void initState() {
-    super.initState();
-    _initSpeech();
-  }
-
-  @override
-  void dispose() {
-    LiveSpeechService().stopListening();
-    _webSpeechTimer?.cancel();
-    _textController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _initSpeech() async {
-    final enabled = await LiveSpeechService().initialize();
-    if (mounted) {
-      setState(() {
-        _speechEnabled = enabled;
-      });
-    }
-  }
-
-  void _startListening() async {
-    _baseText = _textController.text.trim();
-    setState(() {
-      _isListening = true;
-      _errorMessage = null;
-      _soundLevel = 0.0;
-    });
-
-    final success = await LiveSpeechService().startListening(
-      onResult: (liveWords) {
-        if (mounted) {
-          final spoken = liveWords.trim();
-          final combined = _baseText.isEmpty
-              ? spoken
-              : (spoken.isEmpty ? _baseText : '$_baseText $spoken');
-          setState(() {
-            _textController.value = TextEditingValue(
-              text: combined,
-              selection: TextSelection.collapsed(offset: combined.length),
-            );
-          });
-        }
-      },
-      onSoundLevel: (level) {
-        if (mounted) {
-          setState(() {
-            _soundLevel = level;
-          });
-        }
-      },
-      onStatus: (status) {
-        if (status == 'notListening' || status == 'done') {
-          if (mounted) {
-            setState(() {
-              _isListening = false;
-              _soundLevel = 0.0;
-            });
-          }
-        }
-      },
-      onError: (err) {
-        if (mounted) {
-          setState(() {
-            _isListening = false;
-            _soundLevel = 0.0;
-            _errorMessage = "Speech recognition error: $err";
-          });
-        }
-      },
-    );
-
-    if (!success && mounted) {
-      setState(() {
-        _isListening = false;
-        _soundLevel = 0.0;
-      });
-    }
-  }
-
-  void _stopListening() async {
-    await LiveSpeechService().stopListening();
-    if (mounted) {
-      setState(() {
-        _isListening = false;
-        _soundLevel = 0.0;
-      });
-    }
-    if (_textController.text.trim().isNotEmpty) {
-      _parseDictation();
-    }
-  }
-
-  Future<void> _parseDictation() async {
-    final text = _textController.text.trim();
-    if (text.isEmpty) {
-      setState(() {
-        _errorMessage = "Please enter or dictate some text first.";
-      });
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final otController = OtController();
-      final result = await otController.parseDictation(
-        text,
-        targetSection: widget.initialSection,
-      );
-      
-      final fieldsMap = result['fields'] as Map<String, dynamic>;
-      final tempSelected = <String, bool>{};
-      for (var key in fieldsMap.keys) {
-        if (fieldsMap[key] != null) {
-          tempSelected[key] = true;
-        }
-      }
-
-      setState(() {
-        _parsedResult = result;
-        _selectedFields = tempSelected;
-        _isLoading = false;
-      });
-    } catch (e) {
-      setState(() {
-        _isLoading = false;
-        _errorMessage = "Failed to parse dictation: $e";
-      });
-    }
-  }
-
-  String _formatFieldName(String key) {
-    return key
-        .replaceAll('_', ' ')
-        .split(' ')
-        .map((str) => str.isNotEmpty ? '${str[0].toUpperCase()}${str.substring(1)}' : '')
-        .join(' ');
-  }
-
-  String _getSectionDisplayName(String section) {
-    switch (section) {
-      case 'new_request':
-        return 'Surgery Request details';
-      case 'scheduling':
-        return 'Surgery Scheduling details';
-      case 'pre_op':
-        return 'Pre-Op Vitals & Checklist';
-      case 'anesthesia':
-        return 'Anesthesia Assessment';
-      case 'handover':
-        return 'OT Handover notes';
-      case 'surgery_procedure':
-        return 'Surgery Procedure details';
-      case 'post_op':
-        return 'Post-Op Summary & Instructions';
-      case 'transfer':
-        return 'Ward/ICU Transfer details';
-      case 'care_log':
-        return 'Patient Care Logs';
-      default:
-        return section;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: 600,
-        constraints: const BoxConstraints(maxHeight: 700),
-        padding: const EdgeInsets.all(24),
-        child: _parsedResult == null ? _buildDictateView(theme) : _buildReviewView(theme),
-      ),
-    );
-  }
-
-  Widget _buildDictateView(ThemeData theme) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.mic, color: AppTheme.primaryColor, size: 24),
-                const SizedBox(width: 8),
-                const Text(
-                  'Voice-to-Text Assistant',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
-                ),
-              ],
-            ),
-            IconButton(
-              icon: const Icon(Icons.close),
-              onPressed: () {
-                ModalHistoryHelper.skipNextHistoryBack();
-                Navigator.pop(context);
-              },
-            )
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (!_speechEnabled)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.orange.withOpacity(0.3)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.orange.shade800, size: 20),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Voice dictation is unavailable on this device/browser (e.g. Simulator or permission restricted). You can still type or paste your dictated notes in the text box below to use the AI parser!',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF7C2D12), height: 1.3),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        const Text(
-          'Speak or type clinical details. Our AI will automatically categorize and extract fields to fill out the form.',
-          style: TextStyle(fontSize: 13, color: AppTheme.textSecondaryColor),
-        ),
-        const SizedBox(height: 16),
-        
-        Center(
-          child: Column(
-            children: [
-              GestureDetector(
-                onTap: !_speechEnabled ? null : (_isListening ? _stopListening : _startListening),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  height: 80,
-                  width: 80,
-                  decoration: BoxDecoration(
-                    color: !_speechEnabled 
-                        ? Colors.grey.shade100 
-                        : (_isListening ? Colors.red.shade50 : AppTheme.primaryLight),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: !_speechEnabled 
-                          ? Colors.grey.shade300 
-                          : (_isListening ? Colors.red.shade400 : AppTheme.primaryColor.withOpacity(0.3)),
-                      width: _isListening ? 3 + (_soundLevel * 2) : 2,
-                    ),
-                    boxShadow: _isListening
-                        ? [
-                            BoxShadow(
-                              color: Colors.red.withOpacity(0.3),
-                              blurRadius: 12 + (_soundLevel * 10),
-                              spreadRadius: 2,
-                            )
-                          ]
-                        : [],
-                  ),
-                  child: Icon(
-                    !_speechEnabled
-                        ? Icons.mic_off
-                        : (_isListening ? Icons.stop : Icons.mic),
-                    color: !_speechEnabled 
-                        ? Colors.grey.shade400 
-                        : (_isListening ? Colors.red : AppTheme.primaryColor),
-                    size: 36,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                !_speechEnabled
-                    ? 'Voice dictation unavailable'
-                    : (_isListening ? 'Listening... tap to stop' : 'Tap microphone to dictate'),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: !_speechEnabled 
-                      ? Colors.grey.shade500 
-                      : (_isListening ? Colors.red : AppTheme.textSecondaryColor),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: TextField(
-              controller: _textController,
-              maxLines: null,
-              keyboardType: TextInputType.multiline,
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.all(16),
-                hintText: widget.initialSection == 'post_op'
-                    ? 'Or type/paste Step 7 notes here...\n\nExample: "Final anesthesia notes stable emergence. Operation summary smooth recovery, Procedure performed Appendectomy, Outcome stable, Post-op instructions NPO 4 hours, Follow-up after 7 days, Transfer destination Recovery Room, Nursing handover notes vitals stable."'
-                    : 'Or type/paste Step 6 notes here...\n\nExample: "BP 120 over 80, HR 72, Temp 98.4, SpO2 99, Meds given Paracetamol, IV fluids Normal Saline, Blood products None, Instrument count 24, Procedure details Laparoscopic appendectomy, Surgical findings inflamed appendix, No complications."',
-                hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
-              ),
-              style: const TextStyle(fontSize: 14, color: AppTheme.textPrimaryColor),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (_errorMessage != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              _errorMessage!,
-              style: const TextStyle(color: Colors.red, fontSize: 12.5, fontWeight: FontWeight.w500),
-            ),
-          ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            OutlinedButton(
-              onPressed: () {
-                ModalHistoryHelper.skipNextHistoryBack();
-                Navigator.pop(context);
-              },
-              style: AppTheme.cancelButton,
-              child: const Text('Cancel'),
-            ),
-            const SizedBox(width: 12),
-            ElevatedButton.icon(
-              onPressed: _isLoading ? null : _parseDictation,
-              icon: _isLoading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.psychology),
-              label: Text(_isLoading ? 'AI Extracting...' : 'AI Parse Dictation'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                minimumSize: const Size(160, 44),
-              ),
-            ),
-          ],
-        )
-      ],
-    );
-  }
-
-  Widget _buildReviewView(ThemeData theme) {
-    final parsedSec = _parsedResult?['section']?.toString();
-    final String section = (widget.initialSection == 'surgery_procedure' || widget.initialSection == 'post_op')
-        ? widget.initialSection!
-        : (parsedSec == 'post_op' ? 'post_op' : 'surgery_procedure');
-    final fields = (_parsedResult?['fields'] as Map<String, dynamic>?) ?? {};
-    final hasFields = fields.values.any((v) => v != null);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.fact_check_outlined, color: Colors.green, size: 24),
-                SizedBox(width: 8),
-                Text(
-                  'Review Extracted Fields',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
-                ),
-              ],
-            ),
-            IconButton(
-              icon: const Icon(Icons.close),
-              onPressed: () {
-                ModalHistoryHelper.skipNextHistoryBack();
-                Navigator.pop(context);
-              },
-            )
-          ],
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.green.shade50,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.green.withOpacity(0.3)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.folder_shared_outlined, size: 16, color: Colors.green),
-              const SizedBox(width: 8),
-              Text(
-                'Detected target: ${_getSectionDisplayName(section)}',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.green.shade900),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Select the fields you would like to automatically apply to the active form:',
-          style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondaryColor),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: !hasFields
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.info_outline, size: 48, color: Colors.grey.shade400),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'No specific fields could be parsed.',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textSecondaryColor),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Try rephrasing your dictation or adding more detail.',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textMutedColor),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView(
-                  physics: const BouncingScrollPhysics(),
-                  children: fields.entries.where((e) => e.value != null).map((e) {
-                    final displayValue = e.value is bool
-                        ? (e.value ? 'Yes / Done' : 'No / Pending')
-                        : e.value.toString();
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: const Color(0xFFF8FAFC),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: CheckboxListTile(
-                          activeColor: AppTheme.primaryColor,
-                          value: _selectedFields[e.key] ?? false,
-                          title: Text(
-                            _formatFieldName(e.key),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                          subtitle: Text(
-                            displayValue,
-                            style: const TextStyle(color: AppTheme.textPrimaryColor, fontSize: 12.5),
-                          ),
-                          onChanged: (val) {
-                            setState(() {
-                              _selectedFields[e.key] = val ?? false;
-                            });
-                          },
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            TextButton.icon(
-              onPressed: () {
-                setState(() {
-                  _parsedResult = null;
-                });
-              },
-              icon: const Icon(Icons.arrow_back, size: 16),
-              label: const Text('Back to Dictate'),
-              style: TextButton.styleFrom(foregroundColor: AppTheme.primaryColor),
-            ),
-            Row(
-              children: [
-                OutlinedButton(
-                  onPressed: () {
-                    ModalHistoryHelper.skipNextHistoryBack();
-                    Navigator.pop(context);
-                  },
-                  style: AppTheme.cancelButton,
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    final appliedFields = <String, dynamic>{};
-                    fields.forEach((k, v) {
-                      if (_selectedFields[k] == true) {
-                        appliedFields[k] = v;
-                      }
-                    });
-                    ModalHistoryHelper.skipNextHistoryBack();
-                    Navigator.pop(context, {
-                      'section': section,
-                      'fields': appliedFields,
-                    });
-                  },
-                  icon: const Icon(Icons.check_circle),
-                  label: const Text('Apply Checked Fields'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    minimumSize: const Size(160, 44),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        )
-      ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// CUSTOM ON-INPUT FORMATTERS FOR INTRA-OPERATIVE VITALS & CLINICAL FIELDS
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _IntraOpBpInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    // Allow only digits and slash
-    if (!RegExp(r'^[\d/]*$').hasMatch(text)) return oldValue;
-    // Disallow leading slash
-    if (text.startsWith('/')) return oldValue;
-    // Disallow more than one slash
-    if ('/'.allMatches(text).length > 1) return oldValue;
-    final parts = text.split('/');
-    // Max 3 digits for systolic
-    if (parts[0].length > 3) return oldValue;
-    // Max 3 digits for diastolic
-    if (parts.length > 1 && parts[1].length > 3) return oldValue;
-    return newValue;
-  }
-}
-
-class _IntraOpPulseInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    if (!RegExp(r'^\d*$').hasMatch(text)) return oldValue;
-    if (text.length > 3) return oldValue;
-    return newValue;
-  }
-}
-
-class _IntraOpTempInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    if (!RegExp(r'^[\d.]*$').hasMatch(text)) return oldValue;
-    if (text.startsWith('.')) return oldValue;
-    if ('.'.allMatches(text).length > 1) return oldValue;
-    final parts = text.split('.');
-    if (parts[0].length > 3) return oldValue;
-    if (parts.length > 1 && parts[1].length > 2) return oldValue;
-    return newValue;
-  }
-}
-
-class _IntraOpSpo2InputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    if (!RegExp(r'^\d*$').hasMatch(text)) return oldValue;
-    if (text.length > 3) return oldValue;
-    final val = int.tryParse(text);
-    if (val != null && val > 100) return oldValue;
-    return newValue;
-  }
-}
-
-class _IntraOpClinicalTextInputFormatter extends TextInputFormatter {
-  final int maxChars;
-  const _IntraOpClinicalTextInputFormatter({this.maxChars = 60});
-
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    // Disallow special characters like @, #, $, %, ^, &, *, !
-    if (!RegExp(r'^[a-zA-Z0-9\s.,/\-+%()]*$').hasMatch(text)) return oldValue;
-    if (text.length > maxChars) return oldValue;
-    return newValue;
-  }
-}
-
-class _IntraOpCountInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final text = newValue.text;
-    if (text.isEmpty) return newValue;
-    if (!RegExp(r'^\d*$').hasMatch(text)) return oldValue;
-    if (text.length > 5) return oldValue;
-    return newValue;
   }
 }

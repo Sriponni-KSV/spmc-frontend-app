@@ -115,7 +115,7 @@ class AppRoutes {
   static const String pharmacyBilling = '/pharmacy/billing';
 
   // Patient Portal Feature Flag & Routes
-  static bool get showPatientPortal => false;
+  static bool get showPatientPortal => true;
   static const String patientDashboard = '/patient/dashboard';
   static const String patientAppointments = '/patient/appointments';
   static const String patientPrescriptions = '/patient/prescriptions';
