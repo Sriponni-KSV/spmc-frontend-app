@@ -2653,89 +2653,171 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
-          // Row 1: Title & Subtitle on left, Action buttons on right
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          // Row 1: Title & Subtitle on left, Action buttons on right (stacked cleanly on mobile)
+          if (widget.isMobile) ...[
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.tr('ot_management', fallback: 'OT Management'),
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0F172A),
+                    fontFamily: AppTheme.fontFamily,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Coordinate care. Keep every case moving.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF64748B),
+                    fontFamily: AppTheme.fontFamily,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
                   children: [
-                    Text(
-                      context.tr('ot_management', fallback: 'OT Management'),
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
-                        fontFamily: AppTheme.fontFamily,
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _activeTab = 4;
+                            _openedFromLiveDashboard = false;
+                            _selectedCase = null;
+                          });
+                        },
+                        icon: const Icon(Icons.mic_none_outlined, size: 16, color: AppTheme.primaryColor),
+                        label: const Text(
+                          'Dictation',
+                          style: TextStyle(
+                            color: AppTheme.primaryColor,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    const Text(
-                      'Coordinate care. Keep every case moving.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF64748B),
-                        fontFamily: AppTheme.fontFamily,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _activeTab = 3;
+                            _resetScheduleSurgeryForm();
+                          });
+                        },
+                        icon: const Icon(Icons.add, size: 16, color: Colors.white),
+                        label: const Text(
+                          'Schedule Surgery',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryColor,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              // Speech-to-Text Button (Outlined)
-              OutlinedButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _activeTab = 4;
-                    _openedFromLiveDashboard = false;
-                    _selectedCase = null;
-                  });
-                },
-                icon: const Icon(Icons.mic_none_outlined, size: 16, color: AppTheme.primaryColor),
-                label: Text(
-                  widget.isMobile ? 'Dictation' : 'Speech-to-Text',
-                  style: const TextStyle(
-                    color: AppTheme.primaryColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
+              ],
+            ),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr('ot_management', fallback: 'OT Management'),
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F172A),
+                          fontFamily: AppTheme.fontFamily,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      const Text(
+                        'Coordinate care. Keep every case moving.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF64748B),
+                          fontFamily: AppTheme.fontFamily,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // Schedule Surgery Button (Filled, AppTheme.primaryColor - NOT green)
-              ElevatedButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _activeTab = 3;
-                    _resetScheduleSurgeryForm();
-                  });
-                },
-                icon: const Icon(Icons.add, size: 16, color: Colors.white),
-                label: Text(
-                  widget.isMobile ? 'Schedule' : 'Schedule surgery',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _activeTab = 4;
+                      _openedFromLiveDashboard = false;
+                      _selectedCase = null;
+                    });
+                  },
+                  icon: const Icon(Icons.mic_none_outlined, size: 16, color: AppTheme.primaryColor),
+                  label: const Text(
+                    'Speech-to-Text',
+                    style: TextStyle(
+                      color: AppTheme.primaryColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   ),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                const SizedBox(width: 10),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _activeTab = 3;
+                      _resetScheduleSurgeryForm();
+                    });
+                  },
+                  icon: const Icon(Icons.add, size: 16, color: Colors.white),
+                  label: const Text(
+                    'Schedule surgery',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 14),
           // Row 2: Clean Underline Navigation Tabs with bottom border across the whole row
           Container(
@@ -2851,6 +2933,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       color: AppTheme.backgroundColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           _buildTopHeaderAndTabs(),
           Expanded(
@@ -3141,40 +3224,56 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Stat Cards
+          // Stat Cards (2x2 Grid on Mobile, 4-column Row on Desktop)
           widget.isMobile
               ? Column(
                   children: [
-                    _buildStatCard(
-                      context.tr('pending_requests', fallback: 'Pending Requests'),
-                      _pendingRequestsCount.toString(),
-                      context.tr('requires_schedule', fallback: 'Requires Schedule'),
-                      Icons.calendar_month,
-                      Colors.orange,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildStatCard(
+                            context.tr('pending_requests', fallback: 'Pending Requests'),
+                            _pendingRequestsCount.toString(),
+                            context.tr('requires_schedule', fallback: 'Requires Schedule'),
+                            Icons.calendar_month,
+                            Colors.orange,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildStatCard(
+                            context.tr('scheduled_today', fallback: 'Scheduled Today'),
+                            _scheduledTodayCount.toString(),
+                            context.tr('pre_op_in_progress', fallback: 'Pre-op in progress'),
+                            Icons.schedule,
+                            Colors.blue,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    _buildStatCard(
-                      context.tr('scheduled_today', fallback: 'Scheduled Today'),
-                      _scheduledTodayCount.toString(),
-                      context.tr('pre_op_in_progress', fallback: 'Pre-op in progress'),
-                      Icons.schedule,
-                      Colors.blue,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStatCard(
-                      context.tr('active_in_surgery', fallback: 'Active In Surgery'),
-                      _activeInSurgeryCount.toString(),
-                      context.tr('live_operating_room', fallback: 'Live operating room'),
-                      Icons.flash_on,
-                      Colors.purple,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStatCard(
-                      context.tr('recovery_post_op', fallback: 'Recovery & Post-Op'),
-                      _recoveryPostOpCount.toString(),
-                      context.tr('monitoring_vitals', fallback: 'Monitoring vitals'),
-                      Icons.monitor_heart,
-                      Colors.pink,
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildStatCard(
+                            context.tr('active_in_surgery', fallback: 'Active In Surgery'),
+                            _activeInSurgeryCount.toString(),
+                            context.tr('live_operating_room', fallback: 'Live operating room'),
+                            Icons.flash_on,
+                            Colors.purple,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildStatCard(
+                            context.tr('recovery_post_op', fallback: 'Recovery & Post-Op'),
+                            _recoveryPostOpCount.toString(),
+                            context.tr('monitoring_vitals', fallback: 'Monitoring vitals'),
+                            Icons.monitor_heart,
+                            Colors.pink,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 )
@@ -3221,24 +3320,24 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     ),
                   ],
                 ),
-          const SizedBox(height: 28),
+          SizedBox(height: widget.isMobile ? 20 : 28),
 
-          // OT Room Grid Layout (Visually Stunning)
+          // OT Room Grid Layout
           const Text(
             'Live Operation Theatre Room Occupancy Board',
             style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           widget.isMobile
               ? Column(
                   children: [
-                    SizedBox(height: 245, child: _buildRoomCard('OT Room 1', 'OT-1', 'OT 1')),
+                    SizedBox(width: double.infinity, child: _buildRoomCard('OT Room 1', 'OT-1', 'OT 1')),
                     const SizedBox(height: 12),
-                    SizedBox(height: 245, child: _buildRoomCard('OT Room 2', 'OT-2', 'OT 2')),
+                    SizedBox(width: double.infinity, child: _buildRoomCard('OT Room 2', 'OT-2', 'OT 2')),
                     const SizedBox(height: 12),
-                    SizedBox(height: 245, child: _buildRoomCard('OT Room 3', 'OT-3', 'OT 3')),
+                    SizedBox(width: double.infinity, child: _buildRoomCard('OT Room 3', 'OT-3', 'OT 3')),
                     const SizedBox(height: 12),
-                    SizedBox(height: 245, child: _buildRoomCard('Emergency OT', 'OT-EMERGENCY', 'Emergency OT')),
+                    SizedBox(width: double.infinity, child: _buildRoomCard('Emergency OT', 'OT-EMERGENCY', 'Emergency OT')),
                   ],
                 )
               : Row(
@@ -3293,6 +3392,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header
           Padding(
@@ -3953,12 +4053,13 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   }
 
   Widget _buildStatCard(String title, String value, String subText, IconData icon, Color color) {
+    final compact = widget.isMobile;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(compact ? 14 : 20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade100, width: 1.5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200, width: 1.2),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.02),
@@ -3969,28 +4070,42 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 10),
-                Text(value, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor)),
-                const SizedBox(height: 6),
-                Text(subText, style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold)),
+                Text(
+                  title,
+                  style: TextStyle(fontSize: compact ? 11.5 : 12.5, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                SizedBox(height: compact ? 6 : 10),
+                Text(
+                  value,
+                  style: TextStyle(fontSize: compact ? 24 : 32, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
+                ),
+                SizedBox(height: compact ? 4 : 6),
+                Text(
+                  subText,
+                  style: TextStyle(fontSize: compact ? 10.5 : 11, color: color, fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: compact ? 8 : 12),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(compact ? 8 : 12),
             decoration: BoxDecoration(
               color: color.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: color.withOpacity(0.15), width: 1),
             ),
-            child: Icon(icon, color: color, size: 26),
+            child: Icon(icon, color: color, size: compact ? 20 : 26),
           )
         ],
       ),
@@ -4028,6 +4143,253 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         : (hasScheduled ? const Color(0xFF0284C7) : Colors.green);
     final progressVal = isOccupied ? _calculateCaseProgress(activeInRoom) : 0.0;
 
+    Widget wrapCardScroll(Widget child) => widget.isMobile
+        ? child
+        : SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: child,
+          );
+
+    final Widget cardContent = Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: widget.isMobile ? 14 : 10),
+      child: isOccupied
+          ? InkWell(
+              onTap: () {
+                _selectOtCase(activeInRoom);
+                setState(() {
+                  _previousTab = _activeTab;
+                  _openedFromLiveDashboard = true;
+                  _showPipelineSidebar = false;
+                  _activeTab = 1; // Go to active patients registry
+                });
+              },
+              child: wrapCardScroll(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      activeInRoom.patientName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimaryColor),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${activeInRoom.age} yrs • ${activeInRoom.gender} • Blood: ${activeInRoom.bloodGroup}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondaryColor),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.healing, size: 12, color: AppTheme.textSecondaryColor),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            activeInRoom.surgeryType ?? '',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(Icons.person, size: 12, color: AppTheme.textSecondaryColor),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Surgeon: ${activeInRoom.surgeon ?? 'TBD'}',
+                            style: const TextStyle(fontSize: 11, color: AppTheme.textPrimaryColor),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    // Progress Bar representing case completion
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Surgery Progress', style: TextStyle(fontSize: 9.5, color: AppTheme.textSecondaryColor)),
+                        Text(
+                          '${(progressVal * 100).toInt()}%',
+                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: progressVal,
+                        color: color,
+                        backgroundColor: color.withOpacity(0.1),
+                        minHeight: 5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    InkWell(
+                      onTap: () {
+                        _selectOtCase(activeInRoom);
+                        setState(() {
+                          _previousTab = _activeTab;
+                          _openedFromLiveDashboard = true;
+                          _showPipelineSidebar = false;
+                          _activeTab = 1; // Go to active patients registry
+                        });
+                      },
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'View Live Workflow Board',
+                            style: TextStyle(color: AppTheme.primaryColor, fontWeight: FontWeight.bold, fontSize: 11),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(Icons.arrow_forward, size: 11, color: AppTheme.primaryColor),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : (hasScheduled
+              ? InkWell(
+                  onTap: () {
+                    _selectOtCase(scheduledInRoom!);
+                    setState(() {
+                      _previousTab = _activeTab;
+                      _openedFromLiveDashboard = true;
+                      _showPipelineSidebar = false;
+                      _activeTab = 1;
+                    });
+                  },
+                  child: wrapCardScroll(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          scheduledInRoom!.patientName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${scheduledInRoom.age > 0 ? '${scheduledInRoom.age} yrs • ' : ''}${scheduledInRoom.gender} • Blood: ${scheduledInRoom.bloodGroup.isNotEmpty ? scheduledInRoom.bloodGroup : '-'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondaryColor),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Icon(Icons.healing, size: 12, color: Color(0xFF0284C7)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                scheduledInRoom.surgeryType ?? 'Surgery',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF0284C7)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.access_time, size: 12, color: AppTheme.textSecondaryColor),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Slot: ${scheduledInRoom.surgerySlot ?? (scheduledInRoom.scheduledStartTime != null ? _formatTimeOfDay(TimeOfDay.fromDateTime(scheduledInRoom.scheduledStartTime!)) : 'Scheduled')}',
+                                style: const TextStyle(fontSize: 11, color: AppTheme.textPrimaryColor),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.person, size: 12, color: AppTheme.textSecondaryColor),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Surgeon: ${scheduledInRoom.leadSurgeon ?? scheduledInRoom.surgeon ?? 'TBD'}',
+                                style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        InkWell(
+                          onTap: () {
+                            _selectOtCase(scheduledInRoom);
+                            setState(() {
+                              _previousTab = _activeTab;
+                              _openedFromLiveDashboard = true;
+                              _showPipelineSidebar = false;
+                              _activeTab = 1; // Go to active workflow
+                            });
+                          },
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'View Scheduled Case',
+                                style: TextStyle(color: Color(0xFF0284C7), fontWeight: FontWeight.bold, fontSize: 11),
+                              ),
+                              SizedBox(width: 4),
+                              Icon(Icons.arrow_forward, size: 11, color: Color(0xFF0284C7)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.add_task, size: 24, color: Colors.green),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Ready for Scheduling',
+                      style: TextStyle(color: AppTheme.textPrimaryColor, fontSize: 12.5, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Room is clean & unoccupied',
+                      style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 10.5),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                )),
+    );
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -4043,6 +4405,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header
           Container(
@@ -4112,248 +4475,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
             ),
           ),
           // Content
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: isOccupied
-                  ? InkWell(
-                      onTap: () {
-                        _selectOtCase(activeInRoom);
-                        setState(() {
-                          _previousTab = _activeTab;
-                          _openedFromLiveDashboard = true;
-                          _showPipelineSidebar = false;
-                          _activeTab = 1;
-                        });
-                      },
-                      child: SingleChildScrollView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              activeInRoom.patientName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimaryColor),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${activeInRoom.age} yrs • ${activeInRoom.gender} • Blood: ${activeInRoom.bloodGroup}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondaryColor),
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                const Icon(Icons.healing, size: 12, color: AppTheme.textSecondaryColor),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    activeInRoom.surgeryType ?? '',
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                const Icon(Icons.person, size: 12, color: AppTheme.textSecondaryColor),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    'Surgeon: ${activeInRoom.surgeon ?? 'TBD'}',
-                                    style: const TextStyle(fontSize: 11, color: AppTheme.textPrimaryColor),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            // Progress Bar representing case completion
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text('Surgery Progress', style: TextStyle(fontSize: 9.5, color: AppTheme.textSecondaryColor)),
-                                Text(
-                                  '${(progressVal * 100).toInt()}%',
-                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value: progressVal,
-                                color: color,
-                                backgroundColor: color.withOpacity(0.1),
-                                minHeight: 5,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            InkWell(
-                              onTap: () {
-                                _selectOtCase(activeInRoom);
-                                setState(() {
-                                  _previousTab = _activeTab;
-                                  _openedFromLiveDashboard = true;
-                                  _showPipelineSidebar = false;
-                                  _activeTab = 1; // Go to active patients registry
-                                });
-                              },
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'View Live Workflow Board',
-                                    style: TextStyle(color: AppTheme.primaryColor, fontWeight: FontWeight.bold, fontSize: 11),
-                                  ),
-                                  SizedBox(width: 4),
-                                  Icon(Icons.arrow_forward, size: 11, color: AppTheme.primaryColor),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : (hasScheduled
-                      ? InkWell(
-                          onTap: () {
-                            _selectOtCase(scheduledInRoom!);
-                            setState(() {
-                              _previousTab = _activeTab;
-                              _openedFromLiveDashboard = true;
-                              _showPipelineSidebar = false;
-                              _activeTab = 1;
-                            });
-                          },
-                          child: SingleChildScrollView(
-                            physics: const NeverScrollableScrollPhysics(),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  scheduledInRoom!.patientName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.textPrimaryColor),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${scheduledInRoom.age > 0 ? '${scheduledInRoom.age} yrs • ' : ''}${scheduledInRoom.gender} • Blood: ${scheduledInRoom.bloodGroup.isNotEmpty ? scheduledInRoom.bloodGroup : '-'}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 10.5, color: AppTheme.textSecondaryColor),
-                                ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.healing, size: 12, color: Color(0xFF0284C7)),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        scheduledInRoom.surgeryType ?? 'Surgery',
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF0284C7)),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.access_time, size: 12, color: AppTheme.textSecondaryColor),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Slot: ${scheduledInRoom.surgerySlot ?? (scheduledInRoom.scheduledStartTime != null ? _formatTimeOfDay(TimeOfDay.fromDateTime(scheduledInRoom.scheduledStartTime!)) : 'Scheduled')}',
-                                        style: const TextStyle(fontSize: 11, color: AppTheme.textPrimaryColor),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.person, size: 12, color: AppTheme.textSecondaryColor),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Surgeon: ${scheduledInRoom.leadSurgeon ?? scheduledInRoom.surgeon ?? 'TBD'}',
-                                        style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                InkWell(
-                                  onTap: () {
-                                    _selectOtCase(scheduledInRoom);
-                                    setState(() {
-                                      _previousTab = _activeTab;
-                                      _openedFromLiveDashboard = true;
-                                      _showPipelineSidebar = false;
-                                      _activeTab = 1; // Go to active workflow
-                                    });
-                                  },
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'View Scheduled Case',
-                                        style: TextStyle(color: Color(0xFF0284C7), fontWeight: FontWeight.bold, fontSize: 11),
-                                      ),
-                                      SizedBox(width: 4),
-                                      Icon(Icons.arrow_forward, size: 11, color: Color(0xFF0284C7)),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.green.shade50,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.add_task, size: 24, color: Colors.green),
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Ready for Scheduling',
-                              style: TextStyle(color: AppTheme.textPrimaryColor, fontSize: 12.5, fontWeight: FontWeight.bold),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              'Room is clean & unoccupied',
-                              style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 10.5),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        )),
-            ),
-          ),
+          if (widget.isMobile) cardContent else Expanded(child: cardContent),
         ],
       ),
     );
@@ -4780,6 +4902,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header: Patient pipeline & counter badge
           Padding(
@@ -5176,6 +5299,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header: Completed pipeline & counter badge
           Padding(
@@ -6401,6 +6525,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       length: 7,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Container(
             decoration: const BoxDecoration(
@@ -6500,6 +6625,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header: Pre-anaesthetic assessment / Clinical readiness and airway strategy | [ ✓ Cleared for surgery ]
           Row(
@@ -7091,6 +7217,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       padding: EdgeInsets.all(widget.isMobile ? 14 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -7206,6 +7333,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       padding: EdgeInsets.all(widget.isMobile ? 14 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -7844,6 +7972,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       padding: EdgeInsets.all(widget.isMobile ? 14 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header info
           Container(
@@ -11164,6 +11293,21 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
+                    controller: _procPerformedController,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    maxLength: 100,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
+                      LengthLimitingTextInputFormatter(100),
+                    ],
+                    validator: (val) => _validateClinicalNotesText(val, 'Procedure performed'),
+                    decoration: AppTheme.standardInputDecoration(
+                      label: 'Procedure Performed',
+                      prefixIcon: Icons.biotech_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
                     controller: _outcomeController,
                     autovalidateMode: AutovalidateMode.onUserInteraction,
                     maxLength: 100,
@@ -12340,6 +12484,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: widget.isMobile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           // Header with sorting toggle and count
           Wrap(
