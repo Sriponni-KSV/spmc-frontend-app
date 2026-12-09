@@ -22,6 +22,7 @@ import '../widgets/app_top_bar_actions.dart';
 import '../widgets/document_view_dialog.dart';
 import '../widgets/notifications_dialog.dart';
 import '../utils/discard_dialog_helper.dart';
+import 'my_attendance_view.dart';
 import '../utils/receipt_printer.dart';
 import '../widgets/sample_barcode_widget.dart';
 import '../widgets/custom_dropdown_search.dart';
@@ -223,6 +224,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         context.go(AppRoutes.labBilling);
         break;
       case 6:
+        context.go(AppRoutes.labAttendance);
         context.go(AppRoutes.labSampleTracking);
         break;
       default:
@@ -748,6 +750,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         }
         return const AccessDeniedWidget();
       case 6:
+        return MyAttendanceView(isMobile: isMobile);
         if (user?.hasPermission('lab_test_processing') ?? false) {
           return _buildSampleTrackingView(isMobile);
         }
@@ -2897,22 +2900,32 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       ),
                     ),
                     const SizedBox(width: 24),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.fullname ?? 'Lab Technician',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.role ?? 'Lab Technician',
-                          style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.fullname ?? 'Lab Technician',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user?.role ?? 'Lab Technician',
+                            style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 32),
                 const Divider(),
                 const SizedBox(height: 24),

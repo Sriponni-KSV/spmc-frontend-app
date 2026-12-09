@@ -413,6 +413,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
   void _setCurrentStep(int step) {
     final clampedStep = step.clamp(0, 6);
+    if (clampedStep > _currentStep && !_validateCurrentTab()) {
+      return;
+    }
     setState(() {
       _currentStep = clampedStep;
     });
@@ -456,6 +459,14 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         'consultation_draft_${widget.appointment.id}',
         jsonEncode(draftData),
       );
+      try {
+        await ApiService.post(
+          '${ApiEndpoints.baseUrl}/appointments/${widget.appointment.id}/consultation-draft',
+          {'draft_data': draftData},
+        );
+      } catch (e) {
+        debugPrint('Error syncing consultation draft to server: $e');
+      }
     } catch (e) {
       debugPrint('Error saving consultation draft: $e');
     }
@@ -465,35 +476,60 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('consultation_draft_${widget.appointment.id}');
+      try {
+        await ApiService.delete(
+          '${ApiEndpoints.baseUrl}/appointments/${widget.appointment.id}/consultation-draft',
+        );
+      } catch (e) {
+        debugPrint('Error clearing consultation draft on server: $e');
+      }
     } catch (e) {
       debugPrint('Error clearing consultation draft: $e');
     }
   }
 
   Future<void> _loadDraft() async {
-    if (widget.initialConsultation != null) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final draftStr = prefs.getString('consultation_draft_${widget.appointment.id}');
-      if (draftStr != null && draftStr.isNotEmpty) {
-        final draft = jsonDecode(draftStr);
-        if (draft is Map<String, dynamic>) {
-          setState(() {
-            _symptomsController.text = draft['symptoms'] ?? '';
-            _leadingQuestionsController.text = draft['leading_questions'] ?? '';
-            _historyController.text = draft['history'] ?? '';
-            _diagnosisController.text = draft['diagnosis'] ?? '';
-            _initIcd10FromDiagnosisText();
-            _notesController.text = draft['notes'] ?? '';
-            _examinationController.text = draft['examination'] ?? '';
-            _familyHistoryController.text = draft['family_history'] ?? '';
-            _socialHistoryController.text = draft['social'] ?? '';
-            _commentController.text = draft['comment'] ?? '';
-            _procedureController.text = draft['procedure'] ?? '';
-            _allergyController.text = draft['allergy'] ?? '';
-            _planController.text = draft['plan'] ?? '';
+      Map<String, dynamic>? draft;
+      try {
+        final res = await ApiService.get(
+          '${ApiEndpoints.baseUrl}/appointments/${widget.appointment.id}/consultation-draft',
+        );
+        final body = ApiService.decodeJsonResponse(res);
+        if (body['data'] is Map) {
+          draft = Map<String, dynamic>.from(body['data']);
+        }
+      } catch (_) {}
 
-            final meds = draft['medications'];
+      if (draft == null) {
+        final prefs = await SharedPreferences.getInstance();
+        final draftStr = prefs.getString('consultation_draft_${widget.appointment.id}');
+        if (draftStr != null && draftStr.isNotEmpty) {
+          final decoded = jsonDecode(draftStr);
+          if (decoded is Map<String, dynamic>) {
+            draft = decoded;
+          }
+        }
+      }
+
+      if (draft == null || !mounted) return;
+      final savedDraft = draft;
+      setState(() {
+            _symptomsController.text = savedDraft['symptoms'] ?? '';
+            _leadingQuestionsController.text = savedDraft['leading_questions'] ?? '';
+            _historyController.text = savedDraft['history'] ?? '';
+            _diagnosisController.text = savedDraft['diagnosis'] ?? '';
+            _initIcd10FromDiagnosisText();
+            _notesController.text = savedDraft['notes'] ?? '';
+            _examinationController.text = savedDraft['examination'] ?? '';
+            _familyHistoryController.text = savedDraft['family_history'] ?? '';
+            _socialHistoryController.text = savedDraft['social'] ?? '';
+            _commentController.text = savedDraft['comment'] ?? '';
+            _procedureController.text = savedDraft['procedure'] ?? '';
+            _allergyController.text = savedDraft['allergy'] ?? '';
+            _planController.text = savedDraft['plan'] ?? '';
+
+            final meds = savedDraft['medications'];
             if (meds is List) {
               _medications.clear();
               for (var m in meds) {
@@ -508,7 +544,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               }
             }
 
-            final labs = draft['lab_tests'];
+            final labs = savedDraft['lab_tests'];
             if (labs is List) {
               for (var l in labs) {
                 final str = l.toString().trim();
@@ -521,7 +557,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               }
             }
 
-            final docs = draft['documents'];
+            final docs = savedDraft['documents'];
             if (docs is List) {
               _documents.clear();
               for (var d in docs) {
@@ -537,7 +573,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               }
             }
 
-            final ref = draft['referral'];
+            final ref = savedDraft['referral'];
             if (ref is Map) {
               _referredDoctorController.text =
                   ref['referred_doctor']?.toString() ?? '';
@@ -547,7 +583,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   ref['referral_notes']?.toString() ?? '';
             }
 
-            final vitalsMap = draft['vitals'];
+            final vitalsMap = savedDraft['vitals'];
             if (vitalsMap is Map) {
               _currentAppointment = _currentAppointment.copyWith(
                 bloodPressureSystolic: vitalsMap['blood_pressure_systolic'] != null
@@ -571,8 +607,6 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               );
             }
           });
-        }
-      }
     } catch (e) {
       debugPrint('Error loading consultation draft: $e');
     }
@@ -6315,7 +6349,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       RegExp(r"^[a-zA-Z0-9 .,/#\-\(\):;\n\r'%+&°]*$");
   static final RegExp _medicalDocTitleRegex =
       RegExp(r"^[a-zA-Z0-9 _.,/#\-\(\):;'%+&°]*$");
-  static final RegExp _hasAlphaRegex = RegExp(r'[a-zA-Z]');
+  static final RegExp _hasAlphaRegex = RegExp(r'(?:[a-zA-Z].*){2,}');
 
   String? _validateMedicalTextContent(
     String? v, {
@@ -7204,6 +7238,18 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Custom lab test name must be at least 2 characters.'),
+          backgroundColor: AppTheme.dangerColor,
+        ),
+      );
+      return;
+    }
+
+    final labErr = _validateMedicalTextContent(rawText, required: true, maxLen: 80);
+    if (labErr != null) {
+      setState(() => _customLabError = labErr);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(labErr),
           backgroundColor: AppTheme.dangerColor,
         ),
       );

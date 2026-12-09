@@ -95,6 +95,31 @@ class AppointmentController {
     }
   }
 
+  Future<AppointmentModel> startSecondConsultation(AppointmentModel appt) async {
+    try {
+      final response = await ApiService.post(
+        '$baseUrl/appointments/${appt.id ?? 0}/second-consultation',
+        {
+          'patient_id': appt.patientId,
+          'patient_name': appt.patientName,
+          'doctor_name': appt.doctorName,
+          'department': appt.department,
+        },
+      );
+      final responseBody = jsonDecode(response.body);
+      if (response.statusCode != 201 && response.statusCode != 200) {
+        throw Exception(
+          responseBody['message'] ?? 'Failed to start second consultation',
+        );
+      }
+      return AppointmentModel.fromJson(
+        Map<String, dynamic>.from(responseBody['data']),
+      );
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
   Future<void> updateVitals(int id, Map<String, dynamic> vitalsData) async {
     try {
       final response = await ApiService.patch(
