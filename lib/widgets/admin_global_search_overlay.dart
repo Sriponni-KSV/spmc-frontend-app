@@ -49,6 +49,29 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
 
   static const List<AdminModuleItem> _allModules = [
     AdminModuleItem(
+      title: 'Attendance Management',
+      category: 'Staff Management',
+      route: AppRoutes.adminAttendance,
+      index: 25,
+      icon: Icons.fact_check_outlined,
+      keywords: [
+        'attendance',
+        'present',
+        'absent',
+        'leave',
+        'half day',
+        'weekly off',
+        'overtime',
+        'shift',
+        'morning',
+        'evening',
+        'night',
+        'late',
+        'reports',
+      ],
+      description: 'Mark 24/7 shift attendance, working hours, audit logs, and export reports',
+    ),
+    AdminModuleItem(
       title: 'Regional Address Master',
       category: 'Master Catalog',
       route: AppRoutes.adminRegionalAddress,

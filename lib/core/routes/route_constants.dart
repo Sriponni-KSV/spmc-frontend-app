@@ -42,6 +42,8 @@ class AppRoutes {
   static const String adminOperationTheatres = '/admin/operation-theatres';
   static const String adminNurseShifts = '/admin/nurse-shifts';
   static const String adminRegionalAddress = '/admin/regional-address';
+  static const String adminAttendance = '/admin/attendance';
+  static const String adminPayroll = '/admin/payroll';
 
   // Nurse Routes
   static const String nurseDashboard = '/nurse/dashboard';
@@ -61,6 +63,7 @@ class AppRoutes {
       '/nurse/ipd-management/nursing-station';
   static const String nurseOt = '/nurse/ot-management';
   static const String nurseHomeVisits = '/nurse/home-visits';
+  static const String nurseAttendance = '/nurse/my-attendance';
   static const String nurseHomeVisitExecute = '/nurse/home-visits/execute/:id';
   static const String nurseHomeVisitSummary = '/nurse/home-visits/summary/:id';
 
@@ -82,6 +85,7 @@ class AppRoutes {
   static const String doctorLabReports = '/doctor/lab-reports';
   static const String doctorPatientRegistry = '/doctor/patient-registry';
   static const String doctorAppointments = '/doctor/appointments';
+  static const String doctorAttendance = '/doctor/my-attendance';
 
   // Reception & Front Desk Routes
   static const String receptionDashboard = '/reception/dashboard';
@@ -98,6 +102,7 @@ class AppRoutes {
   static const String frontDeskBilling = '/reception/billing';
   static const String frontDeskProfile = '/reception/profile';
   static const String frontDeskProfileEdit = '/reception/profile/edit';
+  static const String frontDeskAttendance = '/reception/my-attendance';
 
   // Lab Routes
   static const String labDashboard = '/lab/dashboard';
@@ -106,10 +111,12 @@ class AppRoutes {
   static const String labProfile = '/lab/profile';
   static const String labResources = '/lab/resources';
   static const String labBilling = '/lab/billing';
+  static const String labAttendance = '/lab/my-attendance';
 
   // Pharmacy Routes
   static const String pharmacyDashboard = '/pharmacy/dashboard';
   static const String pharmacyInventory = '/pharmacy/inventory';
   static const String pharmacyProfile = '/pharmacy/profile';
   static const String pharmacyBilling = '/pharmacy/billing';
+  static const String pharmacyAttendance = '/pharmacy/my-attendance';
 }

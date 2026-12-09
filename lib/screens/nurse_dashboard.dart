@@ -551,6 +551,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       case 9:
         context.go(AppRoutes.nurseHomeVisits);
         break;
+      case 10:
+        context.go(AppRoutes.nurseAttendance);
+        break;
       default:
         context.go(AppRoutes.nurseDashboard);
     }

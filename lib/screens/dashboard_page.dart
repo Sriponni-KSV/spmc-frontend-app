@@ -33,6 +33,7 @@ import '../config/doctor_nav_config.dart';
 import '../utils/sidebar_state.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import 'my_attendance_view.dart';
 import '../widgets/consultation_documents_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/unsaved_changes_helper.dart';
@@ -981,6 +982,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context.go(AppRoutes.doctorPatientRegistry);
     } else if (index == 8) {
       context.go(AppRoutes.doctorAppointments);
+    } else if (index == 9) {
+      context.go(AppRoutes.doctorAttendance);
     } else {
       context.go(AppRoutes.doctorDashboard);
     }
@@ -1181,6 +1184,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return const AppointmentsView();
         }
         return const AccessDeniedWidget();
+      case 9:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return isAnaesthetist
             ? _buildAnaesthetistDashboardView(isMobile)
@@ -3268,6 +3273,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          const Center(child: ProfilePunchActionsBar()),
                         ],
                       );
                     }
@@ -3340,6 +3347,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 12),
+                        const ProfilePunchActionsBar(),
                       ],
                     );
                   },
@@ -5844,11 +5853,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 650) {
-          // 2-column grid on mobile; if odd count, span last card full-width for balance
+
+          // Compact 2-column grid on mobile so all 5 cards (including IPD Requests) are visible
+
           final double cardWidth = (constraints.maxWidth - 10) / 2;
           return Wrap(
             spacing: 10,
             runSpacing: 10,
+            children: statItems
+                .map((item) => SizedBox(width: cardWidth, child: item))
+                .toList(),
+
             children: [
               for (int i = 0; i < statItems.length; i++)
                 SizedBox(
@@ -5858,6 +5873,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: statItems[i],
                 ),
             ],
+
           );
         }
 

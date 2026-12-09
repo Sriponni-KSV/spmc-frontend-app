@@ -25,6 +25,7 @@ class CustomDropdownSearch extends StatefulWidget {
   final Color? fillColor;
   final Color? popupBgColor;
   final double? hintFontSize;
+  final double? menuWidth;
   final bool allowFreeText;
   final bool readOnly;
   final int? maxLength;
@@ -54,6 +55,7 @@ class CustomDropdownSearch extends StatefulWidget {
     this.fillColor,
     this.popupBgColor,
     this.hintFontSize,
+    this.menuWidth,
     this.allowFreeText = false,
     this.readOnly = false,
     this.maxLength = 60,
@@ -507,7 +509,9 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
             showAbove ? Alignment.bottomLeft : Alignment.topLeft;
 
         return Positioned(
-          width: activeSize.width,
+          width: (widget.menuWidth != null && widget.menuWidth! > activeSize.width)
+              ? widget.menuWidth!
+              : activeSize.width,
           child: CompositedTransformFollower(
             link: _layerLink,
             showWhenUnlinked: false,

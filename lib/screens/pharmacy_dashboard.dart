@@ -15,6 +15,7 @@ import '../widgets/access_denied_widget.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../widgets/notifications_dialog.dart';
+import 'my_attendance_view.dart';
 
 class PharmacyDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -68,6 +69,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
         break;
       case 3:
         context.go(AppRoutes.pharmacyBilling);
+        break;
+      case 4:
+        context.go(AppRoutes.pharmacyAttendance);
         break;
       default:
         context.go(AppRoutes.pharmacyDashboard);
@@ -582,6 +586,8 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
           return const BillingManagementView();
         }
         return const AccessDeniedWidget();
+      case 4:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return PharmacyManagementView(isMobile: isMobile);
     }
@@ -616,22 +622,32 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                       ),
                     ),
                     const SizedBox(width: 24),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.fullname ?? 'Pharmacist',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.role ?? 'Pharmacist',
-                          style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.fullname ?? 'Pharmacist',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user?.role ?? 'Pharmacist',
+                            style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 32),
                 const Divider(),
                 const SizedBox(height: 24),

@@ -32,6 +32,7 @@ import '../widgets/app_top_bar_actions.dart';
 import '../widgets/notifications_dialog.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../providers/language_provider.dart';
+import 'my_attendance_view.dart';
 
 class FrontDeskDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -235,6 +236,9 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         break;
       case 5:
         context.go(AppRoutes.frontDeskProfile);
+        break;
+      case 7:
+        context.go(AppRoutes.frontDeskAttendance);
         break;
       default:
         context.go(AppRoutes.receptionDashboard);
@@ -511,6 +515,8 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
           return const BillingManagementView();
         }
         return const AccessDeniedWidget();
+      case 7:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }
@@ -1916,8 +1922,16 @@ class _FrontDeskProfileViewState extends State<FrontDeskProfileView> {
                         ],
                       ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 24),
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                 const SizedBox(height: 20),
