@@ -477,38 +477,7 @@ void printHospitalReceipt({
     </html>
     ''';
 
-    final existingIframe = html.document.getElementById('__spmc_print_frame__');
-    if (existingIframe != null) {
-      existingIframe.remove();
-    }
-
-    final iframe = html.IFrameElement()
-      ..id = '__spmc_print_frame__'
-      ..style.position = 'fixed'
-      ..style.right = '0'
-      ..style.bottom = '0'
-      ..style.width = '0'
-      ..style.height = '0'
-      ..style.border = '0'
-      ..srcdoc = htmlContent;
-    html.document.body?.append(iframe);
-
-    try {
-      final dynamic doc = (iframe as dynamic).contentDocument ??
-          (iframe as dynamic).contentWindow?.document;
-      if (doc != null) {
-        doc.open();
-        doc.write(htmlContent);
-        doc.close();
-      }
-    } catch (_) {}
-
-    Future.delayed(const Duration(milliseconds: 250), () {
-      try {
-        (iframe.contentWindow as dynamic)?.focus();
-        (iframe.contentWindow as dynamic)?.print();
-      } catch (_) {}
-    });
+    _openHtmlPrintWindow(context, htmlContent);
   } catch (e) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -696,38 +665,7 @@ void triggerDischargeSummaryHtmlPrint({
     </html>
     ''';
 
-    final existingIframe = html.document.getElementById('__spmc_print_frame__');
-    if (existingIframe != null) {
-      existingIframe.remove();
-    }
-
-    final iframe = html.IFrameElement()
-      ..id = '__spmc_print_frame__'
-      ..style.position = 'fixed'
-      ..style.right = '0'
-      ..style.bottom = '0'
-      ..style.width = '0'
-      ..style.height = '0'
-      ..style.border = '0'
-      ..srcdoc = htmlContent;
-    html.document.body?.append(iframe);
-
-    try {
-      final dynamic doc = (iframe as dynamic).contentDocument ??
-          (iframe as dynamic).contentWindow?.document;
-      if (doc != null) {
-        doc.open();
-        doc.write(htmlContent);
-        doc.close();
-      }
-    } catch (_) {}
-
-    Future.delayed(const Duration(milliseconds: 250), () {
-      try {
-        (iframe.contentWindow as dynamic)?.focus();
-        (iframe.contentWindow as dynamic)?.print();
-      } catch (_) {}
-    });
+    _openHtmlPrintWindow(context, htmlContent);
   } catch (e) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -736,4 +674,56 @@ void triggerDischargeSummaryHtmlPrint({
       ),
     );
   }
+}
+
+void _openHtmlPrintWindow(BuildContext context, String htmlContent) {
+  html.document.getElementById('__spmc_print_root__')?.remove();
+  html.document.getElementById('__spmc_print_style__')?.remove();
+
+  final bodyMatch = RegExp(r'<body[^>]*>([\s\S]*?)</body>', caseSensitive: false).firstMatch(htmlContent);
+  final styleMatches = RegExp(r'<style[^>]*>([\s\S]*?)</style>', caseSensitive: false).allMatches(htmlContent);
+  final extractedStyles = styleMatches.map((m) => m.group(1) ?? '').join('\n');
+  final bodyInner = (bodyMatch?.group(1) ?? htmlContent)
+      .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), '');
+
+  final styleEl = html.StyleElement()
+    ..id = '__spmc_print_style__'
+    ..text = '''
+      @media screen { #__spmc_print_root__ { display: none !important; } }
+      @media print {
+        html, body {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
+          height: auto !important;
+          overflow: visible !important;
+        }
+        body > *:not(#__spmc_print_root__) { display: none !important; }
+        #__spmc_print_root__ {
+          display: block !important;
+          width: 100% !important;
+          position: static !important;
+        }
+      }
+      $extractedStyles
+    ''';
+
+  final rootEl = html.DivElement()
+    ..id = '__spmc_print_root__'
+    ..setInnerHtml(bodyInner, treeSanitizer: html.NodeTreeSanitizer.trusted);
+
+  html.document.head?.append(styleEl);
+  html.document.body?.append(rootEl);
+
+  late final html.EventListener cleanupListener;
+  cleanupListener = (_) {
+    rootEl.remove();
+    styleEl.remove();
+    html.window.removeEventListener('afterprint', cleanupListener);
+  };
+  html.window.addEventListener('afterprint', cleanupListener);
+
+  Future.delayed(const Duration(milliseconds: 100), () {
+    html.window.print();
+  });
 }
