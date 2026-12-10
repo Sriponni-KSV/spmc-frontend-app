@@ -725,10 +725,11 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         SizedBox(
-                          width: 220,
+                          width: 250,
                           height: 44,
                           child: DropdownButtonFormField<String>(
                             initialValue: _selectedShift,
+                            isExpanded: true,
                             decoration: InputDecoration(
                               isDense: true,
                               labelText: 'Duty Shift',
@@ -738,7 +739,11 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                             items: _shifts
                                 .map((s) => DropdownMenuItem(
                                       value: s,
-                                      child: Text(_shiftTimingLabel(s), style: const TextStyle(fontSize: 12.5)),
+                                      child: Text(
+                                        _shiftTimingLabel(s),
+                                        style: const TextStyle(fontSize: 12.5),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ))
                                 .toList(),
                             onChanged: hasOpenPunch

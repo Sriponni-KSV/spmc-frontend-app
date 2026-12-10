@@ -5872,10 +5872,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return Wrap(
             spacing: 10,
             runSpacing: 10,
-            children: statItems
-                .map((item) => SizedBox(width: cardWidth, child: item))
-                .toList(),
-
             children: [
               for (int i = 0; i < statItems.length; i++)
                 SizedBox(

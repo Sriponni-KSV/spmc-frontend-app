@@ -224,8 +224,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         context.go(AppRoutes.labBilling);
         break;
       case 6:
-        context.go(AppRoutes.labAttendance);
         context.go(AppRoutes.labSampleTracking);
+        break;
+      case 7:
+        context.go(AppRoutes.labAttendance);
         break;
       default:
         context.go(AppRoutes.labDashboard);
@@ -419,6 +421,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               ],
                               if (user?.hasPermission('lab_billing') ?? false)
                                 _buildSidebarItem(5, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Lab Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
+                              _buildSidebarItem(7, Icons.fingerprint_rounded, context.tr('attendance', fallback: 'Attendance & Leave'), isMobile: isMobile, isCollapsed: showCollapsed),
                               _buildSidebarItem(3, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
                             ],
                           ),
@@ -750,11 +753,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         }
         return const AccessDeniedWidget();
       case 6:
-        return MyAttendanceView(isMobile: isMobile);
         if (user?.hasPermission('lab_test_processing') ?? false) {
           return _buildSampleTrackingView(isMobile);
         }
         return const AccessDeniedWidget();
+      case 7:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }

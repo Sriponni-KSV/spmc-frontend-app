@@ -7333,12 +7333,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                           currentAlloc: dayAlloc,
                                         );
                                     if (updated == true && dialogCtx.mounted) {
-                                      ward,
-                                      shift,
-                                      dayDate,
-                                      currentAlloc: dayAlloc,
-                                    );
-                                    if (updated == true && stfCtx.mounted) {
                                       setStfState(() {});
                                     }
                                   },
@@ -7381,12 +7375,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                           currentAlloc: null,
                                         );
                                     if (updated == true && dialogCtx.mounted) {
-                                      ward,
-                                      shift,
-                                      dayDate,
-                                      currentAlloc: null,
-                                    );
-                                    if (updated == true && stfCtx.mounted) {
                                       setStfState(() {});
                                     }
                                   },
@@ -7656,7 +7644,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               elevation: 0,
                               color: isCurrent
                                   ? Colors.grey.shade100
-                                  : Colors.transparent,
                                   : hasConflict
                                       ? Colors.amber.shade50.withOpacity(0.55)
                                       : Colors.transparent,
@@ -8162,7 +8149,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                             return Card(
                               elevation: 0,
-                              color: Colors.transparent,
                               color: isAlreadyAssigned
                                   ? Colors.amber.shade50.withOpacity(0.55)
                                   : Colors.transparent,

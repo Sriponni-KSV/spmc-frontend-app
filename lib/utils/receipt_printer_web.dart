@@ -736,6 +736,8 @@ void _openHtmlPrintWindow(BuildContext context, String htmlContent) {
   Future.delayed(const Duration(milliseconds: 100), () {
     html.window.print();
   });
+}
+
 void printSampleBarcodeLabel({
   required BuildContext context,
   required Map<String, dynamic> sample,

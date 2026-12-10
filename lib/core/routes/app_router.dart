@@ -929,11 +929,17 @@ class AppRouter {
           ),
         ),
         GoRoute(
-          path: AppRoutes.labAttendance,
           path: AppRoutes.labSampleTracking,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('lab_dashboard'),
             child: LabDashboardScreen(initialIndex: 6),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.labAttendance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('lab_dashboard'),
+            child: LabDashboardScreen(initialIndex: 7),
           ),
         ),
 
@@ -1206,6 +1212,8 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('reception_dashboard'),
             child: FrontDeskDashboardScreen(initialIndex: 7),
+          ),
+        ),
 
         // --- Patient Portal Protected Routes ---
         GoRoute(
