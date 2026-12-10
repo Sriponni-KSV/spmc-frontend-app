@@ -139,7 +139,7 @@ class _InteractiveWardBedGridState extends State<InteractiveWardBedGrid> {
   }
 
   List<String> get _wardList {
-    final Set<String> wards = {'All', 'General', 'Semi-Private', 'Private', 'ICU'};
+    final Set<String> wards = {'All', 'General', 'Semi-Private', 'Private', 'ICU', 'Recovery Room'};
     for (final b in widget.beds) {
       final w = (b['ward_type'] ?? '').toString().trim();
       if (w.isNotEmpty) wards.add(w);

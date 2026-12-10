@@ -60,6 +60,8 @@ class _OtConsumablesImplantsWidgetState
         currentUser: widget.currentUser,
         otController: _otController,
         onAdded: (updatedCase) {
+          widget.otCase.consumablesUsed = updatedCase.consumablesUsed;
+          widget.otCase.implantsUsed = updatedCase.implantsUsed;
           if (widget.onCaseUpdated != null) {
             widget.onCaseUpdated!(updatedCase);
           }
@@ -78,6 +80,8 @@ class _OtConsumablesImplantsWidgetState
         currentUser: widget.currentUser,
         otController: _otController,
         onAdded: (updatedCase) {
+          widget.otCase.consumablesUsed = updatedCase.consumablesUsed;
+          widget.otCase.implantsUsed = updatedCase.implantsUsed;
           if (widget.onCaseUpdated != null) {
             widget.onCaseUpdated!(updatedCase);
           }
@@ -1454,7 +1458,7 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
           _costCtrl.clear();
         }
         _itemCategory = item['category'] ?? 'Surgical Item';
-        _deductInventory = true;
+        _deductInventory = int.tryParse((item['id'] ?? '').toString()) != null;
       } else {
         _costCtrl.clear();
       }
@@ -1521,6 +1525,10 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
 
     setState(() => _isSubmitting = true);
     try {
+      final parsedInvId = int.tryParse((_selectedInventoryItem?['id'] ?? '').toString());
+      final canDeductFromDb = _deductInventory && parsedInvId != null;
+      final parsedUnitCost = double.tryParse(_costCtrl.text.trim()) ?? 0.0;
+
       final payload = {
         'item_name': _itemNameCtrl.text.trim(),
         'quantity': qty,
@@ -1529,9 +1537,10 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
         'batch_number': _batchCtrl.text.trim().isNotEmpty
             ? _batchCtrl.text.trim()
             : 'LOT-SPMC-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 100000}',
-        'deduct_inventory': _deductInventory && _selectedInventoryItem != null,
+        'deduct_inventory': canDeductFromDb,
         'inventory_item_id': _selectedInventoryItem?['id'],
-        'cost_per_unit': double.tryParse(_costCtrl.text.trim()) ?? 0.0,
+        'unit_price': parsedUnitCost,
+        'cost_per_unit': parsedUnitCost,
         'recorded_by': widget.currentUser,
       };
 
@@ -1544,7 +1553,7 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
         Navigator.pop(context);
         AppNotification.showSuccess(
           context,
-          _deductInventory && _selectedInventoryItem != null
+          canDeductFromDb
               ? 'Item recorded & stock automatically deducted from inventory.'
               : 'Item recorded successfully.',
           atTop: true,
@@ -1560,6 +1569,29 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
         );
       }
     }
+  }
+
+  bool _isImplantItem(Map<String, dynamic> item) {
+    final cat = (item['category'] ?? '').toString().toLowerCase();
+    if (cat.contains('implant')) return true;
+    if (cat.contains('surgical')) {
+      final name = (item['name'] ?? '').toString().toLowerCase();
+      return name.contains('implant') ||
+          name.contains('mesh') ||
+          name.contains('plate') ||
+          name.contains('screw') ||
+          name.contains('stent') ||
+          name.contains('prosthe') ||
+          name.contains('nail') ||
+          name.contains('pin') ||
+          name.contains('rod') ||
+          name.contains('graft') ||
+          name.contains('valve') ||
+          name.contains('pacemaker') ||
+          name.contains('lens') ||
+          name.contains('cage');
+    }
+    return false;
   }
 
   bool _isDirty() {
@@ -1584,7 +1616,7 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
         return cat.contains('med');
       }
       if (_categoryFilter == 'Implant') {
-        return cat.contains('implant');
+        return _isImplantItem(item);
       }
       return true;
     }).toList();
@@ -1599,14 +1631,18 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Container(
           width: 520,
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
           padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          child: SingleChildScrollView(
+            child: Form(
+              key: _formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 // Header
                 Row(
                   children: [
@@ -1681,6 +1717,7 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
                       ),
                     )
                   : CustomDropdownSearch(
+                      key: ValueKey('inv_dd_${_categoryFilter}_${filteredInventory.length}'),
                       label: 'Hospital Inventory Item',
                       hint:
                           'Search ${_categoryFilter == 'All' ? 'Inventory' : _categoryFilter} (${filteredInventory.length} items)...',
@@ -1995,12 +2032,13 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
                   ),
                 ],
               ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
   }
 
   Widget _buildFilterChip(String categoryValue, String? displayLabel) {
@@ -2034,7 +2072,7 @@ class _AddConsumableDialogState extends State<_AddConsumableDialog> {
               _selectedInventoryItem = null;
             } else if (categoryValue == 'Surgical Item' && !cat.contains('surgical') && !cat.contains('icu') && !cat.contains('consumable')) {
               _selectedInventoryItem = null;
-            } else if (categoryValue == 'Implant' && !cat.contains('implant')) {
+            } else if (categoryValue == 'Implant' && !_isImplantItem(_selectedInventoryItem!)) {
               _selectedInventoryItem = null;
             }
           }
@@ -2122,8 +2160,12 @@ class _AddImplantDialogState extends State<_AddImplantDialog> {
   Future<void> _fetchImplantInventory() async {
     setState(() => _isLoadingInventory = true);
     try {
-      final items = await widget.otController
+      var items = await widget.otController
           .fetchOtInventoryItems(category: 'Implant');
+      if (items.isEmpty) {
+        items = await widget.otController
+            .fetchOtInventoryItems(category: 'Surgical Item');
+      }
       if (mounted) {
         setState(() {
           _implantInventory = items;
@@ -2150,8 +2192,13 @@ class _AddImplantDialogState extends State<_AddImplantDialog> {
         if (_siteCtrl.text.trim().isEmpty) {
           _siteCtrl.text = 'Operative Implant Site';
         }
-        _expiryDate = DateTime.now().add(const Duration(days: 730));
-        _deductInventory = true;
+        final parsedExpiry = item['expiry_date'] != null
+            ? DateTime.tryParse(item['expiry_date'].toString())
+            : null;
+        _expiryDate = (parsedExpiry != null && parsedExpiry.isAfter(DateTime.now()))
+            ? parsedExpiry
+            : DateTime.now().add(const Duration(days: 730));
+        _deductInventory = int.tryParse((item['id'] ?? '').toString()) != null;
       }
     });
   }
@@ -2330,6 +2377,7 @@ class _AddImplantDialogState extends State<_AddImplantDialog> {
                         ),
                       )
                     : CustomDropdownSearch(
+                        key: ValueKey('imp_dd_${_implantInventory.length}'),
                         label: 'Select from Hospital Implant Inventory',
                         hint:
                             'Search Mesh, Plate, Screws, Stent (${_implantInventory.length} in stock)...',

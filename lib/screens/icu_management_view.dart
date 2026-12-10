@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../utils/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/bed_sync_service.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../config/api_config.dart';
 
@@ -24,7 +25,26 @@ class _ICUManagementViewState extends State<ICUManagementView> {
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     _fetchIcuDashboard();
+  }
+
+  @override
+  void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
+    super.dispose();
+  }
+
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isNotEmpty) {
+      setState(() {
+        _beds = live.where((b) => b['ward_type'] == 'ICU').toList();
+      });
+    }
   }
 
   Future<void> _fetchIcuDashboard() async {
@@ -53,6 +73,10 @@ class _ICUManagementViewState extends State<ICUManagementView> {
           setState(() {
             _alerts = dashboardBody['data'] ?? [];
             final List<dynamic> allBeds = bedsBody['data'] ?? [];
+            BedSyncService.instance.updateBeds(
+              allBeds.map((e) => Map<String, dynamic>.from(e)).toList(),
+              version: (bedsBody['version'] as num?)?.toInt(),
+            );
             _beds = allBeds.where((b) => b['ward_type'] == 'ICU').toList();
             _alertHistory = historyBody['data'] ?? [];
             _isLoading = false;

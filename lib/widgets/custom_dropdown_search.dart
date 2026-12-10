@@ -25,6 +25,7 @@ class CustomDropdownSearch extends StatefulWidget {
   final Color? fillColor;
   final Color? popupBgColor;
   final double? hintFontSize;
+  final double? menuWidth;
   final bool allowFreeText;
   final bool readOnly;
   final int? maxLength;
@@ -54,6 +55,7 @@ class CustomDropdownSearch extends StatefulWidget {
     this.fillColor,
     this.popupBgColor,
     this.hintFontSize,
+    this.menuWidth,
     this.allowFreeText = false,
     this.readOnly = false,
     this.maxLength = 60,
@@ -89,6 +91,8 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
   List<MapEntry<String, String>> _filteredItems = [];
   int _highlightedIndex = 0;
   bool _isSelecting = false;
+  bool _hasInteracted = false;
+  bool _hadFocus = false;
   String? _lastCommittedValue;
 
   Map<String, String> get _allEntries {
@@ -156,11 +160,13 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
 
   void _onFocusChange() {
     if (_isSelecting) return;
-    if (!_searchFocusNode.hasFocus && !_mainFocusNode.hasFocus) {
+    final hasFocus = _searchFocusNode.hasFocus || _mainFocusNode.hasFocus;
+    if (_hadFocus && !hasFocus && _hasInteracted) {
       if (_fieldKey.currentState != null) {
         _validateAndSyncInput(_fieldKey.currentState!);
       }
     }
+    _hadFocus = hasFocus;
     if (mounted) {
       setState(() {});
     }
@@ -340,6 +346,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
       FormFieldState<String> field, MapEntry<String, String> entry) {
     if (_isSelecting) return;
     _isSelecting = true;
+    _hasInteracted = true;
     try {
       _hideDropdown();
       if (widget.clearOnSelect) {
@@ -367,12 +374,18 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
   void didUpdateWidget(CustomDropdownSearch oldWidget) {
     super.didUpdateWidget(oldWidget);
     
-    // Only call didChange when the actual selected value changes!
+    // Only sync FormField when the actual selected value changes externally!
     if (widget.value != oldWidget.value) {
       _lastCommittedValue = widget.value;
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (mounted && _fieldKey.currentState != null) {
-          _fieldKey.currentState!.didChange(widget.value);
+          final currentState = _fieldKey.currentState!;
+          if (widget.value == null && oldWidget.value != null) {
+            _hasInteracted = false;
+            currentState.reset();
+          } else if (currentState.value != widget.value) {
+            currentState.didChange(widget.value);
+          }
         }
       });
     }
@@ -507,7 +520,9 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
             showAbove ? Alignment.bottomLeft : Alignment.topLeft;
 
         return Positioned(
-          width: activeSize.width,
+          width: (widget.menuWidth != null && widget.menuWidth! > activeSize.width)
+              ? widget.menuWidth!
+              : activeSize.width,
           child: CompositedTransformFollower(
             link: _layerLink,
             showWhenUnlinked: false,
@@ -914,7 +929,12 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                       groupId: _groupId,
                       onTapOutside: (_) {
                         if (_isSelecting) return;
+                        final wasActive = _overlayEntry != null ||
+                            _searchFocusNode.hasFocus ||
+                            _mainFocusNode.hasFocus;
                         _hideDropdown();
+                        if (!wasActive) return;
+                        _hasInteracted = true;
                         if (_fieldKey.currentState != null) {
                           _validateAndSyncInput(_fieldKey.currentState!);
                         }
@@ -1024,6 +1044,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                   fontWeight: FontWeight.w400,
                                 ),
                                 onChanged: (val) {
+                                  _hasInteracted = true;
                                   if (widget.allowFreeText) {
                                     field.didChange(val);
                                     widget.onChanged?.call(val);
@@ -1062,13 +1083,17 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                   _hideDropdown();
                                 },
                                 onTap: () {
+                                  _hasInteracted = true;
                                   _toggleDropdown(field);
                                 },
                               ),
                             ),
                             GestureDetector(
                               onTap: widget.isEnabled
-                                  ? () => _toggleDropdown(field)
+                                  ? () {
+                                      _hasInteracted = true;
+                                      _toggleDropdown(field);
+                                    }
                                   : null,
                               child: Padding(
                                 padding: const EdgeInsets.only(right: 12),

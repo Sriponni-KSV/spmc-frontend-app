@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../config/api_config.dart';
 import '../controllers/patient_portal_controller.dart';
 import '../core/routes/route_constants.dart';
 import '../providers/auth_provider.dart';
@@ -47,11 +48,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   String _apptSearch = '';
   String _rxFilter = 'All'; // All, OPD, IPD
   String _rxSearch = '';
-  String _reportFilter = 'All'; // All, Lab Reports, Documents, Discharge Summaries
+  String _reportFilter = 'All'; // All, Lab Reports, Documents, Discharge
   String _reportSearch = '';
 
-  final Set<String> _expandedReportKeys = {};
-  final Set<String> _expandedApptVitals = {};
+  String? _selectedApptId;
+  String? _selectedRxItemKey;
+  String? _selectedReportKey;
 
   @override
   void initState() {
@@ -610,7 +612,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const AppTopBarActions(
             showClock: false,
-            showSettings: true,
+            showSettings: false,
             showLanguageToggle: false,
           ),
           if (!isMobile) ...[
@@ -701,10 +703,20 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final upcomingAppts = _appointments.where(_isUpcomingAppointment).toList();
     final nextAppt = upcomingAppts.isNotEmpty ? upcomingAppts.last : null;
     final latestRx = _prescriptions.isNotEmpty ? _prescriptions.first : null;
-    final completedLabReports = _labReports.where((r) => r['status'] == 'Completed').toList();
+    final completedLabReports =
+        _labReports.where((r) => r['status'] == 'Completed').toList();
     final latestReport = completedLabReports.isNotEmpty
         ? completedLabReports.first
         : (_labReports.isNotEmpty ? _labReports.first : null);
+
+    final upcomingCount =
+        '${_stats['upcoming_appointments'] ?? upcomingAppts.length}';
+    final totalApptCount =
+        '${_stats['total_appointments'] ?? _appointments.length}';
+    final rxCount =
+        '${_stats['total_prescriptions'] ?? _prescriptions.length}';
+    final completedReportsCount =
+        '${(_stats['completed_reports'] ?? completedLabReports.length) + _documents.length + _dischargeSummaries.length}';
 
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -712,231 +724,400 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Welcome Banner
+          // Top Welcome & Vitals Hero Banner
           Container(
             width: double.infinity,
-            padding: EdgeInsets.all(isMobile ? 18 : 24),
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF0A4D68), AppTheme.primaryColor],
+                colors: [Color(0xFF0A4D68), Color(0xFF065A82)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                  color: const Color(0xFF0A4D68).withValues(alpha: 0.22),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
                 ),
               ],
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Stack(
               children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: isMobile ? 24 : 28,
-                      backgroundColor: Colors.white.withValues(alpha: 0.2),
-                      child: Text(
-                        name.isNotEmpty ? name[0].toUpperCase() : 'P',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
+                Positioned(
+                  right: -45,
+                  top: -55,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 210,
+                      height: 210,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          width: 1.5,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Welcome, $name',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: isMobile ? 18 : 22,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              _heroPill('ID: $displayId'),
-                              if (age.isNotEmpty || gender.isNotEmpty)
-                                _heroPill([if (age.isNotEmpty) '$age yrs', if (gender.isNotEmpty) gender].join(' • ')),
-                              if (bloodGroup.isNotEmpty) _heroPill('Blood: $bloodGroup'),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                if (_activeAdmission != null) ...[
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.local_hotel_outlined, color: Colors.white, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Active IPD Admission: ${_activeAdmission!['ward_type'] ?? 'Ward'} • Bed ${_activeAdmission!['bed_number'] ?? '--'} (Dr. ${_activeAdmission!['doctor_name'] ?? '--'})',
-                            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-                          ),
+                Padding(
+                  padding: EdgeInsets.all(isMobile ? 18 : 22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isMobile) ...[
+                        Row(
+                          children: [
+                            _heroInitialAvatar(name, size: 46),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Welcome, $name',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      _heroPill('ID $displayId'),
+                                      if (age.isNotEmpty || gender.isNotEmpty)
+                                        _heroPill(
+                                          [
+                                            if (age.isNotEmpty) '$age yrs',
+                                            if (gender.isNotEmpty) gender,
+                                          ].join(' • '),
+                                        ),
+                                      if (bloodGroup.isNotEmpty)
+                                        _heroPill('Blood: $bloodGroup'),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_activeAdmission != null) ...[
+                          const SizedBox(height: 14),
+                          _buildActiveIpdBadge(fullWidth: true),
+                        ],
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _heroInitialAvatar(name, size: 50),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Welcome, $name',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      _heroPill('ID $displayId'),
+                                      if (age.isNotEmpty || gender.isNotEmpty)
+                                        _heroPill(
+                                          [
+                                            if (age.isNotEmpty) '$age yrs',
+                                            if (gender.isNotEmpty) gender,
+                                          ].join(' • '),
+                                        ),
+                                      if (bloodGroup.isNotEmpty)
+                                        _heroPill('Blood: $bloodGroup'),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (_activeAdmission != null) ...[
+                              const SizedBox(width: 16),
+                              _buildActiveIpdBadge(),
+                            ],
+                          ],
+                        ),
+                      if (_hasVitals(_patient)) ...[
+                        const SizedBox(height: 18),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final vitalCards = <Widget>[
+                              if (_patient['bp_systolic'] != null &&
+                                  _patient['bp_diastolic'] != null)
+                                _vitalCard(
+                                  'Blood pressure',
+                                  '${_patient['bp_systolic']}/${_patient['bp_diastolic']}',
+                                  'mmHg',
+                                ),
+                              if (_patient['temp'] != null)
+                                _vitalCard(
+                                  'Temperature',
+                                  '${_patient['temp']}',
+                                  '°F',
+                                ),
+                              if (_patient['sugar'] != null)
+                                _vitalCard(
+                                  'Blood sugar',
+                                  '${_patient['sugar']}',
+                                  'mg/dL',
+                                ),
+                              if (_patient['weight'] != null)
+                                _vitalCard(
+                                  'Weight',
+                                  '${_patient['weight']}',
+                                  'kg',
+                                ),
+                            ];
+                            final cols = constraints.maxWidth > 680
+                                ? vitalCards.length.clamp(1, 4)
+                                : constraints.maxWidth > 360
+                                    ? 2
+                                    : 1;
+                            const spacing = 12.0;
+                            final cardWidth =
+                                (constraints.maxWidth - (spacing * (cols - 1))) / cols;
+                            return Wrap(
+                              spacing: spacing,
+                              runSpacing: spacing,
+                              children: vitalCards
+                                  .map((card) => SizedBox(width: cardWidth, child: card))
+                                  .toList(),
+                            );
+                          },
                         ),
                       ],
-                    ),
-                  ),
-                ],
-                if (_hasVitals(_patient)) ...[
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      if (_patient['bp_systolic'] != null && _patient['bp_diastolic'] != null)
-                        _vitalBadge('BP', '${_patient['bp_systolic']}/${_patient['bp_diastolic']} mmHg'),
-                      if (_patient['temp'] != null) _vitalBadge('Temp', '${_patient['temp']} °F'),
-                      if (_patient['sugar'] != null) _vitalBadge('Sugar', '${_patient['sugar']} mg/dL'),
-                      if (_patient['weight'] != null) _vitalBadge('Weight', '${_patient['weight']} kg'),
                     ],
                   ),
-                ],
+                ),
               ],
             ),
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
 
-          // Summary KPI Grid
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cols = constraints.maxWidth > 850
-                  ? 4
-                  : constraints.maxWidth > 520
-                      ? 2
-                      : 1;
-              final spacing = 12.0;
-              final cardWidth = (constraints.maxWidth - (spacing * (cols - 1))) / cols;
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildKpiCard(
-                      'Upcoming Visits',
-                      '${_stats['upcoming_appointments'] ?? upcomingAppts.length}',
-                      Icons.event_available_rounded,
-                      const Color(0xFF0284C7),
-                      () => _changePage(1),
-                    ),
-                  ),
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildKpiCard(
-                      'Total Appointments',
-                      '${_stats['total_appointments'] ?? _appointments.length}',
-                      Icons.calendar_today_rounded,
-                      AppTheme.primaryColor,
-                      () => _changePage(1),
-                    ),
-                  ),
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildKpiCard(
-                      'Prescriptions',
-                      '${_stats['total_prescriptions'] ?? _prescriptions.length}',
-                      Icons.medication_liquid_rounded,
-                      const Color(0xFF059669),
-                      () => _changePage(2),
-                    ),
-                  ),
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildKpiCard(
-                      'Completed Reports',
-                      '${(_stats['completed_reports'] ?? _labReports.where((r) => r['status'] == 'Completed').length) + _documents.length + _dischargeSummaries.length}',
-                      Icons.assignment_turned_in_rounded,
-                      const Color(0xFF7C3AED),
-                      () => _changePage(3),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-
-          const SizedBox(height: 20),
-
-          // Quick Previews
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final twoCols = constraints.maxWidth > 860;
-              final left = _buildOverviewSectionCard(
-                title: 'Next Appointment',
-                icon: Icons.calendar_month_rounded,
-                actionLabel: 'View All',
-                onAction: () => _changePage(1),
-                child: nextAppt != null
-                    ? _buildAppointmentCompactPreview(nextAppt)
-                    : _emptyMiniState(
-                        'No upcoming appointments scheduled. Please contact Front Desk to schedule an appointment.',
-                      ),
-              );
-
-              final right = _buildOverviewSectionCard(
-                title: 'Latest Prescription',
-                icon: Icons.medication_outlined,
-                actionLabel: 'View All',
-                onAction: () => _changePage(2),
-                child: latestRx != null
-                    ? _buildRxCompactPreview(latestRx)
-                    : _emptyMiniState('No prescriptions recorded yet.'),
-              );
-
-              if (twoCols) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: left),
-                    const SizedBox(width: 16),
-                    Expanded(child: right),
-                  ],
-                );
-              }
-              return Column(
-                children: [
-                  left,
-                  const SizedBox(height: 16),
-                  right,
-                ],
-              );
-            },
+          // Unified 4-Metric KPI Bar
+          _buildOverviewKpiStrip(
+            isMobile: isMobile,
+            items: [
+              _OverviewKpiData(
+                value: upcomingCount,
+                label: 'Upcoming visits',
+                icon: Icons.access_time_rounded,
+                color: const Color(0xFF0284C7),
+                onTap: () => _changePage(1),
+              ),
+              _OverviewKpiData(
+                value: totalApptCount,
+                label: 'Total appointments',
+                icon: Icons.calendar_today_outlined,
+                color: AppTheme.primaryColor,
+                onTap: () => _changePage(1),
+              ),
+              _OverviewKpiData(
+                value: rxCount,
+                label: 'Prescriptions',
+                icon: Icons.assignment_outlined,
+                color: const Color(0xFF059669),
+                onTap: () => _changePage(2),
+              ),
+              _OverviewKpiData(
+                value: completedReportsCount,
+                label: 'Completed reports',
+                icon: Icons.check_rounded,
+                color: const Color(0xFF16A34A),
+                onTap: () => _changePage(3),
+              ),
+            ],
           ),
 
           const SizedBox(height: 16),
 
-          _buildOverviewSectionCard(
-            title: 'Recent Lab Report',
-            icon: Icons.science_outlined,
-            actionLabel: 'All Reports',
-            onAction: () => _changePage(3),
-            child: latestReport != null
-                ? _buildLabReportCompactPreview(latestReport)
-                : _emptyMiniState('No lab test reports available yet.'),
+          // 2x2 Overview Cards Grid (Next appointment | Recent lab reports / Latest prescription | Quick actions)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth > 860;
+
+              final nextApptCard = _buildOverviewSectionCard(
+                title: 'Next appointment',
+                actionLabel: 'View all',
+                onAction: () => _changePage(1),
+                child: nextAppt != null
+                    ? _buildAppointmentCompactPreview(nextAppt)
+                    : _emptyMiniState(
+                        'No upcoming appointments',
+                        'No upcoming appointments scheduled. Please contact the Front Desk to schedule an appointment.',
+                        icon: Icons.calendar_today_outlined,
+                      ),
+              );
+
+              final recentLabCard = _buildOverviewSectionCard(
+                title: 'Recent lab reports',
+                subtitle: 'Latest results from the lab',
+                actionLabel: 'All reports',
+                onAction: () => _changePage(3),
+                child: latestReport != null
+                    ? _buildLabReportCompactPreview(latestReport)
+                    : _emptyMiniState(
+                        'No lab reports yet',
+                        'Your verified laboratory test results will appear here once completed.',
+                        icon: Icons.science_outlined,
+                      ),
+              );
+
+              final latestRxCard = _buildOverviewSectionCard(
+                title: 'Latest prescription',
+                subtitle: latestRx != null
+                    ? 'Dr. ${latestRx['doctor_name'] ?? 'Doctor'} • ${latestRx['source'] ?? 'OPD'}'
+                    : null,
+                actionLabel: 'View all',
+                onAction: () => _changePage(2),
+                child: latestRx != null
+                    ? _buildRxCompactPreview(latestRx)
+                    : _emptyMiniState(
+                        'No prescriptions recorded',
+                        'Medications prescribed during OPD or IPD visits will appear here.',
+                        icon: Icons.medication_outlined,
+                      ),
+              );
+
+              final quickActionsCard = _buildQuickActionsCard();
+
+              if (!twoCols) {
+                return Column(
+                  children: [
+                    nextApptCard,
+                    const SizedBox(height: 16),
+                    recentLabCard,
+                    const SizedBox(height: 16),
+                    latestRxCard,
+                    const SizedBox(height: 16),
+                    quickActionsCard,
+                  ],
+                );
+              }
+
+              return Column(
+                children: [
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 10, child: nextApptCard),
+                        const SizedBox(width: 16),
+                        Expanded(flex: 11, child: recentLabCard),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 10, child: latestRxCard),
+                        const SizedBox(width: 16),
+                        Expanded(flex: 11, child: quickActionsCard),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroInitialAvatar(String name, {double size = 48}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        name.isNotEmpty ? name[0].toUpperCase() : 'P',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.42,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveIpdBadge({bool fullWidth = false}) {
+    final ward = _activeAdmission!['ward_type']?.toString() ?? 'Ward';
+    final bed = _activeAdmission!['bed_number']?.toString() ?? '--';
+    final doc = _activeAdmission!['doctor_name']?.toString() ?? '--';
+
+    return Container(
+      width: fullWidth ? double.infinity : null,
+      constraints: fullWidth ? null : const BoxConstraints(minWidth: 230, maxWidth: 300),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'ACTIVE IPD ADMISSION',
+            style: TextStyle(
+              color: Colors.grey.shade600,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$ward • Bed $bed',
+            style: const TextStyle(
+              color: Color(0xFF0F172A),
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Dr. $doc',
+            style: TextStyle(
+              color: Colors.grey.shade700,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+            ),
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -947,26 +1128,68 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
+        color: Colors.white.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         label,
-        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
 
-  Widget _vitalBadge(String label, String value) {
+  Widget _vitalCard(String label, String value, String unit) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
       ),
-      child: Text(
-        '$label: $value',
-        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.78),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 6),
+          RichText(
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            text: TextSpan(
+              children: [
+                TextSpan(
+                  text: value,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                TextSpan(
+                  text: ' $unit',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.85),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -978,129 +1201,277 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         p['weight'] != null;
   }
 
-  Widget _buildKpiCard(
-    String label,
-    String value,
-    IconData icon,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: AppTheme.getCardColor(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.getBorderColor(context)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+  Widget _buildOverviewKpiStrip({
+    required bool isMobile,
+    required List<_OverviewKpiData> items,
+  }) {
+    Widget buildCell(_OverviewKpiData item) {
+      return InkWell(
+        onTap: item.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      item.value,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.getTextPrimaryColor(context),
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppTheme.getTextSecondaryColor(context),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(width: 8),
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: item.color.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(item.icon, size: 17, color: item.color),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth > 760 && !isMobile) {
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.getTextPrimaryColor(context),
-                    ),
-                  ),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.getTextSecondaryColor(context),
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  for (int i = 0; i < items.length; i++) ...[
+                    if (i > 0)
+                      VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context),
+                      ),
+                    Expanded(child: buildCell(items[i])),
+                  ],
                 ],
               ),
-            ),
-            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppTheme.getTextSecondaryColor(context)),
-          ],
-        ),
+            );
+          }
+
+          if (constraints.maxWidth > 420) {
+            return Column(
+              children: [
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: buildCell(items[0])),
+                      VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context),
+                      ),
+                      Expanded(child: buildCell(items[1])),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: AppTheme.getBorderColor(context)),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: buildCell(items[2])),
+                      VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context),
+                      ),
+                      Expanded(child: buildCell(items[3])),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Column(
+            children: [
+              for (int i = 0; i < items.length; i++) ...[
+                if (i > 0)
+                  Divider(height: 1, thickness: 1, color: AppTheme.getBorderColor(context)),
+                buildCell(items[i]),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
 
   Widget _buildOverviewSectionCard({
     required String title,
-    required IconData icon,
+    String? subtitle,
     required String actionLabel,
     required VoidCallback onAction,
     required Widget child,
   }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.getBorderColor(context)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: AppTheme.primaryColor, size: 20),
-              const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.getTextPrimaryColor(context),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.getTextPrimaryColor(context),
+                      ),
+                    ),
+                    if (subtitle != null && subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.getTextSecondaryColor(context),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              InkWell(
+                onTap: onAction,
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Text(
+                    actionLabel,
+                    style: const TextStyle(
+                      color: AppTheme.primaryColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
               ),
-              TextButton(onPressed: onAction, child: Text(actionLabel)),
             ],
           ),
-          const Divider(height: 18),
+          const SizedBox(height: 14),
           child,
         ],
       ),
     );
   }
 
-  Widget _emptyMiniState(String msg, {String? ctaLabel, VoidCallback? onCta}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+  Widget _emptyMiniState(
+    String title,
+    String msg, {
+    required IconData icon,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _neutralSurface(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+        ),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppTheme.getCardColor(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.getBorderColor(context)),
+            ),
+            child: Icon(icon, color: AppTheme.primaryColor, size: 18),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              msg,
-              style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: AppTheme.getTextPrimaryColor(context),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  msg,
+                  style: TextStyle(
+                    color: AppTheme.getTextSecondaryColor(context),
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
           ),
-          if (ctaLabel != null && onCta != null)
-            ElevatedButton.icon(
-              onPressed: onCta,
-              icon: const Icon(Icons.add, size: 16),
-              label: Text(ctaLabel),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
-              ),
-            ),
         ],
       ),
     );
@@ -1113,37 +1484,76 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final dept = a['department']?.toString() ?? 'General';
     final status = a['status']?.toString() ?? 'Confirmed';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Dr. $doc',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppTheme.getTextPrimaryColor(context),
-                ),
-              ),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _neutralSurface(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppTheme.primaryColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
             ),
-            _statusChip(status),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '$dept • $dateStr at $timeStr',
-          style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 13),
-        ),
-        if (a['token_number'] != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            'Token #${a['token_number']}',
-            style: const TextStyle(color: AppTheme.primaryColor, fontWeight: FontWeight.w700, fontSize: 12.5),
+            child: const Icon(
+              Icons.calendar_today_outlined,
+              color: AppTheme.primaryColor,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Dr. $doc',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14.5,
+                          color: AppTheme.getTextPrimaryColor(context),
+                        ),
+                      ),
+                    ),
+                    _statusChip(status),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '$dept • $dateStr at $timeStr',
+                  style: TextStyle(
+                    color: AppTheme.getTextSecondaryColor(context),
+                    fontSize: 12.5,
+                  ),
+                ),
+                if (a['token_number'] != null) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    'Token #${a['token_number']}',
+                    style: const TextStyle(
+                      color: AppTheme.primaryColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
-      ],
+      ),
     );
   }
 
@@ -1151,85 +1561,297 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final items = (rx['items'] as List? ?? []);
     final doc = rx['doctor_name']?.toString() ?? 'Doctor';
     final diagnosis = rx['diagnosis']?.toString() ?? '';
+    final source = rx['source']?.toString() ?? 'OPD';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.8),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Dr. $doc • $source',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14.5,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                ),
+              ),
+              _statusChip(rx['pharmacy_status']?.toString() ?? 'Pending'),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${_formatDate(rx['prescribed_date'])} • ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' • $diagnosis' : ''}',
+            style: TextStyle(
+              color: AppTheme.getTextSecondaryColor(context),
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: items.take(3).map((m) {
+                final med = m is Map ? m : <String, dynamic>{};
+                final label = '${med['name'] ?? ''} ${med['dosage'] ?? ''}'.trim();
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    label.isNotEmpty ? label : 'Medicine',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.primaryColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _labShortCode(String testName) {
+    final parenMatch = RegExp(r'\(([A-Za-z0-9]{2,5})\)').firstMatch(testName);
+    if (parenMatch != null) return parenMatch.group(1)!.toUpperCase();
+    final words = testName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.length >= 2) {
+      return words.take(3).map((w) => w[0].toUpperCase()).join();
+    }
+    final clean = testName.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+    if (clean.length >= 3) return clean.substring(0, 3).toUpperCase();
+    return clean.isEmpty ? 'LAB' : clean.toUpperCase();
+  }
+
+  Widget _buildLabReportCompactPreview(Map<String, dynamic> r) {
+    final testName = r['test_name']?.toString() ?? 'Lab Test';
+    final doc = r['doctor_name']?.toString() ?? '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Dr. $doc • ${rx['source'] ?? 'OPD'}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14.5,
-                  color: AppTheme.getTextPrimaryColor(context),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: AppTheme.getCardColor(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppTheme.getBorderColor(context)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  _labShortCode(testName),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primaryColor,
+                  ),
                 ),
               ),
-            ),
-            _statusChip(rx['pharmacy_status']?.toString() ?? 'Pending'),
-          ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      testName,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: AppTheme.getTextPrimaryColor(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' • Dr. $doc' : ''}',
+                      style: TextStyle(
+                        color: AppTheme.getTextSecondaryColor(context),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton(
+                onPressed: () {
+                  final effectivePdfUrl = _resolveLabReportUrl(r);
+                  if (effectivePdfUrl.isNotEmpty) {
+                    showDocumentViewer(
+                      context,
+                      effectivePdfUrl,
+                      '$testName Report',
+                      fileName: _extractLabFileName(effectivePdfUrl, r),
+                    );
+                  } else {
+                    _changePage(3);
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.primaryColor,
+                  side: BorderSide(color: AppTheme.getBorderColor(context)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  minimumSize: const Size(0, 34),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: const Text(
+                  'Open',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 10),
         Text(
-          '${_formatDate(rx['prescribed_date'])} • ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' • $diagnosis' : ''}',
-          style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 12.5),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: items.take(3).map((m) {
-            final med = m is Map ? m : <String, dynamic>{};
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '${med['name'] ?? ''} ${med['dosage'] ?? ''}'.trim(),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.primaryColor,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            );
-          }).toList(),
+          'Showing the most recent report. Older reports are under All reports.',
+          style: TextStyle(
+            fontSize: 11.5,
+            color: AppTheme.getTextSecondaryColor(context),
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildLabReportCompactPreview(Map<String, dynamic> r) {
-    final testName = r['test_name']?.toString() ?? 'Lab Test';
-    final status = r['status']?.toString() ?? 'Pending';
-    final doc = r['doctor_name']?.toString() ?? '';
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildQuickActionsCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Quick actions',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _buildQuickActionTile(
+            icon: Icons.assignment_outlined,
+            title: 'Prescriptions',
+            subtitle: 'View and track your medicines',
+            onTap: () => _changePage(2),
+          ),
+          const SizedBox(height: 10),
+          _buildQuickActionTile(
+            icon: Icons.check_rounded,
+            title: 'Lab reports',
+            subtitle: 'Download completed results',
+            onTap: () => _changePage(3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickActionTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: _neutralSurface(context),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: AppTheme.getBorderColor(context).withValues(alpha: 0.75),
+            ),
+          ),
+          child: Row(
             children: [
-              Text(
-                testName,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14.5,
-                  color: AppTheme.getTextPrimaryColor(context),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor,
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                child: Icon(icon, color: Colors.white, size: 18),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' • Dr. $doc' : ''}',
-                style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 12.5),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.getTextPrimaryColor(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.getTextSecondaryColor(context),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        _statusChip(status),
-      ],
+      ),
     );
   }
 
@@ -1248,6 +1870,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   }
 
   Widget _buildAppointmentsTab(bool isMobile) {
+    final upcomingCount = _appointments.where(_isUpcomingAppointment).length;
+    final completedCount = _appointments
+        .where((a) => (a['status'] ?? '').toString().toLowerCase() == 'completed')
+        .length;
+    final cancelledCount = _appointments
+        .where((a) => (a['status'] ?? '').toString().toLowerCase() == 'cancelled')
+        .length;
+
     final filtered = _appointments.where((a) {
       final status = (a['status'] ?? '').toString();
       if (_apptFilter == 'Upcoming' && !_isUpcomingAppointment(a)) return false;
@@ -1259,60 +1889,399 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         final doc = (a['doctor_name'] ?? '').toString().toLowerCase();
         final dept = (a['department'] ?? '').toString().toLowerCase();
         final reason = (a['reason_for_visit'] ?? '').toString().toLowerCase();
-        if (!doc.contains(q) && !dept.contains(q) && !reason.contains(q)) {
+        final diag = (a['diagnosis'] ?? '').toString().toLowerCase();
+        if (!doc.contains(q) &&
+            !dept.contains(q) &&
+            !reason.contains(q) &&
+            !diag.contains(q)) {
           return false;
         }
       }
       return true;
     }).toList();
 
-    return ListView(
+    String apptKey(Map<String, dynamic> a) =>
+        a['id']?.toString() ??
+        '${a['appointment_date']}_${a['appointment_time']}_${a['doctor_name']}';
+
+    Map<String, dynamic>? selectedAppt;
+    if (filtered.isNotEmpty) {
+      selectedAppt = filtered.firstWhere(
+        (a) => apptKey(a) == _selectedApptId,
+        orElse: () => filtered.first,
+      );
+    }
+
+    String chipLabel(String name, int count) => count > 0 ? '$name ($count)' : name;
+
+    return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 20),
-      children: [
-        _buildFilterToolbar(
-          isMobile: isMobile,
-          searchHint: 'Search by doctor, department, or reason...',
-          onSearchChanged: (v) => setState(() => _apptSearch = v),
-          filters: const ['All', 'Upcoming', 'Completed', 'Cancelled'],
-          selectedFilter: _apptFilter,
-          onFilterSelected: (f) => setState(() => _apptFilter = f),
-        ),
-        const SizedBox(height: 16),
-        if (filtered.isEmpty)
-          _buildEmptyTabCard(
-            Icons.event_busy_rounded,
-            'No appointments found',
-            'Your booked and past clinic visits will appear here.',
-          )
-        else
-          ...filtered.map((a) => _buildAppointmentCard(a)),
-      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildFilterToolbar(
+            isMobile: isMobile,
+            searchHint: 'Search doctor or diagnosis...',
+            onSearchChanged: (v) => setState(() => _apptSearch = v),
+            filters: [
+              MapEntry('All', 'All (${_appointments.length})'),
+              MapEntry('Upcoming', chipLabel('Upcoming', upcomingCount)),
+              MapEntry('Completed', chipLabel('Completed', completedCount)),
+              MapEntry('Cancelled', chipLabel('Cancelled', cancelledCount)),
+            ],
+            selectedFilter: _apptFilter,
+            onFilterSelected: (f) => setState(() => _apptFilter = f),
+          ),
+          const SizedBox(height: 18),
+          if (filtered.isEmpty)
+            _buildEmptyTabCard(
+              Icons.event_busy_rounded,
+              'No appointments found',
+              'Your booked and past clinic visits will appear here.',
+            )
+          else if (isMobile) ...[
+            ...filtered.map(
+              (a) => _buildAppointmentCard(
+                a,
+                isMobile: true,
+                isSelected: selectedAppt != null && apptKey(a) == apptKey(selectedAppt),
+                onTap: () => setState(() => _selectedApptId = apptKey(a)),
+              ),
+            ),
+            if (selectedAppt != null) ...[
+              const SizedBox(height: 6),
+              _buildAppointmentSummaryInspector(selectedAppt),
+            ],
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    children: filtered
+                        .map(
+                          (a) => _buildAppointmentCard(
+                            a,
+                            isSelected:
+                                selectedAppt != null && apptKey(a) == apptKey(selectedAppt),
+                            onTap: () => setState(() => _selectedApptId = apptKey(a)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  flex: 2,
+                  child: selectedAppt != null
+                      ? _buildAppointmentSummaryInspector(selectedAppt)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildAppointmentCard(Map<String, dynamic> a) {
-    final idStr = a['id']?.toString() ?? '';
-    final isExpanded = _expandedApptVitals.contains(idStr);
+  Widget _buildAppointmentDateTile(dynamic rawDate, String status) {
+    String dayText = '--';
+    String monthText = '';
+    if (rawDate != null) {
+      final dt = DateTime.tryParse(rawDate.toString().trim());
+      if (dt != null) {
+        final local = dt.isUtc ? dt.toLocal() : dt;
+        dayText = DateFormat('dd').format(local);
+        monthText = DateFormat('MMM').format(local).toUpperCase();
+      }
+    }
+
+    final lower = status.toLowerCase();
+    final Color bgColor;
+    final Color textColor;
+    if (lower == 'waiting' || lower == 'pending') {
+      bgColor = const Color(0xFFD97706).withValues(alpha: 0.12);
+      textColor = const Color(0xFFB45309);
+    } else if (lower == 'cancelled') {
+      bgColor = AppTheme.dangerColor.withValues(alpha: 0.10);
+      textColor = AppTheme.dangerColor;
+    } else {
+      bgColor = _neutralSurface(context);
+      textColor = AppTheme.getTextPrimaryColor(context);
+    }
+
+    return Container(
+      width: 52,
+      height: 54,
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            dayText,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              height: 1.1,
+              color: textColor,
+            ),
+          ),
+          if (monthText.isNotEmpty)
+            Text(
+              monthText,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: lower == 'waiting' || lower == 'pending' || lower == 'cancelled'
+                    ? textColor
+                    : AppTheme.getTextSecondaryColor(context),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAppointmentCard(
+    Map<String, dynamic> a, {
+    required bool isSelected,
+    required VoidCallback onTap,
+    bool isMobile = false,
+  }) {
     final status = a['status']?.toString() ?? 'Confirmed';
     final doc = a['doctor_name']?.toString() ?? 'Doctor';
     final dept = a['department']?.toString() ?? 'General';
-    final dateStr = _formatDate(a['appointment_date']);
     final timeStr = a['appointment_time']?.toString() ?? '--';
     final token = a['token_number'];
+    final apptType = a['appointment_type']?.toString() ??
+        a['triage_priority']?.toString() ??
+        'Routine';
     final paymentStatus = a['payment_status']?.toString() ?? 'Unpaid';
-    final reason = a['reason_for_visit']?.toString() ?? '';
-    final diagnosis = a['diagnosis']?.toString() ?? '';
+    final reason = a['reason_for_visit']?.toString().trim() ?? '';
+    final diagnosis = a['diagnosis']?.toString().trim() ?? '';
+    final cancellationReason = a['cancellation_reason']?.toString().trim() ?? '';
 
-    final hasVisitVitals = a['blood_pressure_systolic'] != null ||
-        a['temperature'] != null ||
-        a['pulse'] != null ||
-        a['spo2'] != null ||
-        a['sugar_level'] != null;
+    final String summaryLine;
+    Color summaryColor = AppTheme.getTextSecondaryColor(context);
+    if (status.toLowerCase() == 'cancelled' && cancellationReason.isNotEmpty) {
+      summaryLine = 'Cancelled: $cancellationReason';
+      summaryColor = AppTheme.dangerColor;
+    } else if (diagnosis.isNotEmpty) {
+      summaryLine = diagnosis;
+      summaryColor = AppTheme.getTextPrimaryColor(context);
+    } else if (reason.isNotEmpty) {
+      summaryLine = 'Reason: $reason';
+    } else {
+      summaryLine = 'Consultation visit';
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+          width: isSelected ? 1.6 : 1,
+        ),
+        boxShadow: isSelected
+            ? [
+                BoxShadow(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 14 : 16,
+              vertical: isMobile ? 12 : 14,
+            ),
+            child: isMobile
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          _buildAppointmentDateTile(a['appointment_date'], status),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Dr. $doc',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.getTextPrimaryColor(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  dept,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTheme.getTextSecondaryColor(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _statusChip(status),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _statusChip(paymentStatus, subtle: true),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        summaryLine,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          fontWeight:
+                              diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
+                          color: summaryColor,
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _buildAppointmentDateTile(a['appointment_date'], status),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Dr. $doc • $dept',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.getTextPrimaryColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              summaryLine,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight:
+                                    diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
+                                color: summaryColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _statusChip(status),
+                          const SizedBox(height: 5),
+                          _statusChip(paymentStatus, subtle: true),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppointmentSummaryInspector(Map<String, dynamic> a) {
+    final doc = a['doctor_name']?.toString() ?? 'Doctor';
+    final dateStr = _formatDate(a['appointment_date']);
+    final timeStr = a['appointment_time']?.toString() ?? '--';
+    final token = a['token_number'];
+    final diagnosis = a['diagnosis']?.toString().trim() ?? '';
+    final reason = a['reason_for_visit']?.toString().trim() ?? '';
+    final plan = a['plan']?.toString().trim() ?? '';
+    final cancellationReason = a['cancellation_reason']?.toString().trim() ?? '';
+
+    final bpText = (a['blood_pressure_systolic'] != null &&
+            a['blood_pressure_diastolic'] != null)
+        ? '${a['blood_pressure_systolic']}/${a['blood_pressure_diastolic']} mmHg'
+        : '--';
+    final pulseText = a['pulse'] != null ? '${a['pulse']} bpm' : '--';
+    final tempText = a['temperature'] != null ? '${a['temperature']} °F' : '--';
+    final spo2Text = a['spo2'] != null ? '${a['spo2']} %' : '--';
+
+    final String notesBody;
+    if (plan.isNotEmpty) {
+      notesBody = plan;
+    } else if (cancellationReason.isNotEmpty) {
+      notesBody = 'Cancellation Reason: $cancellationReason';
+    } else if (reason.isNotEmpty && diagnosis.isNotEmpty) {
+      notesBody = reason;
+    } else {
+      notesBody = 'No clinical notes recorded for this visit.';
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(14),
@@ -1321,154 +2290,138 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(
+            'VISIT SUMMARY',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: AppTheme.primaryColor,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Dr. $doc',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$dateStr • $timeStr${token != null ? ' • Token #$token' : ''}',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          Divider(height: 24, color: AppTheme.getBorderColor(context)),
+          Text(
+            'Diagnosis / Reason',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            diagnosis.isNotEmpty
+                ? diagnosis
+                : (reason.isNotEmpty ? reason : 'General Consultation'),
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 14),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.medical_services_outlined, color: AppTheme.primaryColor, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Dr. $doc',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.getTextPrimaryColor(context),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$dept • ${a['appointment_type'] ?? 'Routine'}',
-                      style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(context)),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _statusChip(status),
-                  const SizedBox(height: 4),
-                  _statusChip(paymentStatus, subtle: true),
-                ],
-              ),
+              Expanded(child: _buildVitalSummaryBox('Blood Pressure', bpText)),
+              const SizedBox(width: 10),
+              Expanded(child: _buildVitalSummaryBox('Pulse Rate', pulseText)),
             ],
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: _buildVitalSummaryBox('Temperature', tempText)),
+              const SizedBox(width: 10),
+              Expanded(child: _buildVitalSummaryBox('SpO₂', spo2Text)),
+            ],
+          ),
+          if (a['sugar_level'] != null) ...[
+            const SizedBox(height: 10),
+            _buildVitalSummaryBox('Blood Sugar', '${a['sugar_level']} mg/dL', fullWidth: true),
+          ],
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
-            children: [
-              _iconMeta(Icons.calendar_today_outlined, dateStr),
-              _iconMeta(Icons.access_time_outlined, timeStr),
-              if (token != null) _iconMeta(Icons.confirmation_number_outlined, 'Token #$token'),
-              if (a['triage_priority'] != null) _iconMeta(Icons.flag_outlined, a['triage_priority'].toString()),
-            ],
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _neutralSurface(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.6)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Clinical Notes',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.getTextSecondaryColor(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  notesBody,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                ),
+              ],
+            ),
           ),
-          if (reason.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Reason: $reason',
-              style: TextStyle(fontSize: 13, color: AppTheme.getTextPrimaryColor(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVitalSummaryBox(String label, String value, {bool fullWidth = false}) {
+    return Container(
+      width: fullWidth ? double.infinity : null,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: _neutralSurface(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.getTextSecondaryColor(context),
             ),
-          ],
-          if (diagnosis.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Diagnosis: $diagnosis',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.primaryColor),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
             ),
-          ],
-          if (status.toLowerCase() == 'cancelled' && (a['cancellation_reason'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Cancellation Reason: ${a['cancellation_reason']}',
-              style: const TextStyle(fontSize: 12.5, color: AppTheme.dangerColor),
-            ),
-          ],
-          if (hasVisitVitals || (a['plan'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            InkWell(
-              onTap: () {
-                setState(() {
-                  if (isExpanded) {
-                    _expandedApptVitals.remove(idStr);
-                  } else {
-                    _expandedApptVitals.add(idStr);
-                  }
-                });
-              },
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                    color: AppTheme.primaryColor,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    isExpanded ? 'Hide Visit Vitals & Notes' : 'Show Visit Vitals & Notes',
-                    style: const TextStyle(
-                      color: AppTheme.primaryColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isExpanded) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.isDark(context) ? AppTheme.darkSurfaceColor : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.getBorderColor(context)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (hasVisitVitals)
-                      Wrap(
-                        spacing: 14,
-                        runSpacing: 8,
-                        children: [
-                          if (a['blood_pressure_systolic'] != null && a['blood_pressure_diastolic'] != null)
-                            _iconMeta(Icons.favorite_outline, 'BP: ${a['blood_pressure_systolic']}/${a['blood_pressure_diastolic']} mmHg'),
-                          if (a['temperature'] != null)
-                            _iconMeta(Icons.thermostat_outlined, 'Temp: ${a['temperature']} °F'),
-                          if (a['pulse'] != null)
-                            _iconMeta(Icons.monitor_heart_outlined, 'Pulse: ${a['pulse']} bpm'),
-                          if (a['spo2'] != null)
-                            _iconMeta(Icons.air_outlined, 'SpO2: ${a['spo2']}%'),
-                          if (a['sugar_level'] != null)
-                            _iconMeta(Icons.bloodtype_outlined, 'Sugar: ${a['sugar_level']} mg/dL'),
-                        ],
-                      ),
-                    if ((a['plan'] ?? '').toString().isNotEmpty) ...[
-                      if (hasVisitVitals) const SizedBox(height: 8),
-                      Text(
-                        'Doctor Plan: ${a['plan']}',
-                        style: TextStyle(fontSize: 12.5, color: AppTheme.getTextPrimaryColor(context)),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ],
+          ),
         ],
       ),
     );
@@ -1477,63 +2430,579 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   // ===========================================================================
   // TAB 2: PRESCRIPTIONS
   // ===========================================================================
+  List<Map<String, dynamic>> _flattenPrescriptionEntries() {
+    final entries = <Map<String, dynamic>>[];
+    for (final rx in _prescriptions) {
+      final rawItems = (rx['items'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final source = rx['source']?.toString() ?? 'OPD';
+      final rxId = rx['id']?.toString() ?? '${rx['prescribed_date']}_${rx['doctor_name']}';
+      if (rawItems.isEmpty) {
+        entries.add({
+          'entry_key': '$rxId-0',
+          'source': source,
+          'prescribed_date': rx['prescribed_date'],
+          'doctor_name': rx['doctor_name'] ?? 'Doctor',
+          'department': rx['department'] ?? '',
+          'diagnosis': rx['diagnosis'] ?? '',
+          'notes': rx['notes'] ?? '',
+          'plan': rx['plan'] ?? '',
+          'pharmacy_status': rx['pharmacy_status'] ?? 'Pending',
+          'invoice_number': rx['invoice_number'],
+          'invoice_payment_status': rx['invoice_payment_status'],
+          'name': 'Prescribed Medication',
+          'dosage': '',
+          'frequency': '',
+          'duration': '',
+          'route': '',
+          'instructions': '',
+        });
+      } else {
+        for (int i = 0; i < rawItems.length; i++) {
+          final item = rawItems[i];
+          entries.add({
+            'entry_key': '$rxId-$i',
+            'source': source,
+            'prescribed_date': rx['prescribed_date'],
+            'doctor_name': rx['doctor_name'] ?? 'Doctor',
+            'department': rx['department'] ?? '',
+            'diagnosis': rx['diagnosis'] ?? '',
+            'notes': rx['notes'] ?? '',
+            'plan': rx['plan'] ?? '',
+            'pharmacy_status': rx['pharmacy_status'] ?? 'Pending',
+            'invoice_number': rx['invoice_number'],
+            'invoice_payment_status': rx['invoice_payment_status'],
+            'name': item['name']?.toString().trim().isNotEmpty == true
+                ? item['name'].toString()
+                : 'Medicine',
+            'dosage': item['dosage']?.toString() ?? '',
+            'frequency': item['frequency']?.toString() ?? '',
+            'duration': item['duration']?.toString() ?? '',
+            'route': item['route']?.toString() ?? '',
+            'instructions': item['instructions']?.toString() ?? '',
+          });
+        }
+      }
+    }
+    return entries;
+  }
+
   Widget _buildPrescriptionsTab(bool isMobile) {
-    final filtered = _prescriptions.where((rx) {
-      final src = (rx['source'] ?? 'OPD').toString();
+    final allEntries = _flattenPrescriptionEntries();
+    final opdCount = allEntries.where((e) => e['source'] == 'OPD').length;
+    final ipdCount = allEntries.where((e) => e['source'] == 'IPD').length;
+    final pendingCount = allEntries
+        .where((e) => (e['pharmacy_status'] ?? '').toString().toLowerCase() != 'dispensed')
+        .length;
+
+    final unpaidEntry = allEntries.cast<Map<String, dynamic>?>().firstWhere(
+          (e) =>
+              e != null &&
+              e['invoice_number'] != null &&
+              e['invoice_number'].toString().isNotEmpty &&
+              (e['invoice_payment_status'] ?? 'Unpaid').toString().toLowerCase() != 'paid',
+          orElse: () => null,
+        );
+    final latestInvoiceEntry = unpaidEntry ??
+        allEntries.cast<Map<String, dynamic>?>().firstWhere(
+              (e) =>
+                  e != null &&
+                  e['invoice_number'] != null &&
+                  e['invoice_number'].toString().isNotEmpty,
+              orElse: () => null,
+            );
+
+    final filtered = allEntries.where((entry) {
+      final src = (entry['source'] ?? 'OPD').toString();
       if (_rxFilter != 'All' && src != _rxFilter) return false;
       if (_rxSearch.trim().isNotEmpty) {
         final q = _rxSearch.trim().toLowerCase();
-        final doc = (rx['doctor_name'] ?? '').toString().toLowerCase();
-        final diag = (rx['diagnosis'] ?? '').toString().toLowerCase();
-        final meds = (rx['items'] as List? ?? [])
-            .map((m) => (m is Map ? m['name'] : '').toString().toLowerCase())
-            .join(' ');
-        if (!doc.contains(q) && !diag.contains(q) && !meds.contains(q)) {
+        final med = (entry['name'] ?? '').toString().toLowerCase();
+        final doc = (entry['doctor_name'] ?? '').toString().toLowerCase();
+        final dept = (entry['department'] ?? '').toString().toLowerCase();
+        final diag = (entry['diagnosis'] ?? '').toString().toLowerCase();
+        if (!med.contains(q) &&
+            !doc.contains(q) &&
+            !dept.contains(q) &&
+            !diag.contains(q)) {
           return false;
         }
       }
       return true;
     }).toList();
 
-    return ListView(
+    Map<String, dynamic>? selectedEntry;
+    if (filtered.isNotEmpty) {
+      selectedEntry = filtered.firstWhere(
+        (e) => e['entry_key'] == _selectedRxItemKey,
+        orElse: () => filtered.first,
+      );
+    }
+
+    final kpiCards = [
+      _buildRxTopKpiCard(
+        title: 'Total Prescriptions',
+        value: '${allEntries.length}',
+        icon: Icons.assignment_outlined,
+        iconColor: AppTheme.primaryColor,
+      ),
+      _buildRxTopKpiCard(
+        title: 'Pending Dispense',
+        value: '$pendingCount',
+        icon: Icons.hourglass_bottom_rounded,
+        iconColor: const Color(0xFFD97706),
+      ),
+      _buildRxBillKpiCard(
+        title: unpaidEntry != null ? 'Unpaid Pharmacy Bill' : 'Pharmacy Billing',
+        invoiceNumber: latestInvoiceEntry?['invoice_number']?.toString(),
+        statusText: latestInvoiceEntry == null
+            ? 'No Bills'
+            : (latestInvoiceEntry['invoice_payment_status']?.toString() ?? 'Unpaid'),
+      ),
+    ];
+
+    Widget buildCardsGrid() {
+      if (isMobile) {
+        return Column(
+          children: filtered
+              .map(
+                (entry) => _buildPrescriptionGridCard(
+                  entry,
+                  isSelected:
+                      selectedEntry != null &&
+                      entry['entry_key'] == selectedEntry['entry_key'],
+                  onTap: () => setState(() => _selectedRxItemKey = entry['entry_key']?.toString()),
+                ),
+              )
+              .toList(),
+        );
+      }
+
+      final rows = <Widget>[];
+      for (int i = 0; i < filtered.length; i += 2) {
+        final first = filtered[i];
+        final second = i + 1 < filtered.length ? filtered[i + 1] : null;
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _buildPrescriptionGridCard(
+                      first,
+                      marginBottom: 0,
+                      isSelected:
+                          selectedEntry != null &&
+                          first['entry_key'] == selectedEntry['entry_key'],
+                      onTap: () => setState(() => _selectedRxItemKey = first['entry_key']?.toString()),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: second != null
+                        ? _buildPrescriptionGridCard(
+                            second,
+                            marginBottom: 0,
+                            isSelected:
+                                selectedEntry != null &&
+                                second['entry_key'] == selectedEntry['entry_key'],
+                            onTap: () => setState(() => _selectedRxItemKey = second['entry_key']?.toString()),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      return Column(children: rows);
+    }
+
+    return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 20),
-      children: [
-        _buildFilterToolbar(
-          isMobile: isMobile,
-          searchHint: 'Search by medicine name, doctor, or diagnosis...',
-          onSearchChanged: (v) => setState(() => _rxSearch = v),
-          filters: const ['All', 'OPD', 'IPD'],
-          selectedFilter: _rxFilter,
-          onFilterSelected: (f) => setState(() => _rxFilter = f),
-        ),
-        const SizedBox(height: 16),
-        if (filtered.isEmpty)
-          _buildEmptyTabCard(
-            Icons.medication_outlined,
-            'No prescriptions found',
-            'Doctor-prescribed outpatient and inpatient medications will appear here.',
-          )
-        else
-          ...filtered.map((rx) => _buildPrescriptionCard(rx)),
-      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isMobile)
+            Column(
+              children: [
+                kpiCards[0],
+                const SizedBox(height: 10),
+                kpiCards[1],
+                const SizedBox(height: 10),
+                kpiCards[2],
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(child: kpiCards[0]),
+                const SizedBox(width: 14),
+                Expanded(child: kpiCards[1]),
+                const SizedBox(width: 14),
+                Expanded(child: kpiCards[2]),
+              ],
+            ),
+          const SizedBox(height: 18),
+          _buildFilterToolbar(
+            isMobile: isMobile,
+            searchHint: 'Search medicine or doctor...',
+            onSearchChanged: (v) => setState(() => _rxSearch = v),
+            filters: [
+              MapEntry('All', 'All (${allEntries.length})'),
+              MapEntry('OPD', 'OPD ($opdCount)'),
+              MapEntry('IPD', 'IPD ($ipdCount)'),
+            ],
+            selectedFilter: _rxFilter,
+            onFilterSelected: (f) => setState(() => _rxFilter = f),
+          ),
+          const SizedBox(height: 18),
+          if (filtered.isEmpty)
+            _buildEmptyTabCard(
+              Icons.medication_outlined,
+              'No prescriptions found',
+              'Doctor-prescribed outpatient and inpatient medications will appear here.',
+            )
+          else if (isMobile) ...[
+            buildCardsGrid(),
+            if (selectedEntry != null) ...[
+              const SizedBox(height: 4),
+              _buildDosageScheduleInspector(selectedEntry),
+            ],
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 2, child: buildCardsGrid()),
+                const SizedBox(width: 18),
+                Expanded(
+                  flex: 1,
+                  child: selectedEntry != null
+                      ? _buildDosageScheduleInspector(selectedEntry)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildPrescriptionCard(Map<String, dynamic> rx) {
-    final items = (rx['items'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    final source = rx['source']?.toString() ?? 'OPD';
-    final doc = rx['doctor_name']?.toString() ?? 'Doctor';
-    final dept = rx['department']?.toString() ?? '';
-    final diagnosis = rx['diagnosis']?.toString() ?? '';
-    final notes = rx['notes']?.toString() ?? '';
-    final plan = rx['plan']?.toString() ?? '';
-    final pharmacyStatus = rx['pharmacy_status']?.toString() ?? 'Pending';
-    final invNo = rx['invoice_number']?.toString();
+  Widget _buildRxTopKpiCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color iconColor,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 78),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.getTextSecondaryColor(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.getTextPrimaryColor(context),
+                    height: 1.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 22),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRxBillKpiCard({
+    required String title,
+    required String? invoiceNumber,
+    required String statusText,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 78),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.getTextSecondaryColor(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  invoiceNumber ?? 'No Unpaid Bills',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: invoiceNumber != null ? 16 : 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.getTextPrimaryColor(context),
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _statusChip(statusText, subtle: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrescriptionGridCard(
+    Map<String, dynamic> entry, {
+    required bool isSelected,
+    required VoidCallback onTap,
+    double marginBottom = 12,
+  }) {
+    final source = entry['source']?.toString() ?? 'OPD';
+    final doc = entry['doctor_name']?.toString() ?? 'Doctor';
+    final dept = entry['department']?.toString().trim() ?? '';
+    final diagnosis = entry['diagnosis']?.toString().trim() ?? '';
+    final pharmacyStatus = entry['pharmacy_status']?.toString() ?? 'Pending';
+    final dosage = entry['dosage']?.toString().trim() ?? '';
+    final freq = entry['frequency']?.toString().trim() ?? '';
+    final duration = entry['duration']?.toString().trim() ?? '';
+    final route = entry['route']?.toString().trim() ?? '';
+
+    final specChips = <String>[
+      if (dosage.isNotEmpty) 'Dose: $dosage',
+      if (freq.isNotEmpty) 'Freq: $freq',
+      if (duration.isNotEmpty) duration,
+      if (route.isNotEmpty) 'Route: $route',
+    ];
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
+      margin: EdgeInsets.only(bottom: marginBottom),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+          width: isSelected ? 1.5 : 1,
+        ),
+        boxShadow: isSelected
+            ? [
+                BoxShadow(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _neutralSurface(context),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: AppTheme.getBorderColor(context).withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: Text(
+                            source,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                              color: source == 'IPD'
+                                  ? AppTheme.secondaryColor
+                                  : AppTheme.primaryColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _formatDate(entry['prescribed_date']),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.getTextSecondaryColor(context),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _statusChip(pharmacyStatus),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      entry['name']?.toString() ?? 'Medicine',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15.5,
+                        color: AppTheme.getTextPrimaryColor(context),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      dept.isNotEmpty ? 'Dr. $doc • $dept' : 'Dr. $doc',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.getTextSecondaryColor(context),
+                      ),
+                    ),
+                    if (diagnosis.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Dx: $diagnosis',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.getTextSecondaryColor(context),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (specChips.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: _neutralSurface(context),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: specChips.map(_medSpecChip).toList(),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<String> _parseDailyRegimenSlots(String rawFrequency) {
+    final freq = rawFrequency.trim();
+    if (freq.isEmpty) return ['--', '--', '--'];
+
+    final triplet = RegExp(r'(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)').firstMatch(freq);
+    if (triplet != null) {
+      return [triplet.group(1)!, triplet.group(2)!, triplet.group(3)!];
+    }
+
+    final upper = freq.toUpperCase();
+    if (upper.contains('TDS') || upper.contains('TID') || upper.contains('THRICE')) {
+      return ['1', '1', '1'];
+    }
+    if (upper.contains('BD') || upper.contains('BID') || upper.contains('TWICE')) {
+      return ['1', '0', '1'];
+    }
+    if (upper == 'OD' || upper.contains('ONCE DAILY') || upper.contains('MORNING')) {
+      return ['1', '0', '0'];
+    }
+    if (upper.contains('HS') || upper.contains('NIGHT') || upper.contains('BEDTIME')) {
+      return ['0', '0', '1'];
+    }
+    if (upper.contains('NOON') || upper.contains('AFTERNOON')) {
+      return ['0', '1', '0'];
+    }
+    return ['1', '0', '0'];
+  }
+
+  Widget _buildDosageScheduleInspector(Map<String, dynamic> entry) {
+    final freq = entry['frequency']?.toString() ?? '';
+    final slots = _parseDailyRegimenSlots(freq);
+    final invNo = entry['invoice_number']?.toString();
+    final payStatus = entry['invoice_payment_status']?.toString() ?? 'Unpaid';
+    final source = entry['source']?.toString() ?? 'OPD';
+    final pharmacyStatus = entry['pharmacy_status']?.toString() ?? 'Pending';
+    final doc = entry['doctor_name']?.toString() ?? 'Doctor';
+    final instructions = entry['instructions']?.toString().trim() ?? '';
+
+    final bool isPaid = payStatus.toLowerCase() == 'paid';
+    final Color billingBg = isPaid
+        ? const Color(0xFF16A34A).withValues(alpha: 0.08)
+        : (invNo != null
+            ? const Color(0xFFD97706).withValues(alpha: 0.10)
+            : _neutralSurface(context));
+    final Color billingStatusColor = isPaid
+        ? const Color(0xFF16A34A)
+        : (invNo != null ? const Color(0xFFD97706) : AppTheme.getTextSecondaryColor(context));
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(14),
@@ -1542,135 +3011,140 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(
+            'DAILY REGIMEN',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: AppTheme.primaryColor,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Dosage Schedule',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${entry['name'] ?? 'Medicine'}${freq.isNotEmpty ? ' • $freq' : ''}',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          Divider(height: 24, color: AppTheme.getBorderColor(context)),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: (source == 'IPD' ? const Color(0xFF7C3AED) : AppTheme.primaryColor).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  source,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11.5,
-                    color: source == 'IPD' ? const Color(0xFF7C3AED) : AppTheme.primaryColor,
-                  ),
-                ),
+              Expanded(child: _buildRegimenSlotBox('Morning', slots[0])),
+              const SizedBox(width: 8),
+              Expanded(child: _buildRegimenSlotBox('Afternoon', slots[1])),
+              const SizedBox(width: 8),
+              Expanded(child: _buildRegimenSlotBox('Night', slots[2])),
+            ],
+          ),
+          if (instructions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Instructions: $instructions',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.getTextSecondaryColor(context),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          ],
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: billingBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: billingStatusColor.withValues(alpha: 0.22),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      'Dr. $doc',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppTheme.getTextPrimaryColor(context),
+                    Expanded(
+                      child: Text(
+                        'Pharmacy Billing',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.getTextPrimaryColor(context),
+                        ),
                       ),
                     ),
                     Text(
-                      '${_formatDate(rx['prescribed_date'])}${dept.isNotEmpty ? ' • $dept' : ''}',
-                      style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
+                      invNo != null ? payStatus : pharmacyStatus,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: billingStatusColor,
+                      ),
                     ),
                   ],
                 ),
-              ),
-              _statusChip(pharmacyStatus),
-            ],
-          ),
-          if (diagnosis.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Diagnosis: $diagnosis',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.getTextPrimaryColor(context),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          // Medications list
-          Container(
-            decoration: BoxDecoration(
-              color: AppTheme.isDark(context) ? AppTheme.darkSurfaceColor : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.getBorderColor(context)),
-            ),
-            child: Column(
-              children: [
-                for (int i = 0; i < items.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: AppTheme.getBorderColor(context)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.medication_rounded, size: 18, color: AppTheme.primaryColor),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                items[i]['name']?.toString() ?? 'Medicine',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13.5,
-                                  color: AppTheme.getTextPrimaryColor(context),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 4,
-                                children: [
-                                  if ((items[i]['dosage'] ?? '').toString().isNotEmpty)
-                                    _medSpecChip('Dose: ${items[i]['dosage']}'),
-                                  if ((items[i]['frequency'] ?? '').toString().isNotEmpty)
-                                    _medSpecChip('Freq: ${items[i]['frequency']}'),
-                                  if ((items[i]['duration'] ?? '').toString().isNotEmpty)
-                                    _medSpecChip('Duration: ${items[i]['duration']}'),
-                                  if ((items[i]['route'] ?? '').toString().isNotEmpty)
-                                    _medSpecChip('Route: ${items[i]['route']}'),
-                                ],
-                              ),
-                              if ((items[i]['instructions'] ?? '').toString().isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Instructions: ${items[i]['instructions']}',
-                                  style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                const SizedBox(height: 5),
+                Text(
+                  invNo != null ? 'Invoice: $invNo' : 'Status: $pharmacyStatus',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.getTextSecondaryColor(context),
                   ),
-                ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '$source $pharmacyStatus • Dr. $doc',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                ),
               ],
             ),
           ),
-          if (notes.isNotEmpty || plan.isNotEmpty || invNo != null) ...[
-            const SizedBox(height: 10),
-            if (plan.isNotEmpty)
-              Text('Plan / Advice: $plan', style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(context))),
-            if (notes.isNotEmpty)
-              Text('Notes: $notes', style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(context))),
-            if (invNo != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Pharmacy Bill: $invNo (${rx['invoice_payment_status'] ?? 'Unpaid'})',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
-                ),
-              ),
-          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRegimenSlotBox(String label, String count) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: _neutralSurface(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            count,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
         ],
       ),
     );
@@ -1678,14 +3152,19 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
 
   Widget _medSpecChip(String text) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: AppTheme.primaryColor.withValues(alpha: 0.08),
+        color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.primaryColor),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: AppTheme.getTextPrimaryColor(context),
+        ),
       ),
     );
   }
@@ -1693,6 +3172,28 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   // ===========================================================================
   // TAB 3: REPORTS & DOCUMENTS
   // ===========================================================================
+  List<Map<String, dynamic>> _extractLabResults(Map<String, dynamic> req) {
+    final rawResults = req['result_details'];
+    if (rawResults is List) {
+      return rawResults
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    if (rawResults is String && rawResults.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawResults);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      } catch (_) {}
+    }
+    return <Map<String, dynamic>>[];
+  }
+
   Widget _buildReportsTab(bool isMobile) {
     final q = _reportSearch.trim().toLowerCase();
 
@@ -1714,101 +3215,635 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           }).toList()
         : <Map<String, dynamic>>[];
 
-    final filteredDischarge = (_reportFilter == 'All' || _reportFilter == 'Discharge Summaries')
+    final filteredDischarge = (_reportFilter == 'All' || _reportFilter == 'Discharge')
         ? _dischargeSummaries.where((s) {
             if (q.isEmpty) return true;
             return (s['diagnosis'] ?? '').toString().toLowerCase().contains(q) ||
                 (s['doctor_name'] ?? '').toString().toLowerCase().contains(q) ||
+                (s['ward_type'] ?? '').toString().toLowerCase().contains(q) ||
                 (s['admission_number'] ?? '').toString().toLowerCase().contains(q);
           }).toList()
         : <Map<String, dynamic>>[];
 
-    final hasAny = filteredLabs.isNotEmpty || filteredDocs.isNotEmpty || filteredDischarge.isNotEmpty;
+    final totalCount =
+        _labReports.length + _documents.length + _dischargeSummaries.length;
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.all(isMobile ? 12 : 20),
-      children: [
-        _buildFilterToolbar(
-          isMobile: isMobile,
-          searchHint: 'Search lab test, document, or doctor...',
-          onSearchChanged: (v) => setState(() => _reportSearch = v),
-          filters: const ['All', 'Lab Reports', 'Documents', 'Discharge Summaries'],
-          selectedFilter: _reportFilter,
-          onFilterSelected: (f) => setState(() => _reportFilter = f),
-        ),
-        const SizedBox(height: 16),
-        if (!hasAny)
-          _buildEmptyTabCard(
-            Icons.science_outlined,
-            'No reports or medical documents found',
-            'Your lab test results, uploaded medical files, and discharge summaries will appear here.',
-          )
-        else ...[
+    String labKey(Map<String, dynamic> r) => 'lab-${r['id'] ?? r['test_name']}';
+    String docKey(Map<String, dynamic> d) =>
+        'doc-${d['id'] ?? d['file_name'] ?? d['title']}';
+    String disKey(Map<String, dynamic> s) => 'dis-${s['id'] ?? s['admission_number']}';
+
+    final selectableItems = <Map<String, dynamic>>[
+      ...filteredLabs.map((r) => {'kind': 'lab', 'key': labKey(r), 'data': r}),
+      ...filteredDocs.map((d) => {'kind': 'doc', 'key': docKey(d), 'data': d}),
+      ...filteredDischarge
+          .map((s) => {'kind': 'discharge', 'key': disKey(s), 'data': s}),
+    ];
+
+    Map<String, dynamic>? selectedItem;
+    if (selectableItems.isNotEmpty) {
+      selectedItem = selectableItems.firstWhere(
+        (item) => item['key'] == _selectedReportKey,
+        orElse: () => selectableItems.first,
+      );
+    }
+
+    String chipLabel(String name, int count) => count > 0 ? '$name ($count)' : name;
+
+    Widget buildLeftColumn() {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           if (filteredLabs.isNotEmpty) ...[
-            _sectionSubheading('Laboratory Reports (${filteredLabs.length})'),
+            _sectionHeaderWithCount(
+              'Laboratory Reports',
+              '${filteredLabs.length} ${filteredLabs.length == 1 ? 'test' : 'tests'}',
+            ),
             const SizedBox(height: 10),
-            ...filteredLabs.map((r) => _buildLabReportCard(r)),
+            ...filteredLabs.map(
+              (r) => _buildLabReportListCard(
+                r,
+                isMobile: isMobile,
+                isSelected: selectedItem != null && selectedItem['key'] == labKey(r),
+                onTap: () => setState(() => _selectedReportKey = labKey(r)),
+              ),
+            ),
           ],
           if (filteredDocs.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _sectionSubheading('Attached Medical Documents (${filteredDocs.length})'),
+            if (filteredLabs.isNotEmpty) const SizedBox(height: 14),
+            _sectionHeaderWithCount(
+              'Medical Documents',
+              '${filteredDocs.length} ${filteredDocs.length == 1 ? 'file' : 'files'}',
+            ),
             const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.getCardColor(context),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.getBorderColor(context)),
+            ...filteredDocs.map(
+              (d) => _buildDocumentListCard(
+                d,
+                isMobile: isMobile,
+                isSelected: selectedItem != null && selectedItem['key'] == docKey(d),
+                onTap: () => setState(() => _selectedReportKey = docKey(d)),
               ),
-              child: ConsultationDocumentsView(documents: filteredDocs),
             ),
           ],
           if (filteredDischarge.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _sectionSubheading('IPD Discharge Summaries (${filteredDischarge.length})'),
+            if (filteredLabs.isNotEmpty || filteredDocs.isNotEmpty)
+              const SizedBox(height: 14),
+            _sectionHeaderWithCount(
+              'IPD Discharge Summaries',
+              '${filteredDischarge.length} ${filteredDischarge.length == 1 ? 'record' : 'records'}',
+            ),
             const SizedBox(height: 10),
-            ...filteredDischarge.map((s) => _buildDischargeSummaryCard(s)),
+            ...filteredDischarge.map(
+              (s) => _buildDischargeSummaryListCard(
+                s,
+                isMobile: isMobile,
+                isSelected: selectedItem != null && selectedItem['key'] == disKey(s),
+                onTap: () => setState(() => _selectedReportKey = disKey(s)),
+              ),
+            ),
           ],
         ],
-      ],
-    );
-  }
+      );
+    }
 
-  Widget _sectionSubheading(String text) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.bold,
-        color: AppTheme.getTextPrimaryColor(context),
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.all(isMobile ? 12 : 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildFilterToolbar(
+            isMobile: isMobile,
+            searchHint: 'Search test or doctor...',
+            onSearchChanged: (v) => setState(() => _reportSearch = v),
+            filters: [
+              MapEntry('All', 'All ($totalCount)'),
+              MapEntry('Lab Reports', chipLabel('Lab Reports', _labReports.length)),
+              MapEntry('Documents', chipLabel('Documents', _documents.length)),
+              MapEntry('Discharge', chipLabel('Discharge', _dischargeSummaries.length)),
+            ],
+            selectedFilter: _reportFilter,
+            onFilterSelected: (f) => setState(() => _reportFilter = f),
+          ),
+          const SizedBox(height: 18),
+          if (selectableItems.isEmpty)
+            _buildEmptyTabCard(
+              Icons.science_outlined,
+              'No reports or medical documents found',
+              'Your lab test results, uploaded medical files, and discharge summaries will appear here.',
+            )
+          else if (isMobile) ...[
+            buildLeftColumn(),
+            if (selectedItem != null) ...[
+              const SizedBox(height: 8),
+              _buildReportInspectorCard(selectedItem),
+            ],
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: buildLeftColumn()),
+                const SizedBox(width: 20),
+                Expanded(
+                  flex: 2,
+                  child: selectedItem != null
+                      ? _buildReportInspectorCard(selectedItem)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }
 
-  Widget _buildLabReportCard(Map<String, dynamic> req) {
-    final keyStr = 'lab-${req['id']}';
-    final isExpanded = _expandedReportKeys.contains(keyStr);
-    final status = req['status']?.toString() ?? 'Pending';
-    final isCompleted = status == 'Completed';
-    final attachmentUrl = req['attachment_url']?.toString().trim() ?? '';
+  Widget _sectionHeaderWithCount(String title, String countLabel) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+        ),
+        Text(
+          countLabel,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: AppTheme.getTextSecondaryColor(context),
+          ),
+        ),
+      ],
+    );
+  }
 
-    List<Map<String, dynamic>> resultsList = [];
-    final rawResults = req['result_details'];
-    if (rawResults is List) {
-      resultsList = rawResults.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-    } else if (rawResults is String && rawResults.trim().isNotEmpty) {
-      try {
-        final decoded = jsonDecode(rawResults);
-        if (decoded is List) {
-          resultsList = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-        }
-      } catch (_) {}
+  /// Shared responsive card for lab reports, uploaded documents, and discharge summaries.
+  Widget _buildReportListTileCard({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required String badgeLabel,
+    required bool isSelected,
+    required bool isMobile,
+    required VoidCallback onTap,
+  }) {
+    final iconBox = Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, color: iconColor, size: 19),
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+          width: isSelected ? 1.6 : 1,
+        ),
+        boxShadow: isSelected
+            ? [
+                BoxShadow(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: isMobile ? 12 : 13,
+            ),
+            child: isMobile
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          iconBox,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14.5,
+                                height: 1.25,
+                                color: AppTheme.getTextPrimaryColor(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.3,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          _statusChip(badgeLabel),
+                        ],
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      iconBox,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14.5,
+                                color: AppTheme.getTextPrimaryColor(context),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      _statusChip(badgeLabel),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLabReportListCard(
+    Map<String, dynamic> req, {
+    required bool isSelected,
+    required VoidCallback onTap,
+    bool isMobile = false,
+  }) {
+    final status = req['status']?.toString() ?? 'Pending';
+    final isCompleted = status.toLowerCase() == 'completed';
+    final doctor = (req['doctor_name'] ?? '').toString();
+
+    return _buildReportListTileCard(
+      icon: isCompleted ? Icons.check_circle_outline : Icons.hourglass_bottom_rounded,
+      iconColor: isCompleted ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+      title: req['test_name']?.toString() ?? 'Lab Test',
+      subtitle:
+          '${req['order_source'] ?? 'OPD'}${doctor.isNotEmpty ? ' • Dr. $doctor' : ''} • ${_formatDate(req['created_at'])}',
+      badgeLabel: status,
+      isSelected: isSelected,
+      isMobile: isMobile,
+      onTap: onTap,
+    );
+  }
+
+  Widget _buildDocumentListCard(
+    Map<String, dynamic> doc, {
+    required bool isSelected,
+    required VoidCallback onTap,
+    bool isMobile = false,
+  }) {
+    final title = doc['title']?.toString().trim().isNotEmpty == true
+        ? doc['title'].toString()
+        : (doc['file_name']?.toString() ?? 'Medical Document');
+    final docDoctor = doc['doctor_name']?.toString() ?? '';
+    final docType = doc['document_type']?.toString() ?? 'Document';
+
+    return _buildReportListTileCard(
+      icon: Icons.folder_shared_outlined,
+      iconColor: AppTheme.primaryColor,
+      title: title,
+      subtitle:
+          '${docDoctor.isNotEmpty ? 'Dr. $docDoctor • ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
+      badgeLabel: docType,
+      isSelected: isSelected,
+      isMobile: isMobile,
+      onTap: onTap,
+    );
+  }
+
+  Widget _buildDischargeSummaryListCard(
+    Map<String, dynamic> s, {
+    required bool isSelected,
+    required VoidCallback onTap,
+    bool isMobile = false,
+  }) {
+    final ward = s['ward_type']?.toString().trim().isNotEmpty == true
+        ? s['ward_type'].toString()
+        : 'IPD';
+
+    return _buildReportListTileCard(
+      icon: Icons.description_outlined,
+      iconColor: AppTheme.primaryColor,
+      title: '$ward Discharge Summary',
+      subtitle:
+          'IPD • Bed ${s['bed_number'] ?? '--'} • Dr. ${s['doctor_name'] ?? '--'} • ${_formatDate(s['discharge_date'])}',
+      badgeLabel: 'Verified',
+      isSelected: isSelected,
+      isMobile: isMobile,
+      onTap: onTap,
+    );
+  }
+
+  Widget _buildReportInspectorCard(Map<String, dynamic> selectedItem) {
+    final kind = selectedItem['kind']?.toString() ?? 'lab';
+    final data = Map<String, dynamic>.from(selectedItem['data'] as Map);
+
+    if (kind == 'discharge') {
+      final structured = data['structured_discharge_data'] is Map
+          ? Map<String, dynamic>.from(data['structured_discharge_data'] as Map)
+          : <String, dynamic>{};
+      final clinical = structured['clinical_summary'] is Map
+          ? Map<String, dynamic>.from(structured['clinical_summary'] as Map)
+          : <String, dynamic>{};
+
+      final diagnosis = (data['diagnosis'] ?? clinical['final_diagnosis'] ?? '').toString().trim();
+      final treatmentSummary =
+          (data['treatment_summary'] ?? clinical['treatment_summary'] ?? data['discharge_summary'] ?? '')
+              .toString()
+              .trim();
+      final medicationPlan =
+          (data['medication_plan'] ?? clinical['medication_plan'] ?? '').toString().trim();
+      final instructions =
+          (data['discharge_instructions'] ?? clinical['discharge_instructions'] ?? '').toString().trim();
+      final rawFollowUp = (data['follow_up_date'] ?? clinical['follow_up_date'] ?? '').toString().trim();
+      final followUpText =
+          rawFollowUp.isNotEmpty ? _formatDate(rawFollowUp, fallback: rawFollowUp) : '';
+
+      final hydratedAdmission = <String, dynamic>{
+        ...data,
+        'patient_name': _patient['name'] ?? 'Patient',
+        'patient_display_id': _patient['patient_id'] ?? _patient['id'],
+        'patient_age': _patient['age'],
+        'patient_gender': _patient['gender'],
+      };
+      final ward = data['ward_type']?.toString().trim().isNotEmpty == true
+          ? data['ward_type'].toString()
+          : 'IPD';
+
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: AppTheme.getCardColor(context),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.getBorderColor(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'REPORT INSPECTOR',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                ),
+                _statusChip('Verified'),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$ward Discharge Summary',
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.getTextPrimaryColor(context),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'IPD • Bed ${data['bed_number'] ?? '--'} • Dr. ${data['doctor_name'] ?? '--'} • ${_formatDate(data['discharge_date'])}',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.getTextSecondaryColor(context),
+              ),
+            ),
+            Divider(height: 24, color: AppTheme.getBorderColor(context)),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _neutralSurface(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.6)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (diagnosis.isNotEmpty) _dischargeInfoRow('Final Diagnosis', diagnosis),
+                  if (treatmentSummary.isNotEmpty)
+                    _dischargeInfoRow('Treatment Summary', treatmentSummary),
+                  if (medicationPlan.isNotEmpty)
+                    _dischargeInfoRow('Discharge Medications', medicationPlan),
+                  if (followUpText.isNotEmpty)
+                    _dischargeInfoRow('Follow-up Date', followUpText, isLast: instructions.isEmpty),
+                  if (instructions.isNotEmpty)
+                    _dischargeInfoRow('Discharge Advice', instructions, isLast: true),
+                  if (diagnosis.isEmpty &&
+                      treatmentSummary.isEmpty &&
+                      medicationPlan.isEmpty &&
+                      instructions.isEmpty)
+                    Text(
+                      'Verified inpatient discharge record ready for review.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.getTextSecondaryColor(context),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  DischargeSummaryPreviewDialog.show(
+                    context,
+                    admission: hydratedAdmission,
+                    finalDiagnosis: diagnosis,
+                    treatmentSummary: treatmentSummary,
+                    medicationPlan: medicationPlan,
+                    dischargeInstructions: instructions.isNotEmpty ? instructions : null,
+                    followUpDate: followUpText.isNotEmpty ? followUpText : null,
+                  );
+                },
+                icon: const Icon(Icons.description_outlined, size: 17),
+                label: const Text(
+                  'View Full Report',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (kind == 'doc') {
+      final docTitle = data['title']?.toString().trim().isNotEmpty == true
+          ? data['title'].toString()
+          : (data['file_name']?.toString() ?? 'Medical Document');
+      final docUrl = (data['file_url'] ?? data['url'] ?? data['attachment_url'] ?? '')
+          .toString()
+          .trim();
+
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: AppTheme.getCardColor(context),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.getBorderColor(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'REPORT INSPECTOR',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                ),
+                _statusChip(data['document_type']?.toString() ?? 'Document'),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              docTitle,
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.getTextPrimaryColor(context),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '${(data['doctor_name'] ?? '').toString().isNotEmpty ? 'Dr. ${data['doctor_name']} • ' : ''}${_formatDate(data['created_at'] ?? data['uploaded_at'])}',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.getTextSecondaryColor(context),
+              ),
+            ),
+            Divider(height: 24, color: AppTheme.getBorderColor(context)),
+            ConsultationDocumentsView(documents: [data]),
+            if (docUrl.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: ElevatedButton.icon(
+                  onPressed: () => showDocumentViewer(context, docUrl, docTitle),
+                  icon: const Icon(Icons.description_outlined, size: 17),
+                  label: const Text(
+                    'View Full Report',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    // Lab report inspector
+    final status = data['status']?.toString() ?? 'Pending';
+    final isCompleted = status.toLowerCase() == 'completed';
+    final resultsList = _extractLabResults(data);
+    final attachmentUrl = data['attachment_url']?.toString().trim() ?? '';
+    final machineName = data['machine_name']?.toString().trim() ?? '';
+    final remarks = data['remarks']?.toString().trim() ?? '';
+
+    final String summaryText;
+    if (remarks.isNotEmpty) {
+      summaryText = remarks;
+    } else if (isCompleted) {
+      summaryText = machineName.isNotEmpty
+          ? 'Results automatically retrieved, analyzed, and uploaded by $machineName.'
+          : 'Laboratory results verified and ready for review.';
+    } else if (status == 'Sample Collected') {
+      summaryText =
+          'Sample collected and processing in laboratory. Verified parameters will appear once finalized.';
+    } else {
+      summaryText = 'Sample collection pending. Your report will appear once completed.';
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(14),
@@ -1819,173 +3854,315 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: (isCompleted ? const Color(0xFF16A34A) : AppTheme.warningColor).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  isCompleted ? Icons.task_alt_rounded : Icons.hourglass_top_rounded,
-                  color: isCompleted ? const Color(0xFF16A34A) : AppTheme.warningColor,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      req['test_name']?.toString() ?? 'Lab Test',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppTheme.getTextPrimaryColor(context),
-                      ),
-                    ),
-                    Text(
-                      '${req['order_source'] ?? 'OPD'}${(req['doctor_name'] ?? '').toString().isNotEmpty ? ' • Dr. ${req['doctor_name']}' : ''} • ${_formatDate(req['created_at'])}',
-                      style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
-                    ),
-                  ],
+                child: Text(
+                  'REPORT INSPECTOR',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: AppTheme.primaryColor,
+                  ),
                 ),
               ),
               _statusChip(status),
             ],
           ),
-          if (isCompleted) ...[
-            if ((req['remarks'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                'Remarks: ${req['remarks']}',
-                style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(context)),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                if (resultsList.isNotEmpty)
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        if (isExpanded) {
-                          _expandedReportKeys.remove(keyStr);
-                        } else {
-                          _expandedReportKeys.add(keyStr);
-                        }
-                      });
-                    },
-                    icon: Icon(isExpanded ? Icons.expand_less_rounded : Icons.table_chart_outlined, size: 16),
-                    label: Text(isExpanded ? 'Hide Parameters' : 'View Results (${resultsList.length})'),
-                  ),
-                if (_isExternalReportUrl(attachmentUrl))
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      showDocumentViewer(
-                        context,
-                        attachmentUrl,
-                        '${req['test_name'] ?? 'Lab'} Report',
-                      );
-                    },
-                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                    label: const Text('Open Report File'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
-                    ),
-                  )
-                else if (resultsList.isNotEmpty || attachmentUrl.isNotEmpty)
-                  ElevatedButton.icon(
-                    onPressed: () => _showLabReportDialog(req, resultsList, attachmentUrl),
-                    icon: const Icon(Icons.description_outlined, size: 16),
-                    label: const Text('View Report'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-              ],
+          const SizedBox(height: 6),
+          Text(
+            data['test_name']?.toString() ?? 'Lab Test',
+            style: TextStyle(
+              fontSize: 17.5,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
             ),
-            if (isExpanded && resultsList.isNotEmpty) ...[
-            const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${data['order_source'] ?? 'OPD'}${(data['doctor_name'] ?? '').toString().isNotEmpty ? ' • Dr. ${data['doctor_name']}' : ''} • ${_formatDate(data['created_at'])}',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          Divider(height: 24, color: AppTheme.getBorderColor(context)),
+          Text(
+            summaryText,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (resultsList.isNotEmpty)
             Container(
               width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppTheme.isDark(context) ? AppTheme.darkSurfaceColor : const Color(0xFFF8FAFC),
+                color: _neutralSurface(context),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.getBorderColor(context)),
+                border: Border.all(
+                  color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                ),
               ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  columnSpacing: 20,
-                  headingRowHeight: 38,
-                  dataRowMinHeight: 36,
-                  dataRowMaxHeight: 46,
-                  columns: const [
-                    DataColumn(label: Text('Parameter', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                    DataColumn(label: Text('Result', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                    DataColumn(label: Text('Unit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                    DataColumn(label: Text('Reference Range', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                    DataColumn(label: Text('Flag', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                  ],
-                  rows: resultsList.map((row) {
-                    final flag = (row['status'] ?? row['flag'] ?? 'Normal').toString();
-                    final isAbnormal = flag.toLowerCase() == 'high' ||
-                        flag.toLowerCase() == 'low' ||
-                        flag.toLowerCase() == 'critical' ||
-                        flag.toLowerCase() == 'abnormal';
-                    return DataRow(
-                      cells: [
-                        DataCell(Text((row['parameter'] ?? row['name'] ?? '--').toString(), style: const TextStyle(fontSize: 12.5))),
-                        DataCell(Text(
-                          (row['value'] ?? row['result'] ?? '--').toString(),
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: isAbnormal ? AppTheme.dangerColor : null,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: Text(
+                            'Parameter',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.getTextSecondaryColor(context),
+                            ),
                           ),
-                        )),
-                        DataCell(Text((row['unit'] ?? '').toString(), style: const TextStyle(fontSize: 12))),
-                        DataCell(Text((row['reference_range'] ?? row['normal_range'] ?? row['range'] ?? '--').toString(), style: const TextStyle(fontSize: 12))),
-                        DataCell(_statusChip(flag, subtle: true)),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            'Result',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.getTextSecondaryColor(context),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            'Reference',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.getTextSecondaryColor(context),
+                            ),
+                          ),
+                        ),
                       ],
-                    );
-                  }).toList(),
+                    ),
+                  ),
+                  Divider(height: 1, color: AppTheme.getBorderColor(context)),
+                  for (int i = 0; i < resultsList.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.5),
+                      ),
+                    Builder(
+                      builder: (_) {
+                        final row = resultsList[i];
+                        final param = (row['parameter'] ?? row['name'] ?? '--').toString();
+                        final val = (row['value'] ?? row['result'] ?? '--').toString();
+                        final unit = (row['unit'] ?? '').toString().trim();
+                        final ref = (row['reference_range'] ??
+                                row['normal_range'] ??
+                                row['range'] ??
+                                '--')
+                            .toString();
+                        final flag =
+                            (row['status'] ?? row['flag'] ?? 'Normal').toString().toLowerCase();
+                        final isAbnormal = flag == 'high' ||
+                            flag == 'low' ||
+                            flag == 'critical' ||
+                            flag == 'abnormal';
+
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: Text(
+                                  param,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.getTextPrimaryColor(context),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  unit.isNotEmpty ? '$val $unit' : val,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isAbnormal
+                                        ? AppTheme.dangerColor
+                                        : AppTheme.getTextPrimaryColor(context),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  ref,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.getTextSecondaryColor(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _neutralSurface(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                ),
+              ),
+              child: Text(
+                isCompleted
+                    ? 'No structured parameters listed. Open the full report to review details.'
+                    : 'Parameters will be displayed once laboratory analysis is complete.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppTheme.getTextSecondaryColor(context),
                 ),
               ),
             ),
-            ],
-          ] else ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppTheme.warningColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.warningColor.withValues(alpha: 0.25)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.schedule_rounded, size: 16, color: Color(0xFFD97706)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      status == 'Sample Collected'
-                          ? 'Sample collected and processing in laboratory. Your verified report will be available once the test is completed.'
-                          : 'Sample collection pending. Your report will be available once the test is completed.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppTheme.getTextSecondaryColor(context),
-                        fontWeight: FontWeight.w500,
+          if (isCompleted || attachmentUrl.isNotEmpty) ...[
+            Builder(
+              builder: (_) {
+                final effectiveFileUrl = _resolveLabReportUrl(data);
+                if (effectiveFileUrl.isEmpty) return const SizedBox.shrink();
+                final displayFileName = _extractLabFileName(effectiveFileUrl, data);
+                final isImg = _isImageUrl(displayFileName);
+                final isAutoPdf = !_isExternalReportUrl(attachmentUrl) ||
+                    attachmentUrl.contains('/lab_reports/lab_report_');
+
+                return Column(
+                  children: [
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: () => showDocumentViewer(
+                        context,
+                        effectiveFileUrl,
+                        '${data['test_name'] ?? 'Lab'} Report',
+                        fileName: displayFileName,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _neutralSurface(context),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: (isImg ? AppTheme.primaryColor : AppTheme.dangerColor)
+                                    .withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                isImg ? Icons.image_outlined : Icons.picture_as_pdf_rounded,
+                                size: 18,
+                                color: isImg ? AppTheme.primaryColor : AppTheme.dangerColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isAutoPdf ? 'Lab Report PDF' : 'Attached Report File',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.getTextSecondaryColor(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    displayFileName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.getTextPrimaryColor(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => showDocumentViewer(
+                                context,
+                                effectiveFileUrl,
+                                '${data['test_name'] ?? 'Lab'} Report',
+                                fileName: displayFileName,
+                              ),
+                              icon: const Icon(Icons.visibility_outlined, size: 15),
+                              label: const Text(
+                                'View',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.primaryColor,
+                                side: BorderSide(
+                                  color: AppTheme.primaryColor.withValues(alpha: 0.5),
+                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton.icon(
+                onPressed: () => _showLabReportDialog(data, resultsList, attachmentUrl),
+                icon: const Icon(Icons.description_outlined, size: 17),
+                label: const Text(
+                  'View Full Report',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
               ),
             ),
           ],
@@ -1998,8 +4175,44 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final lower = url.trim().toLowerCase();
     return lower.startsWith('http://') ||
         lower.startsWith('https://') ||
+        lower.startsWith('/assets/') ||
         lower.startsWith('/api/') ||
         lower.startsWith('data:');
+  }
+
+  bool _isImageUrl(String url) {
+    final target = url.trim().split('?').first.toLowerCase();
+    return target.endsWith('.jpg') ||
+        target.endsWith('.jpeg') ||
+        target.endsWith('.png') ||
+        target.endsWith('.gif') ||
+        target.endsWith('.webp');
+  }
+
+  String _resolveLabReportUrl(Map<String, dynamic> req) {
+    final att = (req['attachment_url'] ?? '').toString().trim();
+    if (_isExternalReportUrl(att)) return att;
+    final isCompleted = (req['status'] ?? '').toString().toLowerCase() == 'completed';
+    if (isCompleted && req['id'] != null) {
+      return '${ApiEndpoints.baseUrl}/lab/requests/${req['id']}/pdf';
+    }
+    return '';
+  }
+
+  String _extractLabFileName(String url, Map<String, dynamic> req) {
+    final trimmed = url.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.pathSegments.isNotEmpty) {
+      var seg = uri.pathSegments.last;
+      if (seg.toLowerCase() == 'pdf') {
+        return '${(req['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${req['id'] ?? ''}.pdf';
+      }
+      try {
+        seg = Uri.decodeComponent(seg);
+      } catch (_) {}
+      return seg.replaceFirst(RegExp(r'^\d{10,}_'), '');
+    }
+    return '${(req['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${req['id'] ?? ''}.pdf';
   }
 
   void _showLabReportDialog(
@@ -2132,7 +4345,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   [
                                     if (techName.isNotEmpty) 'Technician: $techName',
                                     if (machineName.isNotEmpty) 'Analyzer: $machineName',
-                                    if (attachmentUrl.isNotEmpty) 'Ref: $attachmentUrl',
+                                    if (attachmentUrl.isNotEmpty)
+                                      'File: ${_isExternalReportUrl(attachmentUrl) ? _extractLabFileName(attachmentUrl, req) : attachmentUrl}',
                                   ].join(' • '),
                                   style: TextStyle(fontSize: 11.5, color: AppTheme.getTextSecondaryColor(ctx)),
                                 ),
@@ -2227,6 +4441,27 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    if (_resolveLabReportUrl(req).isNotEmpty) ...[
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final url = _resolveLabReportUrl(req);
+                          final fileName = _extractLabFileName(url, req);
+                          showDocumentViewer(
+                            ctx,
+                            url,
+                            '$testName Report',
+                            fileName: fileName,
+                          );
+                        },
+                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                        label: const Text('View File / PDF'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryColor,
+                          side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.5)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     ElevatedButton(
                       onPressed: () => Navigator.of(ctx).pop(),
                       style: ElevatedButton.styleFrom(
@@ -2241,139 +4476,6 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildDischargeSummaryCard(Map<String, dynamic> s) {
-    final structured = s['structured_discharge_data'] is Map
-        ? Map<String, dynamic>.from(s['structured_discharge_data'] as Map)
-        : <String, dynamic>{};
-    final clinical = structured['clinical_summary'] is Map
-        ? Map<String, dynamic>.from(structured['clinical_summary'] as Map)
-        : <String, dynamic>{};
-
-    final diagnosis = (s['diagnosis'] ?? clinical['final_diagnosis'] ?? '').toString().trim();
-    final treatmentSummary =
-        (s['treatment_summary'] ?? clinical['treatment_summary'] ?? s['discharge_summary'] ?? '')
-            .toString()
-            .trim();
-    final medicationPlan =
-        (s['medication_plan'] ?? clinical['medication_plan'] ?? '').toString().trim();
-    final instructions =
-        (s['discharge_instructions'] ?? clinical['discharge_instructions'] ?? '').toString().trim();
-    final rawFollowUp = (s['follow_up_date'] ?? clinical['follow_up_date'] ?? '').toString().trim();
-    final followUpText = rawFollowUp.isNotEmpty ? _formatDate(rawFollowUp, fallback: rawFollowUp) : '';
-
-    final hydratedAdmission = <String, dynamic>{
-      ...s,
-      'patient_name': _patient['name'] ?? 'Patient',
-      'patient_display_id': _patient['patient_id'] ?? _patient['id'],
-      'patient_age': _patient['age'],
-      'patient_gender': _patient['gender'],
-    };
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.getCardColor(context),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.getBorderColor(context)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.summarize_outlined, color: AppTheme.primaryColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Discharge Summary • ${s['admission_number'] ?? 'IPD-${s['id']}'}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppTheme.getTextPrimaryColor(context),
-                      ),
-                    ),
-                    Text(
-                      'Dr. ${s['doctor_name'] ?? '--'} • ${s['ward_type'] ?? 'Ward'} (Bed ${s['bed_number'] ?? '--'})',
-                      style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(context)),
-                    ),
-                  ],
-                ),
-              ),
-              _statusChip('Discharged'),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 16,
-            runSpacing: 6,
-            children: [
-              _iconMeta(Icons.login_rounded, 'Admitted: ${_formatDateTime(s['admission_date'])}'),
-              _iconMeta(Icons.logout_rounded, 'Discharged: ${_formatDateTime(s['discharge_date'])}'),
-              if (followUpText.isNotEmpty)
-                _iconMeta(Icons.event_repeat_rounded, 'Follow-up: $followUpText'),
-            ],
-          ),
-          if (diagnosis.isNotEmpty || treatmentSummary.isNotEmpty || medicationPlan.isNotEmpty || instructions.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.isDark(context) ? AppTheme.darkSurfaceColor : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.getBorderColor(context)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (diagnosis.isNotEmpty)
-                    _dischargeInfoRow('Final Diagnosis', diagnosis),
-                  if (treatmentSummary.isNotEmpty)
-                    _dischargeInfoRow('Treatment Summary', treatmentSummary),
-                  if (medicationPlan.isNotEmpty)
-                    _dischargeInfoRow('Discharge Medications', medicationPlan),
-                  if (instructions.isNotEmpty)
-                    _dischargeInfoRow('Discharge Advice', instructions, isLast: true),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () {
-              DischargeSummaryPreviewDialog.show(
-                context,
-                admission: hydratedAdmission,
-                finalDiagnosis: diagnosis,
-                treatmentSummary: treatmentSummary,
-                medicationPlan: medicationPlan,
-                dischargeInstructions: instructions.isNotEmpty ? instructions : null,
-                followUpDate: followUpText.isNotEmpty ? followUpText : null,
-              );
-            },
-            icon: const Icon(Icons.description_outlined, size: 16),
-            label: const Text('View Full Discharge Summary'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2406,118 +4508,386 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     );
   }
 
+  String _formatDob(dynamic raw) {
+    if (raw == null) return '--';
+    final str = raw.toString().trim();
+    if (str.isEmpty) return '--';
+    final dt = DateTime.tryParse(str);
+    if (dt != null) {
+      return DateFormat('dd/MM/yyyy').format(dt.isUtc ? dt.toLocal() : dt);
+    }
+    return str;
+  }
+
   // ===========================================================================
   // TAB 4: PROFILE
   // ===========================================================================
   Widget _buildProfileTab(bool isMobile) {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.all(isMobile ? 12 : 20),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppTheme.getCardColor(context),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.getBorderColor(context)),
+    final name = _patient['name']?.toString().trim().isNotEmpty == true
+        ? _patient['name'].toString()
+        : 'Patient';
+    final initial = name[0].toUpperCase();
+    final patientId = _patient['patient_id']?.toString() ?? '--';
+
+    final ageStr = (_patient['age'] ?? '').toString().trim();
+    final genderStr = (_patient['gender'] ?? '').toString().trim();
+    final ageGenderText = [
+      if (ageStr.isNotEmpty) '$ageStr years',
+      if (genderStr.isNotEmpty) genderStr,
+    ].join(' • ');
+
+    final emergencyName = [
+      _patient['emergency_contact_name'],
+      if ((_patient['emergency_contact_relation'] ?? '').toString().trim().isNotEmpty)
+        '(${_patient['emergency_contact_relation']})',
+    ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' ');
+    final emergencyPhone = (_patient['emergency_contact_phone'] ?? '').toString().trim();
+
+    final addressText = [
+      _patient['address'],
+      _patient['address_line_2'],
+      _patient['district'],
+      _patient['pincode'],
+    ].where((v) => v != null && v.toString().trim().isNotEmpty).join(', ');
+
+    final bloodGroup = (_patient['blood_group'] ?? '').toString().trim();
+    final allergies = (_patient['allergies'] ?? '').toString().trim();
+    final chronicConditions = (_patient['chronic_conditions'] ?? '').toString().trim();
+
+    final identityCard = Container(
+      width: isMobile ? double.infinity : 275,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 6),
+          CircleAvatar(
+            radius: 34,
+            backgroundColor: AppTheme.primaryColor,
+            child: Text(
+              initial,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: AppTheme.primaryColor,
-                    child: Text(
-                      (_patient['name']?.toString().isNotEmpty ?? false)
-                          ? _patient['name'].toString()[0].toUpperCase()
-                          : 'P',
-                      style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
-                    ),
+          const SizedBox(height: 14),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            patientId,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
+          ),
+          if (ageGenderText.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: _neutralSurface(context),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                ),
+              ),
+              child: Text(
+                ageGenderText,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.getTextPrimaryColor(context),
+                ),
+              ),
+            ),
+          ],
+          Divider(height: 28, color: AppTheme.getBorderColor(context)),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _neutralSurface(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'EMERGENCY CONTACT',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                    color: AppTheme.getTextSecondaryColor(context),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _patient['name']?.toString() ?? 'Patient',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.getTextPrimaryColor(context),
-                          ),
-                        ),
-                        Text(
-                          'Patient ID: ${_patient['patient_id'] ?? '--'}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryColor,
-                          ),
-                        ),
-                      ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  emergencyName.isNotEmpty ? emergencyName : 'Not recorded',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                ),
+                if (emergencyPhone.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    emergencyPhone,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.getTextSecondaryColor(context),
                     ),
                   ),
                 ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final contactCard = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.contact_mail_outlined, size: 18, color: AppTheme.primaryColor),
+              const SizedBox(width: 8),
+              Text(
+                'Contact & Demographics',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.getTextPrimaryColor(context),
+                ),
               ),
-              const Divider(height: 28),
-              _profileRow('Mobile Number', _patient['phone']?.toString()),
-              _profileRow('Email Address', _patient['email']?.toString()),
-              _profileRow('Date of Birth', _patient['dob']?.toString()),
-              _profileRow('Age / Gender', [
-                if ((_patient['age'] ?? '').toString().isNotEmpty) '${_patient['age']} years',
-                if ((_patient['gender'] ?? '').toString().isNotEmpty) _patient['gender'].toString(),
-              ].join(' • ')),
-              _profileRow('Blood Group', _patient['blood_group']?.toString()),
-              _profileRow('Address', [
-                _patient['address'],
-                _patient['address_line_2'],
-                _patient['district'],
-                _patient['pincode'],
-              ].where((v) => v != null && v.toString().trim().isNotEmpty).join(', ')),
-              _profileRow('Allergies', _patient['allergies']?.toString()),
-              _profileRow('Chronic Conditions', _patient['chronic_conditions']?.toString()),
-              _profileRow('Emergency Contact', [
-                _patient['emergency_contact_name'],
-                if ((_patient['emergency_contact_relation'] ?? '').toString().isNotEmpty)
-                  '(${_patient['emergency_contact_relation']})',
-                _patient['emergency_contact_phone'],
-              ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' ')),
             ],
+          ),
+          Divider(height: 24, color: AppTheme.getBorderColor(context)),
+          if (isMobile) ...[
+            _profileFieldCell('Mobile Number', _patient['phone']?.toString()),
+            const SizedBox(height: 12),
+            _profileFieldCell('Email Address', _patient['email']?.toString()),
+            const SizedBox(height: 12),
+            _profileFieldCell('Date of Birth', _formatDob(_patient['dob'])),
+            const SizedBox(height: 12),
+            _profileFieldCell('Residential Address', addressText),
+          ] else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _profileFieldCell('Mobile Number', _patient['phone']?.toString()),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: _profileFieldCell('Email Address', _patient['email']?.toString()),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _profileFieldCell('Date of Birth', _formatDob(_patient['dob'])),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: _profileFieldCell('Residential Address', addressText),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final clinicalCard = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.getBorderColor(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.medical_information_outlined, size: 18, color: AppTheme.primaryColor),
+              const SizedBox(width: 8),
+              Text(
+                'Clinical Baseline',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.getTextPrimaryColor(context),
+                ),
+              ),
+            ],
+          ),
+          Divider(height: 24, color: AppTheme.getBorderColor(context)),
+          if (isMobile) ...[
+            _clinicalBaselineTile(
+              'Blood Group',
+              bloodGroup.isNotEmpty ? bloodGroup : 'Not recorded',
+            ),
+            const SizedBox(height: 10),
+            _clinicalBaselineTile(
+              'Allergies',
+              allergies.isNotEmpty ? allergies : 'None reported',
+            ),
+            const SizedBox(height: 10),
+            _clinicalBaselineTile(
+              'Chronic Conditions',
+              chronicConditions.isNotEmpty ? chronicConditions : 'None reported',
+            ),
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: _clinicalBaselineTile(
+                    'Blood Group',
+                    bloodGroup.isNotEmpty ? bloodGroup : 'Not recorded',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _clinicalBaselineTile(
+                    'Allergies',
+                    allergies.isNotEmpty ? allergies : 'None reported',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _clinicalBaselineTile(
+                    'Chronic Conditions',
+                    chronicConditions.isNotEmpty ? chronicConditions : 'None reported',
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.all(isMobile ? 12 : 20),
+      child: isMobile
+          ? Column(
+              children: [
+                identityCard,
+                const SizedBox(height: 14),
+                contactCard,
+                const SizedBox(height: 14),
+                clinicalCard,
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                identityCard,
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    children: [
+                      contactCard,
+                      const SizedBox(height: 18),
+                      clinicalCard,
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _profileFieldCell(String label, String? value) {
+    final display = (value == null || value.trim().isEmpty) ? '--' : value.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            color: AppTheme.getTextSecondaryColor(context),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          display,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.getTextPrimaryColor(context),
           ),
         ),
       ],
     );
   }
 
-  Widget _profileRow(String label, String? value) {
-    final display = (value == null || value.trim().isEmpty) ? '--' : value.trim();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
+  Widget _clinicalBaselineTile(String label, String value) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: _neutralSurface(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+        ),
+      ),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 150,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.getTextSecondaryColor(context),
-              ),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: AppTheme.getTextSecondaryColor(context),
             ),
           ),
-          Expanded(
-            child: Text(
-              display,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-                color: AppTheme.getTextPrimaryColor(context),
-              ),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
             ),
           ),
         ],
@@ -2528,30 +4898,55 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   // ===========================================================================
   // SHARED UI HELPERS
   // ===========================================================================
+  Color _neutralSurface(BuildContext ctx) {
+    return AppTheme.isDark(ctx)
+        ? AppTheme.darkSurfaceColor
+        : const Color(0xFFF8FAFC);
+  }
+
   Widget _buildFilterToolbar({
     required bool isMobile,
     required String searchHint,
     required ValueChanged<String> onSearchChanged,
-    required List<String> filters,
+    required List<MapEntry<String, String>> filters,
     required String selectedFilter,
     required ValueChanged<String> onFilterSelected,
-    Widget? trailing,
   }) {
-    final searchField = TextField(
-      onChanged: onSearchChanged,
-      decoration: InputDecoration(
-        hintText: searchHint,
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-        isDense: true,
-        filled: true,
-        fillColor: AppTheme.getCardColor(context),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: AppTheme.getBorderColor(context)),
+    final searchField = SizedBox(
+      width: isMobile ? double.infinity : 290,
+      height: 40,
+      child: TextField(
+        onChanged: onSearchChanged,
+        style: TextStyle(
+          fontSize: 13,
+          color: AppTheme.getTextPrimaryColor(context),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: AppTheme.getBorderColor(context)),
+        decoration: InputDecoration(
+          hintText: searchHint,
+          hintStyle: TextStyle(
+            fontSize: 12.5,
+            color: AppTheme.getTextSecondaryColor(context),
+          ),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 18,
+            color: AppTheme.getTextSecondaryColor(context),
+          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+          filled: true,
+          fillColor: AppTheme.getCardColor(context),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppTheme.getBorderColor(context)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: AppTheme.getBorderColor(context)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
+          ),
         ),
       ),
     );
@@ -2559,40 +4954,51 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final chips = Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: filters.map((f) {
-        final isSel = selectedFilter == f;
-        return ChoiceChip(
-          label: Text(
-            f,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: isSel ? Colors.white : AppTheme.getTextPrimaryColor(context),
+      children: filters.map((entry) {
+        final isSel = selectedFilter == entry.key;
+        return InkWell(
+          onTap: () => onFilterSelected(entry.key),
+          borderRadius: BorderRadius.circular(20),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: isSel ? AppTheme.primaryColor : AppTheme.getCardColor(context),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isSel ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+              ),
+            ),
+            child: Text(
+              entry.value,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: isSel ? Colors.white : AppTheme.getTextPrimaryColor(context),
+              ),
             ),
           ),
-          selected: isSel,
-          selectedColor: AppTheme.primaryColor,
-          backgroundColor: AppTheme.getCardColor(context),
-          onSelected: (_) => onFilterSelected(f),
         );
       }).toList(),
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (isMobile) ...[
+    if (isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          chips,
+          const SizedBox(height: 10),
           searchField,
-          if (trailing != null) ...[const SizedBox(height: 10), trailing],
-        ] else
-          Row(
-            children: [
-              Expanded(child: searchField),
-              if (trailing != null) ...[const SizedBox(width: 12), trailing],
-            ],
-          ),
-        const SizedBox(height: 10),
-        chips,
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(child: chips),
+        const SizedBox(width: 16),
+        searchField,
       ],
     );
   }
@@ -2628,28 +5034,25 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     );
   }
 
-  Widget _iconMeta(IconData icon, String text) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 15, color: AppTheme.getTextSecondaryColor(context)),
-        const SizedBox(width: 5),
-        Text(
-          text,
-          style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(context)),
-        ),
-      ],
-    );
-  }
-
   Widget _statusChip(String status, {bool subtle = false}) {
     final lower = status.toLowerCase();
     Color color = AppTheme.primaryColor;
-    if (lower == 'completed' || lower == 'dispensed' || lower == 'paid' || lower == 'normal') {
+    if (lower == 'completed' ||
+        lower == 'dispensed' ||
+        lower == 'paid' ||
+        lower == 'verified' ||
+        lower == 'normal') {
       color = const Color(0xFF16A34A);
-    } else if (lower == 'cancelled' || lower == 'high' || lower == 'low' || lower == 'critical' || lower == 'abnormal') {
+    } else if (lower == 'cancelled' ||
+        lower == 'high' ||
+        lower == 'low' ||
+        lower == 'critical' ||
+        lower == 'abnormal') {
       color = AppTheme.dangerColor;
-    } else if (lower == 'pending' || lower == 'waiting' || lower == 'unpaid' || lower == 'sample collected') {
+    } else if (lower == 'pending' ||
+        lower == 'waiting' ||
+        lower == 'unpaid' ||
+        lower == 'sample collected') {
       color = const Color(0xFFD97706);
     }
 
@@ -2670,4 +5073,20 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       ),
     );
   }
+}
+
+class _OverviewKpiData {
+  final String value;
+  final String label;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _OverviewKpiData({
+    required this.value,
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
 }

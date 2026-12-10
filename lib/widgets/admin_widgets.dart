@@ -39,10 +39,11 @@ class _AdminLiveClockState extends State<AdminLiveClock> {
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkCardColor : AppTheme.backgroundColor,
+        color: isDark ? AppTheme.darkCardColor : Colors.white,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark ? AppTheme.darkBorderColor : AppTheme.borderColor.withOpacity(0.3),
+          color: isDark ? AppTheme.secondaryColor : AppTheme.primaryColor,
+          width: 1.2,
         ),
       ),
       child: Row(

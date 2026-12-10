@@ -852,10 +852,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   Expanded(
                     child: Center(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 24.0),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: constraints.maxWidth < 450 ? 16.0 : 24.0,
+                          vertical: 24.0,
+                        ),
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(32.0),
+                          padding: EdgeInsets.all(constraints.maxWidth < 450 ? 20.0 : 32.0),
                           decoration: BoxDecoration(
                             color: AppTheme.getCardColor(context),
                             borderRadius: BorderRadius.circular(16),
@@ -924,12 +927,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      'Staff Portal',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                    Flexible(
+                      child: Text(
+                        'Staff Portal',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                        ),
                       ),
                     ),
                   ],
@@ -966,12 +973,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      'Patient Portal',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                    Flexible(
+                      child: Text(
+                        'Patient Portal',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                        ),
                       ),
                     ),
                   ],
@@ -1062,12 +1073,45 @@ class _LoginScreenState extends State<LoginScreen> {
               ? 'e.g. SPMC-PT-26-0001 or 9876543210'
               : 'e.g. SPMC-PT-26-0001',
           icon: Icons.badge_outlined,
+          maxLength: 80,
           textInputAction: TextInputAction.next,
           validator: (v) {
-            if (v == null || v.trim().isEmpty) {
+            final raw = v?.trim() ?? '';
+            if (raw.isEmpty) {
               return _patientStep == _PatientAuthStep.signIn
                   ? 'Please enter your Patient ID, Mobile, or Email'
                   : 'Please enter your Patient ID';
+            }
+
+            if (_patientStep != _PatientAuthStep.signIn) {
+              if (raw.length < 3 ||
+                  raw.contains(' ') ||
+                  !RegExp(r'^[A-Za-z0-9\-_]+$').hasMatch(raw)) {
+                return 'Please enter a valid Patient ID (e.g. SPMC-PT-26-0001)';
+              }
+              return null;
+            }
+
+            if (raw.contains('@')) {
+              if (!RegExp(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
+                  .hasMatch(raw)) {
+                return 'Please enter a valid email address';
+              }
+              return null;
+            }
+
+            if (RegExp(r'^[\d\s+\-()]+$').hasMatch(raw)) {
+              final digits = raw.replaceAll(RegExp(r'\D'), '');
+              if (digits.length < 10 || digits.length > 15) {
+                return 'Please enter a valid 10-digit mobile number';
+              }
+              return null;
+            }
+
+            if (raw.length < 3 ||
+                raw.contains(' ') ||
+                !RegExp(r'^[A-Za-z0-9\-_]+$').hasMatch(raw)) {
+              return 'Enter a valid Patient ID, 10-digit Mobile Number, or Email';
             }
             return null;
           },
@@ -1080,11 +1124,17 @@ class _LoginScreenState extends State<LoginScreen> {
             label: 'Registered Mobile Number',
             hint: 'Enter your registered mobile number',
             icon: Icons.phone_outlined,
+            maxLength: 15,
             keyboardType: TextInputType.phone,
             textInputAction: TextInputAction.next,
             validator: (v) {
-              if (v == null || v.trim().length < 8) {
+              final raw = v?.trim() ?? '';
+              if (raw.isEmpty) {
                 return 'Please enter your registered mobile number';
+              }
+              final digits = raw.replaceAll(RegExp(r'\D'), '');
+              if (digits.length < 10 || digits.length > 15) {
+                return 'Please enter a valid 10-digit mobile number';
               }
               return null;
             },
@@ -1098,10 +1148,15 @@ class _LoginScreenState extends State<LoginScreen> {
             label: 'Registered Full Name',
             hint: 'Enter full name as registered',
             icon: Icons.person_outline,
+            maxLength: 60,
             textInputAction: TextInputAction.next,
             validator: (v) {
-              if (v == null || v.trim().isEmpty) {
+              final raw = v?.trim() ?? '';
+              if (raw.isEmpty) {
                 return 'Please enter your full name';
+              }
+              if (!RegExp(r"^[A-Za-z\s.'\-]{2,}$").hasMatch(raw)) {
+                return 'Please enter a valid full name';
               }
               return null;
             },
@@ -1129,10 +1184,12 @@ class _LoginScreenState extends State<LoginScreen> {
             }
           },
           validator: (v) {
-            if (_patientStep == _PatientAuthStep.signIn) {
-              return null; // Allows first-time setup detection when empty/entered
+            if (v == null || v.isEmpty) {
+              return _patientStep == _PatientAuthStep.signIn
+                  ? 'Please enter your portal password'
+                  : 'Please enter a new password';
             }
-            if (v == null || v.length < 6) {
+            if (v.length < 6) {
               return 'Password must be at least 6 characters long';
             }
             return null;
@@ -1153,6 +1210,9 @@ class _LoginScreenState extends State<LoginScreen> {
             onToggleVisibility: () => setState(() => _obscurePassword = !_obscurePassword),
             onSubmitted: (_) => _handlePatientAction(),
             validator: (v) {
+              if (v == null || v.isEmpty) {
+                return 'Please confirm your password';
+              }
               if (v != _patientPasswordController.text) {
                 return 'Passwords do not match';
               }
@@ -1161,11 +1221,19 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ],
         const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
           children: [
             if (_patientStep == _PatientAuthStep.signIn)
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () {
                   Provider.of<AuthProvider>(context, listen: false).clearError();
                   setState(() {
@@ -1178,6 +1246,11 @@ class _LoginScreenState extends State<LoginScreen> {
               )
             else
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () {
                   Provider.of<AuthProvider>(context, listen: false).clearError();
                   setState(() {
@@ -1189,6 +1262,11 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             if (_patientStep == _PatientAuthStep.signIn)
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () {
                   Provider.of<AuthProvider>(context, listen: false).clearError();
                   setState(() {

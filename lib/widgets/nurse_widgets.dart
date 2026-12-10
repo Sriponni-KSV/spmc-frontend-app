@@ -202,10 +202,11 @@ class _LiveClockState extends State<LiveClock> {
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: isDarkMode ? AppTheme.darkCardColor : AppTheme.backgroundColor,
+        color: isDarkMode ? AppTheme.darkCardColor : Colors.white,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDarkMode ? AppTheme.darkBorderColor : AppTheme.borderColor.withOpacity(0.3),
+          color: isDarkMode ? AppTheme.secondaryColor : AppTheme.primaryColor,
+          width: 1.2,
         ),
       ),
       child: Row(
@@ -645,22 +646,43 @@ class _SearchOverlayState extends State<SearchOverlay> {
         })
         .toList();
 
+    final media = MediaQuery.of(context);
+    final platform = Theme.of(context).platform;
+    final bool isTouchPlatform =
+        platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    final bool isCompact =
+        media.size.width < 768 || media.size.shortestSide < 600;
+    final bool showKeyboardHints =
+        !isTouchPlatform && !isCompact && media.viewInsets.bottom == 0;
+    final double availableHeight = (media.size.height -
+            media.viewInsets.bottom -
+            media.padding.vertical)
+        .clamp(220.0, media.size.height);
+    final double maxModalHeight =
+        (availableHeight * (isCompact ? 0.90 : 0.80)).clamp(200.0, 760.0);
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.of(context).pop(),
       },
-      child: Material(
-        color: Colors.transparent,
-        child: Center(
-          child: Container(
-            width: 650,
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.8,
-            ),
-            margin: EdgeInsets.symmetric(
-              horizontal: MediaQuery.of(context).size.width < 500 ? 12 : 24,
-            ),
+      child: AnimatedPadding(
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        child: SafeArea(
+          child: Material(
+            color: Colors.transparent,
+            child: Center(
+              child: Container(
+                width: 650,
+                constraints: BoxConstraints(
+                  maxHeight: maxModalHeight,
+                ),
+                margin: EdgeInsets.symmetric(
+                  horizontal: media.size.width < 500 ? 12 : 24,
+                  vertical: isCompact ? 8 : 16,
+                ),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
@@ -782,31 +804,34 @@ class _SearchOverlayState extends State<SearchOverlay> {
                   ),
                 ),
 
-                // Footer
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 16,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: AppTheme.backgroundColor,
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
+                // Footer (desktop only; hidden on mobile/touch interfaces)
+                if (showKeyboardHints)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: AppTheme.backgroundColor,
+                      borderRadius: BorderRadius.only(
+                        bottomLeft: Radius.circular(16),
+                        bottomRight: Radius.circular(16),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        _buildShortcutHint('Esc', context.tr('to_close', fallback: 'to close')),
+                      ],
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      _buildShortcutHint('Esc', context.tr('to_close', fallback: 'to close')),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
         ),
       ),
-    );
+    ),
+  ),
+);
   }
 
   Widget _buildSectionTitle(String title) {

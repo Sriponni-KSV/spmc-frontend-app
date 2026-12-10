@@ -4,11 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
+import 'package:file_picker/file_picker.dart';
+import '../config/api_config.dart';
 import '../core/routes/route_constants.dart';
 import '../utils/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/nurse_widgets.dart' show LiveClock;
 import '../controllers/lab_controller.dart';
+import '../services/media_service.dart';
 import '../utils/logout_helper.dart';
 import '../utils/sidebar_state.dart';
 import '../widgets/user_profile_dialog.dart';
@@ -16,8 +19,13 @@ import 'billing_management_view.dart';
 import '../widgets/access_denied_widget.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import '../widgets/document_view_dialog.dart';
 import '../widgets/notifications_dialog.dart';
 import '../utils/discard_dialog_helper.dart';
+import 'my_attendance_view.dart';
+import '../utils/receipt_printer.dart';
+import '../widgets/sample_barcode_widget.dart';
+import '../widgets/custom_dropdown_search.dart';
 
 class LabDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -48,8 +56,15 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
 
   // Search & Filters
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _sampleSearchController = TextEditingController();
+  final TextEditingController _barcodeLookupController = TextEditingController();
   String _searchQuery = '';
   String _statusFilter = 'All'; // 'All', 'Pending', 'Sample Collected'
+  String _sampleSearchQuery = '';
+  String _sampleStageFilter = 'All';
+  String _sampleSourceFilter = 'All';
+  int? _selectedSampleId;
+  bool _isMutatingSample = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final List<int> _tabHistory = [];
   bool _isRestoringHistory = false;
@@ -82,6 +97,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _sampleSearchController.dispose();
+    _barcodeLookupController.dispose();
     super.dispose();
   }
 
@@ -205,6 +222,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         break;
       case 5:
         context.go(AppRoutes.labBilling);
+        break;
+      case 6:
+        context.go(AppRoutes.labSampleTracking);
+        break;
+      case 7:
+        context.go(AppRoutes.labAttendance);
         break;
       default:
         context.go(AppRoutes.labDashboard);
@@ -392,11 +415,13 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               _buildSidebarItem(0, Icons.dashboard_outlined, context.tr('dashboard', fallback: 'Dashboard'), isMobile: isMobile, isCollapsed: showCollapsed),
                               if (user?.hasPermission('lab_test_processing') ?? false) ...[
                                 _buildSidebarItem(1, Icons.biotech_outlined, context.tr('pending_tests', fallback: 'Pending Tests'), isMobile: isMobile, isCollapsed: showCollapsed),
+                                _buildSidebarItem(6, Icons.qr_code_scanner_rounded, context.tr('sample_tracking', fallback: 'Sample Tracking'), isMobile: isMobile, isCollapsed: showCollapsed),
                                 _buildSidebarItem(2, Icons.fact_check_outlined, context.tr('completed_tests', fallback: 'Completed Tests'), isMobile: isMobile, isCollapsed: showCollapsed),
                                 _buildSidebarItem(4, Icons.settings_suggest_outlined, context.tr('resources', fallback: 'Resources'), isMobile: isMobile, isCollapsed: showCollapsed),
                               ],
                               if (user?.hasPermission('lab_billing') ?? false)
                                 _buildSidebarItem(5, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Lab Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
+                              _buildSidebarItem(7, Icons.fingerprint_rounded, context.tr('attendance', fallback: 'Attendance & Leave'), isMobile: isMobile, isCollapsed: showCollapsed),
                               _buildSidebarItem(3, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
                             ],
                           ),
@@ -727,6 +752,13 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           return const BillingManagementView();
         }
         return const AccessDeniedWidget();
+      case 6:
+        if (user?.hasPermission('lab_test_processing') ?? false) {
+          return _buildSampleTrackingView(isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 7:
+        return MyAttendanceView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }
@@ -916,9 +948,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   Container(
                     padding: EdgeInsets.all(isMobile ? 14 : 20),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.getCardColor(context),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
+                      border: Border.all(color: AppTheme.getBorderColor(context).withOpacity(0.6)),
                       boxShadow: AppTheme.cardShadow,
                     ),
                     child: Column(
@@ -927,33 +959,235 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'Recent Lab Test Orders',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryColor.withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(
+                                      Icons.biotech_outlined,
+                                      color: AppTheme.primaryColor,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Flexible(
+                                    child: Text(
+                                      'Recent Lab Test Orders',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppTheme.primaryColor,
+                                      ),
+                                    ),
+                                  ),
+                                  if (recentRequests.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primaryColor.withOpacity(0.08),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '${recentRequests.length}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.primaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             TextButton(
                               onPressed: () => _changePage(1),
-                              child: const Text('View All Tests'),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'View All Tests',
+                                    style: TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                  SizedBox(width: 4),
+                                  Icon(Icons.arrow_forward_rounded, size: 16),
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                        const Divider(height: 24),
+                        const SizedBox(height: 14),
                         if (_isLoadingRequests)
                           const Center(child: Padding(padding: EdgeInsets.all(24.0), child: CircularProgressIndicator()))
                         else if (_requestsError != null)
                           Center(child: Text('Error loading requests: $_requestsError', style: const TextStyle(color: Colors.red)))
                         else if (recentRequests.isEmpty)
                           const Center(child: Padding(padding: EdgeInsets.all(24.0), child: Text('No orders found')))
-                        else
+                        else ...[
+                          if (!isMobile) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryColor.withOpacity(0.04),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: AppTheme.getBorderColor(context).withOpacity(0.6),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: Text(
+                                      'TEST & ORDER DETAILS',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.4,
+                                        color: AppTheme.getTextSecondaryColor(context),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      'PATIENT',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.4,
+                                        color: AppTheme.getTextSecondaryColor(context),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      'TIMELINE',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.4,
+                                        color: AppTheme.getTextSecondaryColor(context),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  SizedBox(
+                                    width: 136,
+                                    child: Text(
+                                      'STATUS',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.4,
+                                        color: AppTheme.getTextSecondaryColor(context),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  SizedBox(
+                                    width: 122,
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Text(
+                                        'ACTION',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.4,
+                                          color: AppTheme.getTextSecondaryColor(context),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                          ] else
+                            const Divider(height: 1),
                           ListView.separated(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             itemCount: recentRequests.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, __) => Divider(
+                              height: 1,
+                              color: AppTheme.getBorderColor(context).withOpacity(0.55),
+                            ),
                             itemBuilder: (context, idx) {
                               final req = recentRequests[idx];
                               final formattedDate = _formatDate(req['created_at']);
-                              
+                              final rawTat = req['target_tat_minutes'];
+                              final tatMinutes = rawTat is int
+                                  ? rawTat
+                                  : int.tryParse(rawTat?.toString() ?? '') ?? 0;
+                              final durationLabel =
+                                  rawTat != null ? _formatDuration(tatMinutes) : 'Not Set';
+
+                              Widget buildActionBtn({bool compact = false}) {
+                                final status = req['status'];
+                                final label = status == 'Pending'
+                                    ? 'Collect Sample'
+                                    : status == 'Sample Collected'
+                                        ? 'Enter Results'
+                                        : 'View';
+                                return OutlinedButton(
+                                  onPressed: () {
+                                    if (status == 'Pending') {
+                                      _updateStatus(req['id'], 'Sample Collected');
+                                    } else if (status == 'Sample Collected') {
+                                      _showResultsEntryDialog(req);
+                                    } else {
+                                      _selectedIndex = 2; // Move to Completed
+                                      setState(() {});
+                                    }
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: compact ? 12 : 14,
+                                      vertical: 0,
+                                    ),
+                                    minimumSize: Size(compact ? 0 : 88, compact ? 32 : 34),
+                                    maximumSize: Size(140, compact ? 32 : 34),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    side: BorderSide(
+                                      color: AppTheme.primaryColor.withOpacity(0.55),
+                                    ),
+                                    foregroundColor: AppTheme.primaryColor,
+                                    backgroundColor: status == 'Sample Collected'
+                                        ? AppTheme.primaryColor.withOpacity(0.05)
+                                        : Colors.transparent,
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                );
+                              }
+
                               if (isMobile) {
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 12.0),
@@ -966,16 +1200,25 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           Expanded(
                                             child: Text(
                                               req['test_name'] ?? 'Lab Test',
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                                color: AppTheme.getTextPrimaryColor(context),
+                                              ),
                                             ),
                                           ),
+                                          const SizedBox(width: 8),
                                           _buildStatusBadge(req['status']),
                                         ],
                                       ),
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 5),
                                       Row(
                                         children: [
-                                          const Icon(Icons.person_outline, size: 14, color: AppTheme.textSecondaryColor),
+                                          Icon(
+                                            Icons.person_outline,
+                                            size: 14,
+                                            color: AppTheme.getTextSecondaryColor(context),
+                                          ),
                                           const SizedBox(width: 4),
                                           Expanded(
                                             child: Text(
@@ -986,22 +1229,43 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           ),
                                           Text(
                                             'Dr. ${req['doctor_name'] ?? ''}',
-                                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: AppTheme.getTextSecondaryColor(context),
+                                            ),
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 6),
                                       Wrap(
                                         spacing: 8,
                                         runSpacing: 4,
                                         crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          Text(
-                                            'Est: ${req['target_tat_minutes'] != null ? _formatDuration(req['target_tat_minutes'] is int ? req['target_tat_minutes'] as int : int.tryParse(req['target_tat_minutes']?.toString() ?? '') ?? 0) : 'Not Set'}',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: AppTheme.logoRed,
-                                              fontWeight: FontWeight.bold,
+                                          InkWell(
+                                            onTap: () => _showEditDurationDialog(req),
+                                            borderRadius: BorderRadius.circular(5),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.logoRed.withOpacity(0.08),
+                                                borderRadius: BorderRadius.circular(5),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    'Est: $durationLabel',
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      color: AppTheme.logoRed,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  const Icon(Icons.edit_outlined, size: 11, color: AppTheme.logoRed),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                           _buildPriorityBadge(req['priority']),
@@ -1009,8 +1273,18 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           if (req['queue_position'] != null && req['status'] != 'Completed')
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(color: AppTheme.primaryColor.withOpacity(0.05), borderRadius: BorderRadius.circular(4)),
-                                              child: Text('Pos #${req['queue_position']}', style: const TextStyle(fontSize: 10, color: AppTheme.primaryColor, fontWeight: FontWeight.bold)),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.primaryColor.withOpacity(0.06),
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                'Pos #${req['queue_position']}',
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: AppTheme.primaryColor,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
                                             ),
                                         ],
                                       ),
@@ -1020,34 +1294,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                         children: [
                                           Text(
                                             'Ordered: $formattedDate',
-                                            style: const TextStyle(fontSize: 10, color: AppTheme.textSecondaryColor),
-                                          ),
-                                          OutlinedButton(
-                                            onPressed: () {
-                                              if (req['status'] == 'Pending') {
-                                                _updateStatus(req['id'], 'Sample Collected');
-                                              } else if (req['status'] == 'Sample Collected') {
-                                                _showResultsEntryDialog(req);
-                                              } else {
-                                                _selectedIndex = 2; // Move to Completed
-                                                setState(() {});
-                                              }
-                                            },
-                                            style: OutlinedButton.styleFrom(
-                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                              minimumSize: Size.zero,
-                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                              side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.5)),
-                                            ),
-                                            child: Text(
-                                              req['status'] == 'Pending'
-                                                  ? 'Collect Sample'
-                                                  : req['status'] == 'Sample Collected'
-                                                      ? 'Enter Results'
-                                                      : 'View',
-                                              style: const TextStyle(fontSize: 11),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: AppTheme.getTextSecondaryColor(context),
                                             ),
                                           ),
+                                          buildActionBtn(compact: true),
                                         ],
                                       ),
                                     ],
@@ -1056,76 +1308,114 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               }
 
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 12.0),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                                 child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     Expanded(
-                                      flex: 2,
+                                      flex: 3,
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             req['test_name'] ?? 'Lab Test',
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14.5,
+                                              color: AppTheme.getTextPrimaryColor(context),
+                                            ),
                                           ),
-                                          const SizedBox(height: 2),
-                                          Row(
-                                            children: [
-                                              Text(
-                                                'Estimated Duration: ${req['target_tat_minutes'] != null ? _formatDuration(req['target_tat_minutes'] is int ? req['target_tat_minutes'] as int : int.tryParse(req['target_tat_minutes']?.toString() ?? '') ?? 0) : 'Not Set'}',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppTheme.logoRed,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              InkWell(
-                                                onTap: () => _showEditDurationDialog(req),
-                                                child: const Icon(
-                                                  Icons.edit,
-                                                  size: 12,
-                                                  color: AppTheme.logoRed,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: 3),
                                           Text(
-                                            'Ordered by Dr. ${req['doctor_name']}',
-                                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                                            'Ordered by Dr. ${req['doctor_name'] ?? '—'}',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.getTextSecondaryColor(context),
+                                            ),
                                           ),
-                                          const SizedBox(height: 4),
-                                          Row(
+                                          const SizedBox(height: 6),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 5,
+                                            crossAxisAlignment: WrapCrossAlignment.center,
                                             children: [
                                               _buildPriorityBadge(req['priority']),
-                                              const SizedBox(width: 6),
                                               _buildOrderSourceBadge(req),
-                                              if (req['queue_position'] != null && req['status'] != 'Completed') ...[
-                                                const SizedBox(width: 8),
+                                              if (req['queue_position'] != null && req['status'] != 'Completed')
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                  decoration: BoxDecoration(color: AppTheme.primaryColor.withOpacity(0.05), borderRadius: BorderRadius.circular(4)),
-                                                  child: Text('Pos #${req['queue_position']}', style: const TextStyle(fontSize: 10, color: AppTheme.primaryColor, fontWeight: FontWeight.bold)),
-                                                ),
-                                              ],
-                                              if (req['scheduled_start_override'] != null && req['status'] != 'Completed') ...[
-                                                const SizedBox(width: 8),
-                                                Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                  decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(4)),
+                                                  decoration: BoxDecoration(
+                                                    color: AppTheme.primaryColor.withOpacity(0.06),
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
                                                   child: Text(
-                                                    'Rescheduled: ${DateFormat('dd-MMM-yyyy').format(DateTime.parse(req['scheduled_start_override']).toLocal())}', 
-                                                    style: TextStyle(fontSize: 10, color: Colors.blue.shade700, fontWeight: FontWeight.bold)
+                                                    'Pos #${req['queue_position']}',
+                                                    style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      color: AppTheme.primaryColor,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
                                                   ),
                                                 ),
-                                              ],
+                                              InkWell(
+                                                onTap: () => _showEditDurationDialog(req),
+                                                borderRadius: BorderRadius.circular(5),
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                                  decoration: BoxDecoration(
+                                                    color: AppTheme.logoRed.withOpacity(0.07),
+                                                    borderRadius: BorderRadius.circular(5),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      const Icon(
+                                                        Icons.timer_outlined,
+                                                        size: 11.5,
+                                                        color: AppTheme.logoRed,
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      Text(
+                                                        'Est: $durationLabel',
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                          color: AppTheme.logoRed,
+                                                          fontWeight: FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      const Icon(
+                                                        Icons.edit_outlined,
+                                                        size: 11,
+                                                        color: AppTheme.logoRed,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                              if (req['scheduled_start_override'] != null &&
+                                                  req['status'] != 'Completed')
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.blue.shade50,
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
+                                                  child: Text(
+                                                    'Rescheduled: ${DateFormat('dd-MMM-yyyy').format(DateTime.parse(req['scheduled_start_override']).toLocal())}',
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      color: Colors.blue.shade700,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
                                             ],
                                           ),
                                         ],
                                       ),
                                     ),
+                                    const SizedBox(width: 12),
                                     Expanded(
                                       flex: 2,
                                       child: Column(
@@ -1133,72 +1423,87 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                         children: [
                                           Text(
                                             req['patient_name'] ?? 'Unknown',
-                                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13.5,
+                                              color: AppTheme.getTextPrimaryColor(context),
+                                            ),
                                           ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: 3),
                                           Text(
                                             req['patient_display_id'] ?? '',
-                                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppTheme.getTextSecondaryColor(context),
+                                            ),
                                           ),
                                         ],
                                       ),
                                     ),
+                                    const SizedBox(width: 12),
                                     Expanded(
+                                      flex: 2,
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          const Text(
-                                            'Ordered:',
-                                            style: TextStyle(fontSize: 9, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600),
+                                          Text(
+                                            'Ordered',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: AppTheme.getTextSecondaryColor(context),
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
+                                          const SizedBox(height: 1),
                                           Text(
                                             formattedDate,
-                                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
-                                          ),
-                                          if (req['status'] != 'Completed' && req['estimated_completion_at'] != null) ...[
-                                            const SizedBox(height: 4),
-                                            const Text(
-                                              'Est Completion:',
-                                              style: TextStyle(fontSize: 9, color: AppTheme.secondaryColor, fontWeight: FontWeight.bold),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppTheme.getTextPrimaryColor(context),
                                             ),
+                                          ),
+                                          if (req['status'] != 'Completed' &&
+                                              req['estimated_completion_at'] != null) ...[
+                                            const SizedBox(height: 6),
+                                            const Text(
+                                              'Est. Completion',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                color: AppTheme.secondaryColor,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 1),
                                             Text(
                                               _formatDate(req['estimated_completion_at']),
-                                              style: const TextStyle(fontSize: 11, color: AppTheme.secondaryColor, fontWeight: FontWeight.bold),
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: AppTheme.secondaryColor,
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                             ),
                                           ],
                                         ],
                                       ),
                                     ),
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2.0),
-                                      child: _buildStatusBadge(req['status']),
+                                    const SizedBox(width: 12),
+                                    SizedBox(
+                                      width: 136,
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: _buildStatusBadge(req['status']),
+                                      ),
                                     ),
                                     const SizedBox(width: 12),
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2.0),
-                                      child: OutlinedButton(
-                                        onPressed: () {
-                                          if (req['status'] == 'Pending') {
-                                            _updateStatus(req['id'], 'Sample Collected');
-                                          } else if (req['status'] == 'Sample Collected') {
-                                            _showResultsEntryDialog(req);
-                                          } else {
-                                            _selectedIndex = 2; // Move to Completed
-                                            setState(() {});
-                                          }
-                                        },
-                                        style: OutlinedButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                          side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.5)),
-                                        ),
-                                        child: Text(
-                                          req['status'] == 'Pending'
-                                              ? 'Collect Sample'
-                                              : req['status'] == 'Sample Collected'
-                                                  ? 'Enter Results'
-                                                  : 'View',
-                                          style: const TextStyle(fontSize: 11),
-                                        ),
+                                    SizedBox(
+                                      width: 122,
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: buildActionBtn(),
                                       ),
                                     ),
                                   ],
@@ -1206,6 +1511,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               );
                             },
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -1593,389 +1899,525 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
   Widget _buildPendingRequestCard(Map<String, dynamic> req, bool isMobile) {
     final orderedDate = _formatDate(req['created_at']);
     final isSampleCollected = req['status'] == 'Sample Collected';
+    final rawTat = req['target_tat_minutes'];
+    final tatMinutes = rawTat is int ? rawTat : int.tryParse(rawTat?.toString() ?? '') ?? 0;
+    final durationLabel = rawTat != null ? _formatDuration(tatMinutes) : 'Not Set';
+    final currentPriority = (req['priority'] ?? 'Normal').toString();
+
+    Widget buildInfoTile(IconData icon, String label, String value, {Color? valueColor}) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13.5, color: valueColor ?? AppTheme.getTextSecondaryColor(context)),
+          const SizedBox(width: 5),
+          Flexible(
+            child: RichText(
+              text: TextSpan(
+                style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
+                children: [
+                  TextSpan(text: '$label: ', style: const TextStyle(fontWeight: FontWeight.w500)),
+                  TextSpan(
+                    text: value,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: valueColor ?? AppTheme.getTextPrimaryColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget buildDurationPill() {
+      return InkWell(
+        onTap: () => _showEditDurationDialog(req),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppTheme.logoRed.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: AppTheme.logoRed.withOpacity(0.2)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.timer_outlined, size: 13, color: AppTheme.logoRed),
+              const SizedBox(width: 4),
+              Text(
+                'Est. Duration: $durationLabel',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppTheme.logoRed,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 5),
+              const Icon(Icons.edit_outlined, size: 12, color: AppTheme.logoRed),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final patientPanel = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withOpacity(0.025),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.getBorderColor(context).withOpacity(0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.person_outline, size: 14, color: AppTheme.getTextSecondaryColor(context)),
+              const SizedBox(width: 6),
+              Text(
+                'PATIENT DETAILS',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: AppTheme.getTextSecondaryColor(context),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            req['patient_name'] ?? 'Unknown',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${req['patient_display_id'] ?? '--'} • ${req['patient_gender'] ?? '--'} • ${req['patient_age'] ?? '--'} years',
+            style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
+          ),
+        ],
+      ),
+    );
+
+    final clinicalPanel = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withOpacity(0.025),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.getBorderColor(context).withOpacity(0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.medical_information_outlined,
+                size: 14,
+                color: AppTheme.getTextSecondaryColor(context),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'CLINICAL INDICATION',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: AppTheme.getTextSecondaryColor(context),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Diagnosis: ${req['diagnosis'] ?? 'N/A'}',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.getTextPrimaryColor(context),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Symptoms: ${req['symptoms'] ?? 'N/A'}',
+            style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+
+    final prioritySelector = PopupMenuButton<String>(
+      initialValue: ['Normal', 'Urgent', 'Emergency'].contains(currentPriority) ? currentPriority : 'Normal',
+      tooltip: 'Change priority',
+      onSelected: (newPriority) async {
+        if (newPriority == currentPriority) return;
+        try {
+          await _labController.updateLabRequest(
+            id: req['id'],
+            status: req['status'],
+            priority: newPriority,
+          );
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Priority updated to $newPriority'), backgroundColor: Colors.green),
+          );
+          _fetchData();
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          );
+        }
+      },
+      itemBuilder: (ctx) => ['Normal', 'Urgent', 'Emergency']
+          .map(
+            (val) => PopupMenuItem<String>(
+              value: val,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.circle,
+                    size: 9,
+                    color: val == 'Emergency'
+                        ? AppTheme.logoRed
+                        : val == 'Urgent'
+                            ? Colors.orange.shade700
+                            : Colors.green.shade700,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    val,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: val == currentPriority ? FontWeight.bold : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.getCardColor(context),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppTheme.getBorderColor(context)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Priority: ',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.getTextSecondaryColor(context),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(
+              currentPriority,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: AppTheme.primaryColor),
+          ],
+        ),
+      ),
+    );
+
+    final delayButton = OutlinedButton.icon(
+      onPressed: () => _showDelayDialog(req),
+      icon: const Icon(Icons.pause_circle_outline, size: 15, color: AppTheme.logoRed),
+      label: const Text(
+        'Delay / Log Issue',
+        style: TextStyle(color: AppTheme.logoRed, fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+        minimumSize: const Size(0, 34),
+        maximumSize: const Size(200, 34),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        side: BorderSide(color: AppTheme.logoRed.withOpacity(0.35)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    );
+
+    final rescheduleButton = OutlinedButton.icon(
+      onPressed: () => _showRescheduleDialog(req),
+      icon: const Icon(Icons.calendar_today_outlined, size: 14, color: AppTheme.primaryColor),
+      label: const Text(
+        'Reschedule',
+        style: TextStyle(color: AppTheme.primaryColor, fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+        minimumSize: const Size(0, 34),
+        maximumSize: const Size(180, 34),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.35)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    );
+
+    final primaryActionButton = !isSampleCollected
+        ? ElevatedButton.icon(
+            onPressed: () => _updateStatus(req['id'], 'Sample Collected'),
+            icon: const Icon(Icons.biotech, size: 16, color: Colors.white),
+            label: const Text(
+              'Record Sample Collection',
+              style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.secondaryColor,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
+              minimumSize: const Size(0, 38),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          )
+        : ElevatedButton.icon(
+            onPressed: () => _showResultsEntryDialog(req),
+            icon: const Icon(Icons.edit_note, size: 18, color: Colors.white),
+            label: const Text(
+              'Enter Lab Results',
+              style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryColor,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
+              minimumSize: const Size(0, 38),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: EdgeInsets.all(isMobile ? 16 : 20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderColor.withOpacity(0.5)),
+        color: AppTheme.getCardColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.getBorderColor(context).withOpacity(0.6)),
         boxShadow: AppTheme.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.science_outlined, size: 20, color: AppTheme.primaryColor),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       req['test_name'] ?? 'Lab Test',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor,
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    Row(
+                    const SizedBox(height: 3),
+                    Text(
+                      'Requested by Dr. ${req['doctor_name'] ?? '--'}',
+                      style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(context)),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            'Estimated Result Duration: ${req['target_tat_minutes'] != null ? _formatDuration(req['target_tat_minutes'] is int ? req['target_tat_minutes'] as int : int.tryParse(req['target_tat_minutes']?.toString() ?? '') ?? 0) : 'Not Set'}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.logoRed,
-                              fontWeight: FontWeight.bold,
+                        _buildPriorityBadge(req['priority']),
+                        _buildOrderSourceBadge(req),
+                        _buildInlineSampleBarcodeButton(req),
+                        buildDurationPill(),
+                        if (req['schedule_status'] != null && req['schedule_status'] != 'Scheduled')
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: req['schedule_status'] == 'Waiting for Technician'
+                                  ? Colors.purple.shade50
+                                  : Colors.teal.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              req['schedule_status'],
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: req['schedule_status'] == 'Waiting for Technician'
+                                    ? Colors.purple.shade800
+                                    : Colors.teal.shade800,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        InkWell(
-                          onTap: () => _showEditDurationDialog(req),
-                          child: const Icon(
-                            Icons.edit,
-                            size: 14,
-                            color: AppTheme.logoRed,
+                        if (req['delay_reason'] != null && req['delay_reason'].toString().isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.warning_amber_rounded, size: 12, color: Colors.red),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    'Delayed: ${req['delay_reason']}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.red,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               _buildStatusBadge(req['status']),
             ],
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              Text(
-                'Order Placement: $orderedDate',
-                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-              ),
-              if (req['queue_position'] != null)
-                Text(
-                  '• Queue Position: #${req['queue_position']}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.primaryColor, fontWeight: FontWeight.bold),
-                ),
-              if (req['estimated_completion_at'] != null)
-                Text(
-                  '• Est Completion: ${_formatDate(req['estimated_completion_at'])}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.secondaryColor, fontWeight: FontWeight.bold),
-                ),
-              if (req['scheduled_start_override'] != null)
-                Text(
-                  '• Rescheduled: ${DateFormat('dd-MMM-yyyy').format(DateTime.parse(req['scheduled_start_override']).toLocal())}',
-                  style: const TextStyle(fontSize: 12, color: Colors.blue, fontWeight: FontWeight.bold),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              if (req['technician_name'] != null)
-                Text(
-                  'Staff: ${req['technician_name']}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textPrimaryColor, fontWeight: FontWeight.w600),
-                ),
-              if (req['machine_name'] != null)
-                Text(
-                  '• Machine: ${req['machine_name']}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textPrimaryColor, fontWeight: FontWeight.w600),
-                ),
-              if (req['schedule_status'] != null && req['schedule_status'] != 'Scheduled')
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: req['schedule_status'] == 'Waiting for Technician' ? Colors.purple.shade50 : Colors.teal.shade50,
-                    borderRadius: BorderRadius.circular(4),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryColor.withOpacity(0.03),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppTheme.getBorderColor(context).withOpacity(0.45)),
+            ),
+            child: Wrap(
+              spacing: 18,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                buildInfoTile(Icons.schedule_outlined, 'Placed', orderedDate),
+                if (req['queue_position'] != null)
+                  buildInfoTile(
+                    Icons.format_list_numbered_rounded,
+                    'Queue Position',
+                    '#${req['queue_position']}',
+                    valueColor: AppTheme.primaryColor,
                   ),
-                  child: Text(
-                    req['schedule_status'],
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: req['schedule_status'] == 'Waiting for Technician' ? Colors.purple.shade800 : Colors.teal.shade800,
-                      fontWeight: FontWeight.bold,
-                    ),
+                if (req['estimated_completion_at'] != null)
+                  buildInfoTile(
+                    Icons.event_available_outlined,
+                    'Est. Completion',
+                    _formatDate(req['estimated_completion_at']),
+                    valueColor: AppTheme.secondaryColor,
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Requested by Dr. ${req['doctor_name']}',
-                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-              ),
-              _buildPriorityBadge(req['priority']),
-              _buildOrderSourceBadge(req),
-              if (req['delay_reason'] != null && req['delay_reason'].toString().isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(4)),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.warning, size: 10, color: Colors.red),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text('Delayed: ${req['delay_reason']}', style: const TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.w600)),
-                      ),
-                    ],
+                if (req['scheduled_start_override'] != null)
+                  buildInfoTile(
+                    Icons.event_repeat_outlined,
+                    'Rescheduled',
+                    DateFormat('dd-MMM-yyyy')
+                        .format(DateTime.parse(req['scheduled_start_override']).toLocal()),
+                    valueColor: Colors.blue.shade700,
                   ),
-                ),
-            ],
+                if (req['technician_name'] != null)
+                  buildInfoTile(Icons.badge_outlined, 'Staff', '${req['technician_name']}'),
+                if (req['machine_name'] != null)
+                  buildInfoTile(
+                    Icons.precision_manufacturing_outlined,
+                    'Machine',
+                    '${req['machine_name']}',
+                  ),
+              ],
+            ),
           ),
-          const Divider(height: 24),
+          const SizedBox(height: 12),
           if (isMobile)
             Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('PATIENT DETAILS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
-                    const SizedBox(height: 4),
-                    Text(req['patient_name'] ?? 'Unknown', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${req['patient_display_id']} • ${req['patient_gender']} • ${req['patient_age']} years',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('CLINICAL INDICATION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
-                    const SizedBox(height: 4),
-                    Text('Diagnosis: ${req['diagnosis'] ?? 'N/A'}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Symptoms: ${req['symptoms'] ?? 'N/A'}',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
+                patientPanel,
+                const SizedBox(height: 10),
+                clinicalPanel,
               ],
             )
           else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Patient profile
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('PATIENT DETAILS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
-                      const SizedBox(height: 6),
-                      Text(req['patient_name'] ?? 'Unknown', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${req['patient_display_id']} • ${req['patient_gender']} • ${req['patient_age']} years',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                      ),
-                    ],
-                  ),
-                ),
-                // Symptoms & Diagnosis
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('CLINICAL INDICATION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
-                      const SizedBox(height: 6),
-                      Text('Diagnosis: ${req['diagnosis'] ?? 'N/A'}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Symptoms: ${req['symptoms'] ?? 'N/A'}',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: patientPanel),
+                  const SizedBox(width: 12),
+                  Expanded(child: clinicalPanel),
+                ],
+              ),
             ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: AppTheme.getBorderColor(context).withOpacity(0.55)),
+          const SizedBox(height: 12),
           if (isMobile) ...[
             Wrap(
               spacing: 8,
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Priority: ', style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.bold)),
-                    const SizedBox(width: 4),
-                    DropdownButton<String>(
-                      value: req['priority'] ?? 'Normal',
-                      underline: const SizedBox(),
-                      items: ['Normal', 'Urgent', 'Emergency'].map((String val) {
-                        return DropdownMenuItem<String>(
-                          value: val,
-                          child: Text(val, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
-                        );
-                      }).toList(),
-                      onChanged: (newPriority) async {
-                        if (newPriority != null) {
-                          try {
-                            await _labController.updateLabRequest(
-                              id: req['id'],
-                              status: req['status'],
-                              priority: newPriority,
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Priority updated to $newPriority'), backgroundColor: Colors.green),
-                            );
-                            _fetchData();
-                          } catch (e) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                  ],
-                ),
-                TextButton.icon(
-                  onPressed: () => _showDelayDialog(req),
-                  icon: const Icon(Icons.pause_circle_outline, size: 16, color: AppTheme.logoRed),
-                  label: const Text('Delay / Log Issue', style: TextStyle(color: AppTheme.logoRed, fontSize: 12)),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _showRescheduleDialog(req),
-                  icon: const Icon(Icons.calendar_today, size: 14, color: AppTheme.primaryColor),
-                  label: const Text('Reschedule', style: TextStyle(color: AppTheme.primaryColor, fontSize: 12)),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
+                prioritySelector,
+                delayButton,
+                rescheduleButton,
               ],
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: !isSampleCollected
-                  ? ElevatedButton.icon(
-                      onPressed: () => _updateStatus(req['id'], 'Sample Collected'),
-                      icon: const Icon(Icons.biotech, size: 16, color: Colors.white),
-                      label: const Text('Record Sample Collection', style: TextStyle(color: Colors.white)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.secondaryColor,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                    )
-                  : ElevatedButton.icon(
-                      onPressed: () => _showResultsEntryDialog(req),
-                      icon: const Icon(Icons.edit_note, size: 16, color: Colors.white),
-                      label: const Text('Enter Lab Results', style: TextStyle(color: Colors.white)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.logoRed,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                    ),
-            ),
-          ] else ...[
+            SizedBox(width: double.infinity, child: primaryActionButton),
+          ] else
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    const Text('Priority: ', style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.bold)),
-                    const SizedBox(width: 4),
-                    DropdownButton<String>(
-                      value: req['priority'] ?? 'Normal',
-                      underline: const SizedBox(),
-                      items: ['Normal', 'Urgent', 'Emergency'].map((String val) {
-                        return DropdownMenuItem<String>(
-                          value: val,
-                          child: Text(val, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
-                        );
-                      }).toList(),
-                      onChanged: (newPriority) async {
-                        if (newPriority != null) {
-                          try {
-                            await _labController.updateLabRequest(
-                              id: req['id'],
-                              status: req['status'],
-                              priority: newPriority,
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Priority updated to $newPriority'), backgroundColor: Colors.green),
-                            );
-                            _fetchData();
-                          } catch (e) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                    const SizedBox(width: 16),
-                    TextButton.icon(
-                      onPressed: () => _showDelayDialog(req),
-                      icon: const Icon(Icons.pause_circle_outline, size: 16, color: AppTheme.logoRed),
-                      label: const Text('Delay / Log Issue', style: TextStyle(color: AppTheme.logoRed, fontSize: 12)),
-                    ),
-                    const SizedBox(width: 16),
-                    TextButton.icon(
-                      onPressed: () => _showRescheduleDialog(req),
-                      icon: const Icon(Icons.calendar_today, size: 14, color: AppTheme.primaryColor),
-                      label: const Text('Reschedule', style: TextStyle(color: AppTheme.primaryColor, fontSize: 12)),
-                    ),
-                  ],
-                ),
-                if (!isSampleCollected)
-                  ElevatedButton.icon(
-                    onPressed: () => _updateStatus(req['id'], 'Sample Collected'),
-                    icon: const Icon(Icons.biotech, size: 16, color: Colors.white),
-                    label: const Text('Record Sample Collection', style: TextStyle(color: Colors.white)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.secondaryColor,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    ),
-                  )
-                else
-                  ElevatedButton.icon(
-                    onPressed: () => _showResultsEntryDialog(req),
-                    icon: const Icon(Icons.edit_note, size: 16, color: Colors.white),
-                    label: const Text('Enter Lab Results', style: TextStyle(color: Colors.white)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.logoRed,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                    ),
+                Flexible(
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      prioritySelector,
+                      delayButton,
+                      rescheduleButton,
+                    ],
                   ),
+                ),
+                const SizedBox(width: 12),
+                primaryActionButton,
               ],
             ),
-          ],
         ],
       ),
     );
@@ -2000,15 +2442,17 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.borderColor.withOpacity(0.6)),
+        border: Border.all(color: AppTheme.borderColor.withValues(alpha: 0.6)),
         boxShadow: AppTheme.cardShadow,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
           tilePadding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: 8),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2061,7 +2505,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                     '• Actual TAT: ${req['actual_tat_minutes']} mins',
                     style: const TextStyle(fontSize: 12, color: AppTheme.primaryColor, fontWeight: FontWeight.bold),
                   ),
-                if (req['completion_status'] != null)
+                  _buildPriorityBadge(req['priority']),
+                  _buildOrderSourceBadge(req),
+                  _buildInlineSampleBarcodeButton(req),
+                  if (req['completion_status'] != null)
                   _buildCompletionStatusBadge(req['completion_status']),
               ],
             ),
@@ -2319,44 +2766,111 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
               ),
               const SizedBox(height: 16),
             ],
-            if (req['attachment_url'] != null && req['attachment_url'].toString().isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
+            Builder(
+              builder: (ctx) {
+                final rawAttachment = (req['attachment_url'] ?? '').toString().trim();
+                final isRealUrl = _isRealAttachmentUrl(rawAttachment);
+                final effectiveUrl = isRealUrl
+                    ? rawAttachment
+                    : '${ApiEndpoints.baseUrl}/lab/requests/${req['id']}/pdf';
+                final isAutoPdf = !isRealUrl ||
+                    rawAttachment.contains('/lab_reports/lab_report_') ||
+                    rawAttachment.toLowerCase().endsWith('/pdf');
+                final isImage = isRealUrl && _isImageAttachment(rawAttachment);
+                final displayName = isRealUrl
+                    ? _extractAttachmentFileName(rawAttachment, fallbackReq: req)
+                    : 'Lab_Report_${req['id']}.pdf';
+
+                return InkWell(
+                  onTap: () => showDocumentViewer(
+                    context,
+                    effectiveUrl,
+                    '${req['test_name'] ?? 'Lab'} Report',
+                    fileName: displayName,
+                  ),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.borderColor),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppTheme.logoRed.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppTheme.primaryColor.withOpacity(0.35),
                       ),
-                      child: const Icon(Icons.picture_as_pdf_rounded, size: 18, color: AppTheme.logoRed),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Reference Report File', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.bold)),
-                          Text(
-                            req['attachment_url'],
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimaryColor),
-                            overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: (isImage ? AppTheme.primaryColor : AppTheme.logoRed)
+                                .withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                        ],
-                      ),
+                          child: Icon(
+                            isImage ? Icons.image_outlined : Icons.picture_as_pdf_rounded,
+                            size: 18,
+                            color: isImage ? AppTheme.primaryColor : AppTheme.logoRed,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAutoPdf
+                                    ? 'Auto-Generated Report PDF'
+                                    : 'Uploaded Report Document',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textSecondaryColor,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                displayName,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textPrimaryColor,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => showDocumentViewer(
+                            context,
+                            effectiveUrl,
+                            '${req['test_name'] ?? 'Lab'} Report',
+                            fileName: displayName,
+                          ),
+                          icon: const Icon(Icons.visibility_outlined, size: 15),
+                          label: Text(
+                            isImage ? 'View File' : 'View PDF',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.45)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                );
+              },
+            ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -2390,22 +2904,32 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       ),
                     ),
                     const SizedBox(width: 24),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.fullname ?? 'Lab Technician',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.role ?? 'Lab Technician',
-                          style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.fullname ?? 'Lab Technician',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user?.role ?? 'Lab Technician',
+                            style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 32),
                 const Divider(),
                 const SizedBox(height: 24),
@@ -2947,30 +3471,31 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
       }
     }
 
-    final isXrayOrImage = testName.toString().toLowerCase().contains('x-ray') ||
-        testName.toString().toLowerCase().contains('xray') ||
-        testName.toString().toLowerCase().contains('ultrasound') ||
-        testName.toString().toLowerCase().contains('mri') ||
-        testName.toString().toLowerCase().contains('scan') ||
-        testName.toString().toLowerCase().contains('image') ||
-        testName.toString().toLowerCase().contains('usg');
+    final rawExistingAttachment = req['attachment_url']?.toString().trim() ?? '';
+    final isExistingAutoPdf = rawExistingAttachment.contains('/lab_reports/lab_report_') ||
+        rawExistingAttachment.toLowerCase().endsWith('/pdf');
+    String uploadedAttachmentUrl =
+        (_isRealAttachmentUrl(rawExistingAttachment) && !isExistingAutoPdf)
+            ? rawExistingAttachment
+            : '';
+    final String initialAttachmentUrl = uploadedAttachmentUrl;
+    List<int>? selectedFileBytes;
+    String? selectedFileName;
+    String? selectedFileSize;
+    bool isSubmitting = false;
+    bool isPreviewingPdf = false;
 
     final remarksController = TextEditingController(text: req['remarks'] ?? '');
-    final attachmentController = TextEditingController(
-      text: (req['attachment_url'] != null && req['attachment_url'].toString().isNotEmpty)
-          ? req['attachment_url']
-          : 'report_${req['patient_display_id'] ?? 'SPMC'}_${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}.${isXrayOrImage ? 'png' : 'pdf'}'
-    );
     final formKey = GlobalKey<FormState>();
     final machineName = _getMachineName(testName);
     int machineFetchCount = 0;
     bool isMachineFetching = false;
     final initialResultsSnapshot = jsonEncode(initialFields);
     final initialRemarks = remarksController.text;
-    final initialAttachment = attachmentController.text;
     bool isDirty() {
       return remarksController.text != initialRemarks ||
-          attachmentController.text != initialAttachment ||
+          uploadedAttachmentUrl != initialAttachmentUrl ||
+          selectedFileBytes != null ||
           jsonEncode(initialFields) != initialResultsSnapshot;
     }
 
@@ -3060,14 +3585,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                   });
                                   await Future.delayed(const Duration(seconds: 1));
                                   _simulateMachineFetch(initialFields);
-                                  if (isXrayOrImage) {
-                                    if (testName.toString().toLowerCase().contains('ultrasound') ||
-                                        testName.toString().toLowerCase().contains('usg')) {
-                                      attachmentController.text = 'ultrasound.png';
-                                    } else {
-                                      attachmentController.text = 'chest_xray.png';
-                                    }
-                                  }
                                   setDialogState(() {
                                     machineFetchCount++;
                                     isMachineFetching = false;
@@ -3356,9 +3873,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                           label: const Text('Add Test Parameter Row'),
                         ),
                         const SizedBox(height: 24),
-                        const Text('REMARKS & FILE REFERENCE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                        const Text(
+                          'REMARKS & REPORT DOCUMENT',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
+                        ),
                         const SizedBox(height: 12),
-                         TextFormField(
+                        TextFormField(
                           controller: remarksController,
                           maxLines: 2,
                           maxLength: 250,
@@ -3372,18 +3892,319 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        TextFormField(
-                          controller: attachmentController,
-                          maxLength: 100,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            labelText: 'Attach Report Document (File Name)',
-                            filled: true,
-                            fillColor: AppTheme.backgroundColor,
-                            border: const OutlineInputBorder(borderSide: BorderSide.none),
-                            prefixIcon: const Icon(Icons.attach_file, size: 16),
-                            counterText: '',
-                          ),
+                        Builder(
+                          builder: (_) {
+                            Future<void> pickReportFile() async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                final result = await FilePicker.platform.pickFiles(
+                                  type: FileType.custom,
+                                  allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+                                  withData: true,
+                                );
+                                if (result == null || result.files.isEmpty) return;
+                                final picked = result.files.first;
+                                final ext = (picked.extension ?? picked.name.split('.').last).toLowerCase();
+                                if (!['pdf', 'jpg', 'jpeg', 'png'].contains(ext)) {
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Only PDF, JPG, JPEG, and PNG files are supported.'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                final bytes = picked.bytes;
+                                if (bytes == null || bytes.isEmpty) {
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Unable to read selected file bytes.'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (bytes.length > 10 * 1024 * 1024) {
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text('File exceeds 10 MB limit. Please select a smaller file.'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setDialogState(() {
+                                  selectedFileBytes = bytes;
+                                  selectedFileName = picked.name;
+                                  selectedFileSize = _formatUploadFileSize(bytes.length);
+                                });
+                              } catch (e) {
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text('Error selecting file: $e'),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            }
+
+                            final hasLocalFile = selectedFileBytes != null && selectedFileName != null;
+                            final hasSavedFile = !hasLocalFile && uploadedAttachmentUrl.isNotEmpty;
+                            final activeName = hasLocalFile
+                                ? selectedFileName!
+                                : (hasSavedFile ? _extractAttachmentFileName(uploadedAttachmentUrl) : '');
+                            final isImg = _isImageAttachment(activeName);
+
+                              Future<void> previewAutoPdf() async {
+                                if (isPreviewingPdf || isSubmitting) return;
+                                final messenger = ScaffoldMessenger.of(context);
+                                setDialogState(() => isPreviewingPdf = true);
+                                try {
+                                  final currentUser = Provider.of<AuthProvider>(context, listen: false).user;
+                                  final pdfBytes = await _labController.previewLabReportPdf(
+                                    id: req['id'],
+                                    resultDetails: initialFields,
+                                    remarks: remarksController.text.trim(),
+                                    processedByName: currentUser?.fullname,
+                                  );
+                                  if (!context.mounted) return;
+                                  final previewName =
+                                      '${(req['test_name'] ?? 'Lab').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}_Report_${req['id']}.pdf';
+                                  showDocumentViewer(
+                                    context,
+                                    '',
+                                    '${req['test_name'] ?? 'Lab'} Report Preview',
+                                    bytes: pdfBytes,
+                                    fileName: previewName,
+                                  );
+                                } catch (e) {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text('Error generating PDF preview: $e'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                } finally {
+                                  if (context.mounted) {
+                                    setDialogState(() => isPreviewingPdf = false);
+                                  }
+                                }
+                              }
+
+                              final viewPdfButton = OutlinedButton.icon(
+                                onPressed: (isSubmitting || isPreviewingPdf) ? null : previewAutoPdf,
+                                icon: isPreviewingPdf
+                                    ? const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.visibility_outlined, size: 15),
+                                label: Text(
+                                  isPreviewingPdf ? 'Generating...' : 'View PDF',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.primaryColor,
+                                  backgroundColor: AppTheme.primaryColor.withOpacity(0.06),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                  minimumSize: const Size(0, 34),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.5)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              );
+
+                              final customFileButton = OutlinedButton.icon(
+                                onPressed: isSubmitting ? null : pickReportFile,
+                                icon: const Icon(Icons.attach_file, size: 14),
+                                label: const Text(
+                                  'Custom File',
+                                  style: TextStyle(fontSize: 11.5),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                                  minimumSize: const Size(0, 34),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.4)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              );
+
+                              return Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppTheme.backgroundColor,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: (hasLocalFile || hasSavedFile)
+                                      ? AppTheme.primaryColor.withOpacity(0.45)
+                                      : AppTheme.borderColor,
+                                ),
+                              ),
+                              child: (!hasLocalFile && !hasSavedFile)
+                                  ? Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.primaryColor.withOpacity(0.1),
+                                                borderRadius: BorderRadius.circular(8),
+                                              ),
+                                              child: const Icon(
+                                                Icons.picture_as_pdf_rounded,
+                                                color: AppTheme.primaryColor,
+                                                size: 20,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            const Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    'Auto-Generate Lab Report PDF',
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: AppTheme.textPrimaryColor,
+                                                    ),
+                                                  ),
+                                                  SizedBox(height: 2),
+                                                  Text(
+                                                    'A formatted hospital PDF will be created automatically from the entered test values on submit.',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: AppTheme.textSecondaryColor,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (!isMobile) ...[
+                                              const SizedBox(width: 10),
+                                              viewPdfButton,
+                                              const SizedBox(width: 8),
+                                              customFileButton,
+                                            ],
+                                          ],
+                                        ),
+                                        if (isMobile) ...[
+                                          const SizedBox(height: 10),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 8,
+                                            children: [viewPdfButton, customFileButton],
+                                          ),
+                                        ],
+                                      ],
+                                    )
+                                  : Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(9),
+                                          decoration: BoxDecoration(
+                                            color: (isImg ? AppTheme.primaryColor : AppTheme.logoRed)
+                                                .withOpacity(0.1),
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Icon(
+                                            isImg ? Icons.image_outlined : Icons.picture_as_pdf_rounded,
+                                            color: isImg ? AppTheme.primaryColor : AppTheme.logoRed,
+                                            size: 20,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                activeName,
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppTheme.textPrimaryColor,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                hasLocalFile
+                                                    ? '${selectedFileSize ?? ''} • Ready to upload'
+                                                    : 'Uploaded report file',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: hasLocalFile
+                                                      ? AppTheme.primaryColor
+                                                      : Colors.green.shade700,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        TextButton.icon(
+                                          onPressed: () {
+                                            if (hasLocalFile) {
+                                              showDocumentViewer(
+                                                context,
+                                                '',
+                                                activeName,
+                                                bytes: selectedFileBytes,
+                                                fileName: activeName,
+                                              );
+                                            } else {
+                                              showDocumentViewer(
+                                                context,
+                                                uploadedAttachmentUrl,
+                                                '${req['test_name'] ?? 'Lab'} Report',
+                                                fileName: activeName,
+                                              );
+                                            }
+                                          },
+                                          icon: const Icon(Icons.visibility_outlined, size: 15),
+                                          label: const Text('Preview', style: TextStyle(fontSize: 12)),
+                                          style: TextButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            minimumSize: Size.zero,
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Replace file',
+                                          icon: const Icon(Icons.swap_horiz, size: 18, color: AppTheme.primaryColor),
+                                          onPressed: isSubmitting ? null : pickReportFile,
+                                          padding: const EdgeInsets.all(6),
+                                          constraints: const BoxConstraints(),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Remove file',
+                                          icon: const Icon(Icons.close, size: 18, color: AppTheme.dangerColor),
+                                          onPressed: isSubmitting
+                                              ? null
+                                              : () {
+                                                  setDialogState(() {
+                                                    selectedFileBytes = null;
+                                                    selectedFileName = null;
+                                                    selectedFileSize = null;
+                                                    uploadedAttachmentUrl = '';
+                                                  });
+                                                },
+                                          padding: const EdgeInsets.all(6),
+                                          constraints: const BoxConstraints(),
+                                        ),
+                                      ],
+                                    ),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -3392,13 +4213,15 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
               ),
               actions: [
                 OutlinedButton(
-                  onPressed: () => DiscardDialogHelper.handleCancelOrDismiss(ctx, isDirty: isDirty()),
+                  onPressed: isSubmitting
+                      ? null
+                      : () => DiscardDialogHelper.handleCancelOrDismiss(ctx, isDirty: isDirty()),
                   style: AppTheme.cancelButton,
                   child: const Text('Cancel'),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.logoRed,
+                    backgroundColor: AppTheme.primaryColor,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                     shape: RoundedRectangleBorder(
@@ -3410,33 +4233,62 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  onPressed: () async {
-                    if (!formKey.currentState!.validate()) return;
-                    final navigator = Navigator.of(ctx);
-                    final messenger = ScaffoldMessenger.of(context);
-                    final user = Provider.of<AuthProvider>(context, listen: false).user;
-                    
-                    try {
-                      await _labController.updateLabRequest(
-                        id: req['id'],
-                        status: 'Completed',
-                        resultDetails: initialFields,
-                        remarks: remarksController.text.trim(),
-                        attachmentUrl: attachmentController.text.trim(),
-                        processedBy: user?.id,
-                      );
-                      navigator.pop();
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('Lab results saved and completed successfully'), backgroundColor: Colors.green),
-                      );
-                      _fetchData();
-                    } catch (e) {
-                      messenger.showSnackBar(
-                        SnackBar(content: Text('Error saving results: $e'), backgroundColor: Colors.red),
-                      );
-                    }
-                  },
-                  child: const Text('Submit Lab Report', style: TextStyle(color: Colors.white)),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          final navigator = Navigator.of(ctx);
+                          final messenger = ScaffoldMessenger.of(context);
+                          final user = Provider.of<AuthProvider>(context, listen: false).user;
+
+                          setDialogState(() => isSubmitting = true);
+                          try {
+                            String finalAttachmentUrl = uploadedAttachmentUrl;
+                            if (selectedFileBytes != null && selectedFileName != null) {
+                              final uploadedUrl = await MediaService.uploadToCloudinary(
+                                fileBytes: selectedFileBytes!,
+                                fileName: selectedFileName!,
+                                folder: 'lab_reports',
+                              );
+                              if (uploadedUrl == null || uploadedUrl.trim().isEmpty) {
+                                throw Exception('Upload succeeded without returning a file URL');
+                              }
+                              finalAttachmentUrl = uploadedUrl.trim();
+                            }
+
+                            await _labController.updateLabRequest(
+                              id: req['id'],
+                              status: 'Completed',
+                              resultDetails: initialFields,
+                              remarks: remarksController.text.trim(),
+                              attachmentUrl: finalAttachmentUrl,
+                              processedBy: user?.id,
+                            );
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('Lab results saved and completed successfully'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                            _fetchData();
+                          } catch (e) {
+                            setDialogState(() => isSubmitting = false);
+                            messenger.showSnackBar(
+                              SnackBar(content: Text('Error saving results: $e'), backgroundColor: Colors.red),
+                            );
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Text('Submit Lab Report', style: TextStyle(color: Colors.white)),
                 ),
               ],
             ),
@@ -3445,6 +4297,49 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
       );
     },
   );
+  }
+
+  bool _isRealAttachmentUrl(String? raw) {
+    final lower = (raw ?? '').trim().toLowerCase();
+    return lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('/assets/') ||
+        lower.startsWith('/api/') ||
+        lower.startsWith('data:');
+  }
+
+  bool _isImageAttachment(String? raw) {
+    final target = (raw ?? '').trim().split('?').first.toLowerCase();
+    return target.endsWith('.jpg') ||
+        target.endsWith('.jpeg') ||
+        target.endsWith('.png') ||
+        target.endsWith('.gif') ||
+        target.endsWith('.webp');
+  }
+
+  String _extractAttachmentFileName(String raw, {Map<String, dynamic>? fallbackReq}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    String name = (uri != null && uri.pathSegments.isNotEmpty)
+        ? uri.pathSegments.last
+        : trimmed;
+    if (name.toLowerCase() == 'pdf') {
+      final safeTest = (fallbackReq?['test_name'] ?? 'Lab')
+          .toString()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      return '${safeTest}_Report_${fallbackReq?['id'] ?? ''}.pdf';
+    }
+    try {
+      name = Uri.decodeComponent(name);
+    } catch (_) {}
+    return name.replaceFirst(RegExp(r'^\d{10,}_'), '');
+  }
+
+  String _formatUploadFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   bool _isNumericField(String parameterName) {
@@ -3857,5 +4752,1460 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
       default:
         return Colors.grey;
     }
+  }
+
+  // ===========================================================================
+  // SAMPLE TRACKING & BARCODE WORKFLOW
+  // ===========================================================================
+
+  static const List<String> _sampleTrackingStages = [
+    'Ordered',
+    'Barcode Generated',
+    'Collected',
+    'In Transit',
+    'Received in Lab',
+    'Processing',
+    'Completed',
+    'Rejected',
+  ];
+
+  void _replaceLabRequestInList(Map<String, dynamic> updated) {
+    final targetId = updated['id'];
+    if (targetId == null) return;
+    setState(() {
+      final idx = _labRequests.indexWhere((r) => r['id'] == targetId);
+      if (idx >= 0) {
+        _labRequests[idx] = updated;
+      } else {
+        _labRequests.insert(0, updated);
+      }
+      _selectedSampleId = targetId is int ? targetId : int.tryParse(targetId.toString());
+    });
+  }
+
+  Future<void> _openOrGenerateSampleBarcode(
+    Map<String, dynamic> req, {
+    bool regenerate = false,
+  }) async {
+    final existingBarcode = (req['sample_barcode'] ?? '').toString().trim();
+    if (existingBarcode.isNotEmpty && !regenerate) {
+      await SampleBarcodeLabelDialog.show(
+        context,
+        sample: req,
+        onRegenerate: () => _openOrGenerateSampleBarcode(req, regenerate: true),
+      );
+      return;
+    }
+
+    final reqId = req['id'] is int ? req['id'] as int : int.tryParse(req['id']?.toString() ?? '');
+    if (reqId == null) return;
+
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    setState(() => _isMutatingSample = true);
+    try {
+      final updated = await _labController.generateSampleBarcode(
+        requestId: reqId,
+        regenerate: regenerate,
+        actorName: user?.fullname,
+      );
+      if (!mounted) return;
+      _replaceLabRequestInList(updated);
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Barcode ${updated['sample_barcode'] ?? ''} ${regenerate ? 'regenerated' : 'generated'}',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+      await SampleBarcodeLabelDialog.show(
+        context,
+        sample: updated,
+        onRegenerate: () => _openOrGenerateSampleBarcode(updated, regenerate: true),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Barcode error: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _bulkGenerateBarcodes() async {
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    setState(() => _isMutatingSample = true);
+    try {
+      final res = await _labController.generateBulkBarcodes(actorName: user?.fullname);
+      final count = res['updated_count'] ?? 0;
+      await _fetchRequests();
+      if (!mounted) return;
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['message']?.toString() ?? 'Generated $count sample barcode(s)',
+          ),
+          backgroundColor: count > 0 ? Colors.green : AppTheme.primaryColor,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bulk generation failed: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _lookupBarcode() async {
+    final code = _barcodeLookupController.text.trim();
+    if (code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter or scan a specimen barcode (e.g. SMP-20261204-00001)'),
+          backgroundColor: AppTheme.primaryColor,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isMutatingSample = true);
+    try {
+      final found = await _labController.lookupSampleByBarcode(code);
+      if (!mounted) return;
+      _replaceLabRequestInList(found);
+      setState(() {
+        _sampleStageFilter = 'All';
+        _sampleSourceFilter = 'All';
+        _sampleSearchQuery = '';
+        _sampleSearchController.clear();
+        _isMutatingSample = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Found ${found['sample_barcode'] ?? 'Req #${found['id']}'} — ${found['patient_name']} (${found['sample_status']})',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _quickAdvanceSampleStage(
+    Map<String, dynamic> sample,
+    String nextStage, {
+    String? notes,
+  }) async {
+    final reqId = sample['id'] is int
+        ? sample['id'] as int
+        : int.tryParse(sample['id']?.toString() ?? '');
+    if (reqId == null) return;
+
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    setState(() => _isMutatingSample = true);
+    try {
+      final updated = await _labController.updateSampleTracking(
+        requestId: reqId,
+        sampleStatus: nextStage,
+        actorName: user?.fullname,
+        collectedBy: nextStage == 'Collected' ? user?.fullname : null,
+        notes: notes,
+      );
+      await _fetchData();
+      if (!mounted) return;
+      _replaceLabRequestInList(updated);
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Sample moved to "$nextStage"'),
+          backgroundColor: nextStage == 'Rejected' ? Colors.orange.shade800 : Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isMutatingSample = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error updating sample: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  void _showUpdateSampleStageDialog(Map<String, dynamic> sample) {
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    final reqId = sample['id'] is int
+        ? sample['id'] as int
+        : int.tryParse(sample['id']?.toString() ?? '');
+    if (reqId == null) return;
+
+    String selectedStage = (sample['sample_status'] ?? 'Ordered').toString();
+    if (!_sampleTrackingStages.contains(selectedStage)) {
+      selectedStage = 'Ordered';
+    }
+
+    final sampleTypeCtrl = TextEditingController(
+      text: (sample['sample_type'] ?? 'Serum').toString(),
+    );
+    final containerCtrl = TextEditingController(
+      text: (sample['container_type'] ?? 'Gold/Yellow Top (SST)').toString(),
+    );
+    final locationCtrl = TextEditingController(
+      text: (sample['sample_location'] ?? 'Phlebotomy Bay').toString(),
+    );
+    final collectedByCtrl = TextEditingController(
+      text: (sample['collected_by'] ?? user?.fullname ?? '').toString(),
+    );
+    final notesCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.qr_code_scanner_rounded,
+                  color: AppTheme.primaryColor,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Update Sample Tracking',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '${sample['patient_name']} • ${sample['test_name']}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondaryColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CustomDropdownSearch(
+                      label: 'Tracking Stage',
+                      hint: 'Select tracking stage',
+                      dropdownItems: _sampleTrackingStages,
+                      value: selectedStage,
+                      requiredMark: true,
+                      validator: (v) => v == null || v.trim().isEmpty
+                          ? 'Please select a tracking stage'
+                          : null,
+                      onChanged: (val) {
+                        if (val != null && val.trim().isNotEmpty) {
+                          setDialogState(() {
+                            selectedStage = val;
+                            if (val == 'In Transit') {
+                              locationCtrl.text = 'Specimen Transport';
+                            } else if (val == 'Received in Lab') {
+                              locationCtrl.text = 'Lab Receiving Desk';
+                            } else if (val == 'Processing') {
+                              locationCtrl.text = 'Analyzer Bench';
+                            }
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: sampleTypeCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Specimen Type',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            validator: (v) => v == null || v.trim().isEmpty
+                                ? 'Required'
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: containerCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Container / Tube',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: locationCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Current Bench / Location',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: collectedByCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Collected / Handled By',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: notesCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: selectedStage == 'Rejected'
+                            ? 'Rejection Reason *'
+                            : 'Custody Notes (Optional)',
+                        hintText: selectedStage == 'Rejected'
+                            ? 'e.g. Hemolyzed sample, insufficient volume...'
+                            : 'Condition, cold-chain or handoff remarks...',
+                        border: const OutlineInputBorder(),
+                      ),
+                      validator: (v) {
+                        if (selectedStage == 'Rejected' &&
+                            (v == null || v.trim().isEmpty)) {
+                          return 'Please provide a rejection reason';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondaryColor)),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                Navigator.of(ctx).pop();
+                setState(() => _isMutatingSample = true);
+                try {
+                  final updated = await _labController.updateSampleTracking(
+                    requestId: reqId,
+                    sampleStatus: selectedStage,
+                    sampleType: sampleTypeCtrl.text.trim(),
+                    containerType: containerCtrl.text.trim(),
+                    sampleLocation: locationCtrl.text.trim(),
+                    collectedBy: collectedByCtrl.text.trim(),
+                    actorName: user?.fullname,
+                    notes: notesCtrl.text.trim(),
+                  );
+                  await _fetchData();
+                  if (!mounted) return;
+                  _replaceLabRequestInList(updated);
+                  setState(() => _isMutatingSample = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Sample updated to $selectedStage'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+                  setState(() => _isMutatingSample = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Update error: $e'), backgroundColor: Colors.red),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Save Tracking Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInlineSampleBarcodeButton(Map<String, dynamic> req) {
+    final barcode = (req['sample_barcode'] ?? '').toString().trim();
+    final hasBarcode = barcode.isNotEmpty;
+    return InkWell(
+      onTap: () => _openOrGenerateSampleBarcode(req),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: hasBarcode
+              ? AppTheme.primaryColor.withValues(alpha: 0.08)
+              : Colors.amber.shade50,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: hasBarcode
+                ? AppTheme.primaryColor.withValues(alpha: 0.35)
+                : Colors.amber.shade300,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.qr_code_2_rounded,
+              size: 13,
+              color: hasBarcode ? AppTheme.primaryColor : Colors.amber.shade900,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              hasBarcode ? barcode : 'Generate Barcode',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.bold,
+                fontFamily: hasBarcode ? 'monospace' : null,
+                color: hasBarcode ? AppTheme.primaryColor : Colors.amber.shade900,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _sampleStageColor(String stage) {
+    switch (stage) {
+      case 'Completed':
+        return const Color(0xFF16A34A);
+      case 'Processing':
+        return const Color(0xFF7C3AED);
+      case 'Received in Lab':
+        return AppTheme.primaryColor;
+      case 'In Transit':
+        return const Color(0xFF0284C7);
+      case 'Collected':
+        return AppTheme.secondaryColor;
+      case 'Barcode Generated':
+        return const Color(0xFF0D9488);
+      case 'Rejected':
+        return AppTheme.dangerColor;
+      default:
+        return const Color(0xFFD97706);
+    }
+  }
+
+  Widget _buildSampleStatusBadge(String stage) {
+    final color = _sampleStageColor(stage);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        stage,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  String _effectiveSampleStage(Map<String, dynamic> req) {
+    final explicit = (req['sample_status'] ?? '').toString().trim();
+    if (explicit.isNotEmpty) return explicit;
+    final st = (req['status'] ?? '').toString().trim();
+    if (st == 'Completed') return 'Completed';
+    if (st == 'Sample Collected') return 'Collected';
+    if ((req['sample_barcode'] ?? '').toString().trim().isNotEmpty) {
+      return 'Barcode Generated';
+    }
+    return 'Ordered';
+  }
+
+  String? _nextRecommendedStage(String currentStage) {
+    switch (currentStage) {
+      case 'Ordered':
+        return 'Collected';
+      case 'Barcode Generated':
+        return 'Collected';
+      case 'Collected':
+        return 'In Transit';
+      case 'In Transit':
+        return 'Received in Lab';
+      case 'Received in Lab':
+        return 'Processing';
+      case 'Processing':
+        return 'Completed';
+      default:
+        return null;
+    }
+  }
+
+  Widget _buildSampleTrackingView(bool isMobile) {
+    final samples = _labRequests;
+    final awaitingBarcodeCount = samples
+        .where((s) => (s['sample_barcode'] ?? '').toString().trim().isEmpty && _effectiveSampleStage(s) != 'Completed')
+        .length;
+    final collectedOrTransitCount = samples.where((s) {
+      final st = _effectiveSampleStage(s);
+      return st == 'Collected' || st == 'In Transit';
+    }).length;
+    final inLabCount = samples.where((s) {
+      final st = _effectiveSampleStage(s);
+      return st == 'Received in Lab' || st == 'Processing';
+    }).length;
+    final completedCount = samples.where((s) => _effectiveSampleStage(s) == 'Completed').length;
+
+    final filtered = samples.where((s) {
+      final st = _effectiveSampleStage(s);
+      if (_sampleStageFilter != 'All' && st != _sampleStageFilter) return false;
+      final src = (s['order_source'] ?? 'OPD').toString().toUpperCase();
+      if (_sampleSourceFilter != 'All' && src != _sampleSourceFilter) return false;
+      if (_sampleSearchQuery.isNotEmpty) {
+        final q = _sampleSearchQuery;
+        final barcode = (s['sample_barcode'] ?? '').toString().toLowerCase();
+        final pt = (s['patient_name'] ?? '').toString().toLowerCase();
+        final pid = (s['patient_display_id'] ?? '').toString().toLowerCase();
+        final test = (s['test_name'] ?? '').toString().toLowerCase();
+        final sType = (s['sample_type'] ?? '').toString().toLowerCase();
+        if (!barcode.contains(q) &&
+            !pt.contains(q) &&
+            !pid.contains(q) &&
+            !test.contains(q) &&
+            !sType.contains(q)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    Map<String, dynamic>? selectedSample;
+    if (filtered.isNotEmpty) {
+      selectedSample = filtered.firstWhere(
+        (s) => s['id'] == _selectedSampleId,
+        orElse: () => filtered.first,
+      );
+    }
+
+    int countForStage(String stage) {
+      if (stage == 'All') return samples.length;
+      return samples.where((s) => _effectiveSampleStage(s) == stage).length;
+    }
+
+    return RefreshIndicator(
+      onRefresh: _fetchRequests,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.all(isMobile ? 14 : 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Title & Bulk Action Bar
+            if (isMobile)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Sample Tracking & Barcodes',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Generate specimen barcodes, print stickers, and track laboratory chain of custody',
+                    style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _isMutatingSample ? null : _bulkGenerateBarcodes,
+                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                      label: Text('Generate Missing Barcodes ($awaitingBarcodeCount)'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sample Tracking & Barcodes',
+                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Generate specimen barcodes, print labels, and track laboratory chain of custody',
+                          style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton.icon(
+                    onPressed: _isLoadingRequests ? null : _fetchRequests,
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Refresh'),
+                  ),
+                  const SizedBox(width: 10),
+                  ElevatedButton.icon(
+                    onPressed: _isMutatingSample ? null : _bulkGenerateBarcodes,
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                    label: Text('Bulk Generate Barcodes ($awaitingBarcodeCount)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ],
+              ),
+
+            const SizedBox(height: 18),
+
+            // Summary KPI Strip
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth > 900
+                    ? 5
+                    : constraints.maxWidth > 540
+                        ? 3
+                        : 2;
+                const spacing = 12.0;
+                final tileW = (constraints.maxWidth - spacing * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: [
+                    _sampleSummaryKpi(tileW, 'Total Samples', '${samples.length}', Icons.biotech_outlined, AppTheme.primaryColor),
+                    _sampleSummaryKpi(tileW, 'Awaiting Barcode', '$awaitingBarcodeCount', Icons.qr_code_outlined, const Color(0xFFD97706)),
+                    _sampleSummaryKpi(tileW, 'Collected / Transit', '$collectedOrTransitCount', Icons.local_shipping_outlined, AppTheme.secondaryColor),
+                    _sampleSummaryKpi(tileW, 'In Lab / Processing', '$inLabCount', Icons.precision_manufacturing_outlined, const Color(0xFF7C3AED)),
+                    _sampleSummaryKpi(tileW, 'Completed', '$completedCount', Icons.check_circle_outline, const Color(0xFF16A34A)),
+                  ],
+                );
+              },
+            ),
+
+            const SizedBox(height: 16),
+
+            // Scanner Lookup + Filter Controls Card
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.borderColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (isMobile) ...[
+                    _buildBarcodeScanInput(),
+                    const SizedBox(height: 10),
+                    _buildSampleFilterSearchField(),
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(flex: 5, child: _buildBarcodeScanInput()),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 4, child: _buildSampleFilterSearchField()),
+                        const SizedBox(width: 12),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(value: 'All', label: Text('All')),
+                            ButtonSegment(value: 'OPD', label: Text('OPD')),
+                            ButtonSegment(value: 'IPD', label: Text('IPD')),
+                          ],
+                          selected: {_sampleSourceFilter},
+                          onSelectionChanged: (val) {
+                            setState(() => _sampleSourceFilter = val.first);
+                          },
+                        ),
+                      ],
+                    ),
+                  if (isMobile) ...[
+                    const SizedBox(height: 10),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'All', label: Text('All')),
+                        ButtonSegment(value: 'OPD', label: Text('OPD')),
+                        ButtonSegment(value: 'IPD', label: Text('IPD')),
+                      ],
+                      selected: {_sampleSourceFilter},
+                      onSelectionChanged: (val) {
+                        setState(() => _sampleSourceFilter = val.first);
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: ['All', ..._sampleTrackingStages].map((stage) {
+                        final isSel = _sampleStageFilter == stage;
+                        final cnt = countForStage(stage);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: InkWell(
+                            onTap: () => setState(() => _sampleStageFilter = stage),
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: isSel ? AppTheme.primaryColor : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: isSel ? AppTheme.primaryColor : AppTheme.borderColor,
+                                ),
+                              ),
+                              child: Text(
+                                '$stage ($cnt)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isSel ? Colors.white : AppTheme.textPrimaryColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            // Master-Detail Sample List + Specimen Inspector
+            if (_isLoadingRequests && samples.isEmpty)
+              const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()))
+            else if (filtered.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.borderColor),
+                ),
+                child: const Column(
+                  children: [
+                    Icon(Icons.qr_code_scanner_rounded, size: 46, color: AppTheme.textSecondaryColor),
+                    SizedBox(height: 10),
+                    Text(
+                      'No matching laboratory samples',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Try clearing filters or ordering new laboratory tests.',
+                      style: TextStyle(fontSize: 13, color: AppTheme.textSecondaryColor),
+                    ),
+                  ],
+                ),
+              )
+            else if (isMobile) ...[
+              ...filtered.map(
+                (s) => _buildSampleListCard(
+                  s,
+                  isSelected: selectedSample != null && s['id'] == selectedSample['id'],
+                  onTap: () => setState(() => _selectedSampleId = s['id'] as int?),
+                ),
+              ),
+              if (selectedSample != null) ...[
+                const SizedBox(height: 8),
+                _buildSampleInspectorPanel(selectedSample),
+              ],
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      children: filtered
+                          .map(
+                            (s) => _buildSampleListCard(
+                              s,
+                              isSelected: selectedSample != null && s['id'] == selectedSample['id'],
+                              onTap: () => setState(() => _selectedSampleId = s['id'] as int?),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    flex: 2,
+                    child: selectedSample != null
+                        ? _buildSampleInspectorPanel(selectedSample)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sampleSummaryKpi(
+    double width,
+    String label,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderColor),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 18, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, height: 1.1),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBarcodeScanInput() {
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: 40,
+            child: TextField(
+              controller: _barcodeLookupController,
+              onSubmitted: (_) => _lookupBarcode(),
+              style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
+              decoration: InputDecoration(
+                hintText: 'Scan or enter barcode (e.g. SMP-20261204-00001)...',
+                hintStyle: const TextStyle(fontSize: 12.5, fontFamily: ''),
+                prefixIcon: const Icon(Icons.qr_code_scanner_rounded, size: 18, color: AppTheme.primaryColor),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: AppTheme.borderColor),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          height: 40,
+          child: ElevatedButton.icon(
+            onPressed: _isMutatingSample ? null : _lookupBarcode,
+            icon: const Icon(Icons.search_rounded, size: 16),
+            label: const Text('Scan / Find'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.secondaryColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSampleFilterSearchField() {
+    return SizedBox(
+      height: 40,
+      child: TextField(
+        controller: _sampleSearchController,
+        onChanged: (v) => setState(() => _sampleSearchQuery = v.trim().toLowerCase()),
+        style: const TextStyle(fontSize: 13),
+        decoration: InputDecoration(
+          hintText: 'Filter by patient, test, specimen...',
+          hintStyle: const TextStyle(fontSize: 12.5),
+          prefixIcon: const Icon(Icons.filter_list_rounded, size: 18),
+          suffixIcon: _sampleSearchQuery.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close, size: 16),
+                  onPressed: () {
+                    _sampleSearchController.clear();
+                    setState(() => _sampleSearchQuery = '');
+                  },
+                )
+              : null,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: AppTheme.borderColor),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSampleListCard(
+    Map<String, dynamic> s, {
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final stage = _effectiveSampleStage(s);
+    final barcode = (s['sample_barcode'] ?? '').toString().trim();
+    final hasBarcode = barcode.isNotEmpty;
+    final sampleType = (s['sample_type'] ?? 'Serum').toString();
+    final container = (s['container_type'] ?? 'Standard Tube').toString();
+    final location = (s['sample_location'] ?? 'Laboratory').toString();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isSelected ? AppTheme.primaryColor : AppTheme.borderColor,
+          width: isSelected ? 1.6 : 1,
+        ),
+        boxShadow: isSelected
+            ? [
+                BoxShadow(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: _sampleStageColor(stage).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        hasBarcode ? Icons.qr_code_2_rounded : Icons.science_outlined,
+                        color: _sampleStageColor(stage),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s['test_name']?.toString() ?? 'Lab Test',
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimaryColor,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${s['patient_name'] ?? 'Patient'} (${s['patient_display_id'] ?? '--'}) • ${s['order_source'] ?? 'OPD'}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildSampleStatusBadge(stage),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: hasBarcode ? const Color(0xFFF1F5F9) : Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: hasBarcode ? const Color(0xFFCBD5E1) : Colors.amber.shade300,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.qr_code_2_rounded,
+                            size: 13,
+                            color: hasBarcode ? AppTheme.primaryColor : Colors.amber.shade900,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            hasBarcode ? barcode : 'No Barcode Assigned',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              fontFamily: hasBarcode ? 'monospace' : null,
+                              color: hasBarcode ? AppTheme.primaryColor : Colors.amber.shade900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _sampleMetaPill(Icons.water_drop_outlined, sampleType),
+                    _sampleMetaPill(Icons.inventory_2_outlined, container),
+                    _sampleMetaPill(Icons.location_on_outlined, location),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(
+                      'Ordered: ${_formatDate(s['created_at'])}',
+                      style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () => _openOrGenerateSampleBarcode(s),
+                      icon: Icon(
+                        hasBarcode ? Icons.print_outlined : Icons.qr_code_2_rounded,
+                        size: 15,
+                      ),
+                      label: Text(hasBarcode ? 'Barcode / Label' : 'Generate Barcode'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton.icon(
+                      onPressed: () => _showUpdateSampleStageDialog(s),
+                      icon: const Icon(Icons.track_changes_rounded, size: 15),
+                      label: const Text('Update Stage'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.secondaryColor,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sampleMetaPill(IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: AppTheme.textSecondaryColor),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: const TextStyle(fontSize: 11, color: AppTheme.textPrimaryColor),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSampleInspectorPanel(Map<String, dynamic> s) {
+    final stage = _effectiveSampleStage(s);
+    final barcode = (s['sample_barcode'] ?? '').toString().trim();
+    final hasBarcode = barcode.isNotEmpty;
+    final nextStage = _nextRecommendedStage(stage);
+    final rawHistory = s['sample_tracking_history'];
+    final history = (rawHistory is List ? rawHistory : [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList()
+        .reversed
+        .toList();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderColor),
+        boxShadow: AppTheme.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'SPECIMEN INSPECTOR',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              ),
+              _buildSampleStatusBadge(stage),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            s['test_name']?.toString() ?? 'Lab Test',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${s['patient_name'] ?? 'Patient'} (${s['patient_display_id'] ?? '--'}) • Dr. ${s['doctor_name'] ?? '--'}',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+          ),
+          const Divider(height: 22),
+
+          // Live Barcode Card
+          if (hasBarcode) ...[
+            Code128BarcodeWidget(data: barcode, height: 58),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => SampleBarcodeLabelDialog.show(
+                      context,
+                      sample: s,
+                      onRegenerate: () => _openOrGenerateSampleBarcode(s, regenerate: true),
+                    ),
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                    label: const Text('Sticker Preview'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => printSampleBarcodeLabel(context: context, sample: s),
+                    icon: const Icon(Icons.print_rounded, size: 16),
+                    label: const Text('Print Label'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.shade200),
+              ),
+              child: Column(
+                children: [
+                  const Text(
+                    'No specimen barcode generated yet',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Generate a Code-128 barcode to label the collection tube and start tracking.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _isMutatingSample
+                          ? null
+                          : () => _openOrGenerateSampleBarcode(s),
+                      icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                      label: const Text('Generate Specimen Barcode'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryColor,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          const SizedBox(height: 14),
+
+          // Metadata Grid
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              children: [
+                _inspectorKvRow('Specimen Type', (s['sample_type'] ?? 'Serum').toString()),
+                _inspectorKvRow('Container / Tube', (s['container_type'] ?? 'Standard').toString()),
+                _inspectorKvRow('Current Location', (s['sample_location'] ?? 'Laboratory').toString()),
+                _inspectorKvRow('Collected By', (s['collected_by'] ?? '--').toString()),
+                _inspectorKvRow('Collected At', _formatDate(s['collected_at'])),
+                _inspectorKvRow('Received in Lab', _formatDate(s['received_in_lab_at'])),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // Stage Progression Controls
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (nextStage != null)
+                ElevatedButton.icon(
+                  onPressed: _isMutatingSample
+                      ? null
+                      : () => _quickAdvanceSampleStage(s, nextStage),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                  label: Text('Move to $nextStage'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: _isMutatingSample ? null : () => _showUpdateSampleStageDialog(s),
+                icon: const Icon(Icons.edit_outlined, size: 15),
+                label: const Text('Custom Stage / Edit'),
+              ),
+              if (stage != 'Completed' && stage != 'Rejected')
+                TextButton.icon(
+                  onPressed: _isMutatingSample
+                      ? null
+                      : () => _showUpdateSampleStageDialog({
+                            ...s,
+                            'sample_status': 'Rejected',
+                          }),
+                  icon: const Icon(Icons.report_problem_outlined, size: 15, color: AppTheme.dangerColor),
+                  label: const Text('Reject', style: TextStyle(color: AppTheme.dangerColor)),
+                ),
+            ],
+          ),
+
+          const Divider(height: 24),
+          const Text(
+            'CUSTODY TIMELINE',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+              color: AppTheme.textSecondaryColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (history.isEmpty)
+            const Text(
+              'No custody scans recorded yet. Generate a barcode or update stage to start tracking.',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+            )
+          else
+            Column(
+              children: history.map((ev) {
+                final evStatus = (ev['status'] ?? 'Updated').toString();
+                final evLoc = (ev['location'] ?? '').toString();
+                final evActor = (ev['actor'] ?? '').toString();
+                final evNotes = (ev['notes'] ?? '').toString();
+                final evTime = _formatDate(ev['timestamp']);
+                final dotColor = _sampleStageColor(evStatus);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(top: 4),
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    evStatus,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  evTime,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppTheme.textSecondaryColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (evLoc.isNotEmpty || evActor.isNotEmpty)
+                              Text(
+                                [if (evLoc.isNotEmpty) evLoc, if (evActor.isNotEmpty) evActor].join(' • '),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                            if (evNotes.isNotEmpty)
+                              Text(
+                                evNotes,
+                                style: const TextStyle(fontSize: 11.5, color: AppTheme.textPrimaryColor),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _inspectorKvRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
