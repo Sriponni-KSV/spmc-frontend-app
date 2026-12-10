@@ -66,6 +66,8 @@ class LabController {
     int? processingDurationMinutes,
     String? delayReason,
     String? scheduledStartOverride,
+    int? verifiedBy,
+    String? verifiedByName,
   }) async {
     try {
       final url = '$baseUrl/lab/requests/$id';
@@ -80,6 +82,9 @@ class LabController {
         if (processingDurationMinutes != null) 'processing_duration_minutes': processingDurationMinutes,
         if (delayReason != null) 'delay_reason': delayReason,
         if (scheduledStartOverride != null) 'scheduled_start_override': scheduledStartOverride,
+        if (verifiedBy != null) 'verified_by': verifiedBy,
+        if (verifiedByName != null && verifiedByName.trim().isNotEmpty)
+          'verified_by_name': verifiedByName.trim(),
       };
 
       final response = await ApiService.put(url, data);
@@ -90,6 +95,31 @@ class LabController {
       } else {
         throw Exception(body['message'] ?? 'Failed to update lab request');
       }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Verify and publish a lab report (Step 6: Report Verification)
+  Future<Map<String, dynamic>> verifyLabRequest({
+    required int id,
+    int? verifiedBy,
+    String? verifiedByName,
+    String? remarks,
+  }) async {
+    try {
+      final url = '$baseUrl/lab/requests/$id/verify';
+      final response = await ApiService.post(url, {
+        if (verifiedBy != null) 'verified_by': verifiedBy,
+        if (verifiedByName != null && verifiedByName.trim().isNotEmpty)
+          'verified_by_name': verifiedByName.trim(),
+        if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      });
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body['data'] ?? {});
+      }
+      throw Exception(body['message'] ?? 'Failed to verify lab report');
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }

@@ -51,6 +51,9 @@ class NurseNavConfig {
   /// OT Management (Visible)
   static const bool showOtManagement = true;
 
+  /// Lab Test Barcodes & Sample Collection (Visible)
+  static const bool showLabSampleBarcodes = true;
+
   /// Profile Screen (Visible)
   static const bool showProfile = true;
 
@@ -106,6 +109,12 @@ class NurseNavConfig {
         label: 'OT Management',
         permissionRequired: 'ot_nursing_consumables',
         isVisible: showOtManagement,
+      ),
+      const NurseNavItem(
+        index: 11,
+        icon: Icons.qr_code_scanner_outlined,
+        label: 'Lab Barcodes',
+        isVisible: showLabSampleBarcodes,
       ),
       const NurseNavItem(
         index: 9,

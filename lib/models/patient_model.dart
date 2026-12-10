@@ -3,6 +3,7 @@ import '../utils/date_formatter.dart';
 class PatientModel {
   final int? id;
   final String? patientId;
+  final String? barcode;
   final String name;
   final String dob;
   final int age;
@@ -91,6 +92,7 @@ class PatientModel {
     required this.physicalActivity,
     this.isQuickRegister = false,
     this.patientId,
+    this.barcode,
     this.createdAt,
   });
 
@@ -99,6 +101,7 @@ class PatientModel {
       'id': id,
       'patientId': patientId,
       'patient_id': patientId,
+      'barcode': barcode,
       'patient_display_id': patientId,
       'display_id': patientId,
       'name': name,
@@ -181,6 +184,7 @@ class PatientModel {
           (json['isQuickRegister'] ?? json['is_quick_register']).toString() == '1' ||
           (json['isQuickRegister'] ?? json['is_quick_register']).toString().toLowerCase() == 'true',
       patientId: json['patientId']?.toString() ?? json['patient_id']?.toString(),
+      barcode: json['barcode']?.toString(),
       createdAt: (json['createdAt'] ?? json['created_at']) != null ? DateFormatter.toUi(json['createdAt'] ?? json['created_at']) : null,
     );
   }

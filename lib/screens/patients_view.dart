@@ -26,6 +26,7 @@ import '../utils/tamil_transliteration_helper.dart';
 import '../providers/language_provider.dart';
 import '../widgets/consultation_documents_view.dart';
 import '../widgets/bed_room_request_dialog.dart';
+import '../widgets/sample_barcode_widget.dart';
 
 class PatientsView extends StatefulWidget {
   final List<PatientModel> patients;
@@ -3799,7 +3800,103 @@ class _PatientDetailViewState extends State<PatientDetailView>
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: _buildHealthTags(p),
+                    children: [
+                      ..._buildHealthTags(p),
+                      if (p.barcode != null && p.barcode!.trim().isNotEmpty)
+                        Tooltip(
+                          message: 'View Patient Barcode',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => showDialog(
+                              context: context,
+                              builder: (dCtx) => Dialog(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Container(
+                                  width: 360,
+                                  padding: const EdgeInsets.all(20),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.qr_code_2_rounded,
+                                              color: AppTheme.primaryColor, size: 22),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              p.name,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 15,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            onPressed: () => Navigator.pop(dCtx),
+                                            icon: const Icon(Icons.close, size: 18),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(14),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF8FAFC),
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                                        ),
+                                        child: Code128BarcodeWidget(
+                                          data: p.barcode!.trim(),
+                                          height: 54,
+                                          showText: true,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'Patient ID: ${p.patientId ?? "N/A"}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textSecondaryColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.qr_code_2_rounded,
+                                      size: 14, color: Colors.white),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    p.barcode!.trim(),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -4477,6 +4574,7 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     return SingleChildScrollView(
+      primary: false,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -4589,6 +4687,7 @@ class _PatientDetailViewState extends State<PatientDetailView>
     final int totalCount = _consultations.length + 2;
 
     return ListView.builder(
+      primary: false,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       itemCount: totalCount,
@@ -4906,6 +5005,7 @@ class _PatientDetailViewState extends State<PatientDetailView>
     final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
 
     return ListView.builder(
+      primary: false,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       itemCount: _patientHomeVisits.length + 1,
@@ -5268,6 +5368,7 @@ class _PatientDetailViewState extends State<PatientDetailView>
     }
 
     return ListView.builder(
+      primary: false,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
       itemCount: _consultations.length + 1,
@@ -5626,6 +5727,7 @@ class _PatientDetailViewState extends State<PatientDetailView>
         : context.tr('not_provided', fallback: 'Not Provided');
 
     return SingleChildScrollView(
+      primary: false,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
         isSmallMobile ? 12 : 20,

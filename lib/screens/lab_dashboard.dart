@@ -202,6 +202,35 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     }
   }
 
+  Future<void> _verifyReport(Map<String, dynamic> req) async {
+    final reqId = req['id'] is int ? req['id'] as int : int.tryParse(req['id']?.toString() ?? '');
+    if (reqId == null) return;
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    try {
+      await _labController.verifyLabRequest(
+        id: reqId,
+        verifiedBy: user?.id,
+        verifiedByName: user?.fullname,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Report for "${req['test_name'] ?? 'Lab Test'}" verified & published'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      _fetchData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Verification failed: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   void _changePage(int index) {
     if (!mounted) return;
     switch (index) {
@@ -1147,13 +1176,17 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                     ? 'Collect Sample'
                                     : status == 'Sample Collected'
                                         ? 'Enter Results'
-                                        : 'View';
+                                        : status == 'Pending Verification'
+                                            ? 'Verify Report'
+                                            : 'View';
                                 return OutlinedButton(
                                   onPressed: () {
                                     if (status == 'Pending') {
                                       _updateStatus(req['id'], 'Sample Collected');
                                     } else if (status == 'Sample Collected') {
                                       _showResultsEntryDialog(req);
+                                    } else if (status == 'Pending Verification') {
+                                      _verifyReport(req);
                                     } else {
                                       _selectedIndex = 2; // Move to Completed
                                       setState(() {});
@@ -1644,6 +1677,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         bg = Colors.green.shade50;
         text = Colors.green;
         break;
+      case 'Pending Verification':
+        bg = Colors.deepPurple.shade50;
+        text = Colors.deepPurple;
+        break;
       case 'Sample Collected':
         bg = Colors.blue.shade50;
         text = Colors.blue;
@@ -1764,6 +1801,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               _buildFilterTab('Pending'),
                               const SizedBox(width: 8),
                               _buildFilterTab('Sample Collected'),
+                              const SizedBox(width: 8),
+                              _buildFilterTab('Pending Verification'),
                             ],
                           ),
                         ),
@@ -1818,6 +1857,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                         _buildFilterTab('Pending'),
                         const SizedBox(width: 8),
                         _buildFilterTab('Sample Collected'),
+                        const SizedBox(width: 8),
+                        _buildFilterTab('Pending Verification'),
                       ],
                     ],
                   ),
@@ -1899,6 +1940,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
   Widget _buildPendingRequestCard(Map<String, dynamic> req, bool isMobile) {
     final orderedDate = _formatDate(req['created_at']);
     final isSampleCollected = req['status'] == 'Sample Collected';
+    final isPendingVerification = req['status'] == 'Pending Verification';
     final rawTat = req['target_tat_minutes'];
     final tatMinutes = rawTat is int ? rawTat : int.tryParse(rawTat?.toString() ?? '') ?? 0;
     final durationLabel = rawTat != null ? _formatDuration(tatMinutes) : 'Not Set';
@@ -2174,37 +2216,71 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
       ),
     );
 
-    final primaryActionButton = !isSampleCollected
-        ? ElevatedButton.icon(
-            onPressed: () => _updateStatus(req['id'], 'Sample Collected'),
-            icon: const Icon(Icons.biotech, size: 16, color: Colors.white),
-            label: const Text(
-              'Record Sample Collection',
-              style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.secondaryColor,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
-              minimumSize: const Size(0, 38),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
+    final primaryActionButton = isPendingVerification
+        ? Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _showResultsEntryDialog(req),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Review / Edit', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.primaryColor,
+                  side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.5)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _verifyReport(req),
+                icon: const Icon(Icons.verified_outlined, size: 17, color: Colors.white),
+                label: const Text(
+                  'Verify & Publish',
+                  style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+            ],
           )
-        : ElevatedButton.icon(
-            onPressed: () => _showResultsEntryDialog(req),
-            icon: const Icon(Icons.edit_note, size: 18, color: Colors.white),
-            label: const Text(
-              'Enter Lab Results',
-              style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
-              minimumSize: const Size(0, 38),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-          );
+        : !isSampleCollected
+            ? ElevatedButton.icon(
+                onPressed: () => _updateStatus(req['id'], 'Sample Collected'),
+                icon: const Icon(Icons.biotech, size: 16, color: Colors.white),
+                label: const Text(
+                  'Record Sample Collection',
+                  style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.secondaryColor,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 0),
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              )
+            : ElevatedButton.icon(
+                onPressed: () => _showResultsEntryDialog(req),
+                icon: const Icon(Icons.edit_note, size: 18, color: Colors.white),
+                label: const Text(
+                  'Enter Lab Results',
+                  style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -2256,7 +2332,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       children: [
                         _buildPriorityBadge(req['priority']),
                         _buildOrderSourceBadge(req),
-                        _buildInlineSampleBarcodeButton(req),
                         buildDurationPill(),
                         if (req['schedule_status'] != null && req['schedule_status'] != 'Scheduled')
                           Container(
@@ -2507,7 +2582,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   ),
                   _buildPriorityBadge(req['priority']),
                   _buildOrderSourceBadge(req),
-                  _buildInlineSampleBarcodeButton(req),
                   if (req['completion_status'] != null)
                   _buildCompletionStatusBadge(req['completion_status']),
               ],
@@ -4219,6 +4293,68 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   style: AppTheme.cancelButton,
                   child: const Text('Cancel'),
                 ),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.deepPurple,
+                    side: const BorderSide(color: Colors.deepPurple),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: AppTheme.fontFamily,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          final navigator = Navigator.of(ctx);
+                          final messenger = ScaffoldMessenger.of(context);
+                          final user = Provider.of<AuthProvider>(context, listen: false).user;
+
+                          setDialogState(() => isSubmitting = true);
+                          try {
+                            String finalAttachmentUrl = uploadedAttachmentUrl;
+                            if (selectedFileBytes != null && selectedFileName != null) {
+                              final uploadedUrl = await MediaService.uploadToCloudinary(
+                                fileBytes: selectedFileBytes!,
+                                fileName: selectedFileName!,
+                                folder: 'lab_reports',
+                              );
+                              if (uploadedUrl == null || uploadedUrl.trim().isEmpty) {
+                                throw Exception('Upload succeeded without returning a file URL');
+                              }
+                              finalAttachmentUrl = uploadedUrl.trim();
+                            }
+
+                            await _labController.updateLabRequest(
+                              id: req['id'],
+                              status: 'Pending Verification',
+                              resultDetails: initialFields,
+                              remarks: remarksController.text.trim(),
+                              attachmentUrl: finalAttachmentUrl,
+                              processedBy: user?.id,
+                            );
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('Results saved for verification'),
+                                backgroundColor: Colors.deepPurple,
+                              ),
+                            );
+                            _fetchData();
+                          } catch (e) {
+                            setDialogState(() => isSubmitting = false);
+                            messenger.showSnackBar(
+                              SnackBar(content: Text('Error saving results: $e'), backgroundColor: Colors.red),
+                            );
+                          }
+                        },
+                  child: const Text('Save for Verification'),
+                ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
@@ -4263,11 +4399,13 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               remarks: remarksController.text.trim(),
                               attachmentUrl: finalAttachmentUrl,
                               processedBy: user?.id,
+                              verifiedBy: user?.id,
+                              verifiedByName: user?.fullname,
                             );
                             navigator.pop();
                             messenger.showSnackBar(
                               const SnackBar(
-                                content: Text('Lab results saved and completed successfully'),
+                                content: Text('Lab report verified and published successfully'),
                                 backgroundColor: Colors.green,
                               ),
                             );
@@ -4288,7 +4426,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                             valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                           ),
                         )
-                      : const Text('Submit Lab Report', style: TextStyle(color: Colors.white)),
+                      : const Text('Verify & Publish Report', style: TextStyle(color: Colors.white)),
                 ),
               ],
             ),
@@ -5346,27 +5484,13 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Sample Tracking & Barcodes',
+                    'Sample Tracking',
                     style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Generate specimen barcodes, print stickers, and track laboratory chain of custody',
+                    'Track specimen collection, processing stages, and laboratory chain of custody',
                     style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _isMutatingSample ? null : _bulkGenerateBarcodes,
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: Text('Generate Missing Barcodes ($awaitingBarcodeCount)'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryColor,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                    ),
                   ),
                 ],
               )
@@ -5378,12 +5502,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Sample Tracking & Barcodes',
+                          'Sample Tracking',
                           style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
                         ),
                         SizedBox(height: 4),
                         Text(
-                          'Generate specimen barcodes, print labels, and track laboratory chain of custody',
+                          'Track specimen collection, processing stages, and laboratory chain of custody',
                           style: TextStyle(color: AppTheme.textSecondaryColor, fontSize: 13),
                         ),
                       ],
@@ -5395,18 +5519,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                     icon: const Icon(Icons.refresh_rounded, size: 17),
                     label: const Text('Refresh'),
                   ),
-                  const SizedBox(width: 10),
-                  ElevatedButton.icon(
-                    onPressed: _isMutatingSample ? null : _bulkGenerateBarcodes,
-                    icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                    label: Text('Bulk Generate Barcodes ($awaitingBarcodeCount)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
                 ],
               ),
 
@@ -5416,9 +5528,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
             LayoutBuilder(
               builder: (context, constraints) {
                 final cols = constraints.maxWidth > 900
-                    ? 5
+                    ? 4
                     : constraints.maxWidth > 540
-                        ? 3
+                        ? 2
                         : 2;
                 const spacing = 12.0;
                 final tileW = (constraints.maxWidth - spacing * (cols - 1)) / cols;
@@ -5427,7 +5539,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   runSpacing: spacing,
                   children: [
                     _sampleSummaryKpi(tileW, 'Total Samples', '${samples.length}', Icons.biotech_outlined, AppTheme.primaryColor),
-                    _sampleSummaryKpi(tileW, 'Awaiting Barcode', '$awaitingBarcodeCount', Icons.qr_code_outlined, const Color(0xFFD97706)),
                     _sampleSummaryKpi(tileW, 'Collected / Transit', '$collectedOrTransitCount', Icons.local_shipping_outlined, AppTheme.secondaryColor),
                     _sampleSummaryKpi(tileW, 'In Lab / Processing', '$inLabCount', Icons.precision_manufacturing_outlined, const Color(0xFF7C3AED)),
                     _sampleSummaryKpi(tileW, 'Completed', '$completedCount', Icons.check_circle_outline, const Color(0xFF16A34A)),
@@ -5814,36 +5925,35 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: hasBarcode ? const Color(0xFFF1F5F9) : Colors.amber.shade50,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: hasBarcode ? const Color(0xFFCBD5E1) : Colors.amber.shade300,
+                    if (hasBarcode)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.qr_code_2_rounded,
+                              size: 13,
+                              color: AppTheme.primaryColor,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              barcode,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                fontFamily: 'monospace',
+                                color: AppTheme.primaryColor,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.qr_code_2_rounded,
-                            size: 13,
-                            color: hasBarcode ? AppTheme.primaryColor : Colors.amber.shade900,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            hasBarcode ? barcode : 'No Barcode Assigned',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              fontFamily: hasBarcode ? 'monospace' : null,
-                              color: hasBarcode ? AppTheme.primaryColor : Colors.amber.shade900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                     _sampleMetaPill(Icons.water_drop_outlined, sampleType),
                     _sampleMetaPill(Icons.inventory_2_outlined, container),
                     _sampleMetaPill(Icons.location_on_outlined, location),
@@ -5857,20 +5967,19 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
                     ),
                     const Spacer(),
-                    TextButton.icon(
-                      onPressed: () => _openOrGenerateSampleBarcode(s),
-                      icon: Icon(
-                        hasBarcode ? Icons.print_outlined : Icons.qr_code_2_rounded,
-                        size: 15,
+                    if (hasBarcode) ...[
+                      TextButton.icon(
+                        onPressed: () => _openOrGenerateSampleBarcode(s),
+                        icon: const Icon(Icons.print_outlined, size: 15),
+                        label: const Text('Barcode / Label'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
-                      label: Text(hasBarcode ? 'Barcode / Label' : 'Generate Barcode'),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
+                      const SizedBox(width: 6),
+                    ],
                     TextButton.icon(
                       onPressed: () => _showUpdateSampleStageDialog(s),
                       icon: const Icon(Icons.track_changes_rounded, size: 15),
@@ -5967,7 +6076,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           ),
           const Divider(height: 22),
 
-          // Live Barcode Card
+          // Live Barcode Card (only if already assigned)
           if (hasBarcode) ...[
             Code128BarcodeWidget(data: barcode, height: 58),
             const SizedBox(height: 10),
@@ -5978,7 +6087,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                     onPressed: () => SampleBarcodeLabelDialog.show(
                       context,
                       sample: s,
-                      onRegenerate: () => _openOrGenerateSampleBarcode(s, regenerate: true),
                     ),
                     icon: const Icon(Icons.qr_code_2_rounded, size: 16),
                     label: const Text('Sticker Preview'),
@@ -5998,45 +6106,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                 ),
               ],
             ),
-          ] else
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.amber.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.amber.shade200),
-              ),
-              child: Column(
-                children: [
-                  const Text(
-                    'No specimen barcode generated yet',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Generate a Code-128 barcode to label the collection tube and start tracking.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _isMutatingSample
-                          ? null
-                          : () => _openOrGenerateSampleBarcode(s),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 17),
-                      label: const Text('Generate Specimen Barcode'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryColor,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          ],
 
           const SizedBox(height: 14),
 
@@ -6112,7 +6182,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           const SizedBox(height: 10),
           if (history.isEmpty)
             const Text(
-              'No custody scans recorded yet. Generate a barcode or update stage to start tracking.',
+              'No custody scans recorded yet. Update stage to start tracking.',
               style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
             )
           else

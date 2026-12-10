@@ -33,6 +33,8 @@ import '../config/doctor_nav_config.dart';
 import '../config/nurse_nav_config.dart';
 import '../config/admin_nav_config.dart';
 import '../providers/language_provider.dart';
+import '../widgets/sample_barcode_widget.dart';
+import '../utils/receipt_printer.dart';
 
 class IPDPatientDetailPage extends StatefulWidget {
   final Map<String, dynamic> admission;
@@ -4783,8 +4785,79 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                                   status,
                                   Icons.info_outline,
                                 ),
+
+                                if ((lab['sample_barcode'] ?? '').toString().trim().isNotEmpty) ...[
+                                  _buildLabChip(
+                                    'Barcode',
+                                    lab['sample_barcode'].toString(),
+                                    Icons.qr_code_2,
+                                  ),
+                                  _buildLabChip(
+                                    'Sample',
+                                    '${lab['sample_type'] ?? 'Serum'} (${lab['sample_status'] ?? 'Barcode Generated'})',
+                                    Icons.biotech_outlined,
+                                  ),
+                                ],
                               ],
                             ),
+
+                            if ((lab['sample_barcode'] ?? '').toString().trim().isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      final samplePayload = {
+                                        ...lab,
+                                        'id': lab['lab_request_id'] ?? lab['id'],
+                                        'patient_name': widget.admission['patient_name'] ?? 'Patient',
+                                        'patient_display_id': widget.admission['patient_display_id'] ?? widget.admission['patient_id'] ?? '--',
+                                        'patient_age': widget.admission['age'] ?? widget.admission['patient_age'],
+                                        'patient_gender': widget.admission['gender'] ?? widget.admission['patient_gender'],
+                                        'order_source': 'IPD',
+                                        'ward_type': widget.admission['ward_type'],
+                                        'bed_number': widget.admission['bed_number'],
+                                      };
+                                      printSampleBarcodeLabel(context: context, sample: samplePayload);
+                                    },
+                                    icon: const Icon(Icons.print_outlined, size: 15),
+                                    label: const Text('Print Barcode', style: TextStyle(fontSize: 12)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppTheme.primaryColor,
+                                      side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.45)),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      minimumSize: const Size(0, 32),
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      final samplePayload = {
+                                        ...lab,
+                                        'id': lab['lab_request_id'] ?? lab['id'],
+                                        'patient_name': widget.admission['patient_name'] ?? 'Patient',
+                                        'patient_display_id': widget.admission['patient_display_id'] ?? widget.admission['patient_id'] ?? '--',
+                                        'patient_age': widget.admission['age'] ?? widget.admission['patient_age'],
+                                        'patient_gender': widget.admission['gender'] ?? widget.admission['patient_gender'],
+                                        'order_source': 'IPD',
+                                        'ward_type': widget.admission['ward_type'],
+                                        'bed_number': widget.admission['bed_number'],
+                                      };
+                                      SampleBarcodeLabelDialog.show(context, sample: samplePayload);
+                                    },
+                                    icon: const Icon(Icons.qr_code_scanner, size: 15),
+                                    label: const Text('View Barcode Label', style: TextStyle(fontSize: 12)),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppTheme.textSecondaryColor,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      minimumSize: const Size(0, 32),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
 
                             if (status == 'Completed') ...[
                               const SizedBox(height: 14),

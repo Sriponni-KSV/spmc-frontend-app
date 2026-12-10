@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../utils/app_theme.dart';
 import '../utils/barcode_encoder.dart';
 import '../utils/receipt_printer.dart';
@@ -311,6 +313,64 @@ class SampleBarcodeLabelDialog extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Code128BarcodeWidget(data: barcode, height: 60),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.backgroundColor,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.borderColor.withValues(alpha: 0.7)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: AppTheme.borderColor),
+                          ),
+                          child: QrImageView(
+                            data: '${Uri.base.origin}/scan/$barcode',
+                            version: QrVersions.auto,
+                            size: 68,
+                            backgroundColor: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Scan with Google Lens / Phone',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Point Google Lens at this QR code to open the specimen & lab result page directly.',
+                                style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                              ),
+                              const SizedBox(height: 4),
+                              TextButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                  context.go('/scan/$barcode');
+                                },
+                                icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                                label: const Text('Open Scan Result Page', style: TextStyle(fontSize: 11.5)),
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(0, 26),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,

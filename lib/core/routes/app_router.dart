@@ -14,6 +14,7 @@ import '../../screens/force_change_password_screen.dart';
 import '../../screens/nurse_dashboard.dart';
 import '../../screens/front_desk_dashboard.dart';
 import '../../screens/lab_dashboard.dart';
+import '../../screens/sample_scan_result_screen.dart';
 import '../../screens/pharmacy_dashboard.dart';
 import '../../screens/ipd_patient_detail_page.dart';
 import '../../screens/patient_portal_screen.dart';
@@ -96,7 +97,8 @@ class AppRouter {
             state.matchedLocation == AppRoutes.login ||
             state.matchedLocation == AppRoutes.forgotPassword ||
             state.matchedLocation == AppRoutes.resetPassword ||
-            state.matchedLocation == AppRoutes.forceChangePassword;
+            state.matchedLocation == AppRoutes.forceChangePassword ||
+            state.matchedLocation.startsWith('/scan/');
 
         // 1. Unauthenticated Users: Redirect to Login
         if (!isLoggedIn) {
@@ -426,6 +428,15 @@ class AppRouter {
         ),
 
         // --- Public Routes ---
+        GoRoute(
+          path: AppRoutes.sampleScanResult,
+          pageBuilder: (context, state) => NoTransitionPage(
+            key: ValueKey('scan_${state.pathParameters['barcode'] ?? ''}'),
+            child: SampleScanResultScreen(
+              barcode: state.pathParameters['barcode'] ?? '',
+            ),
+          ),
+        ),
         GoRoute(
           path: AppRoutes.login,
           builder: (context, state) => const LoginScreen(),
@@ -833,6 +844,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
             child: NurseDashboardScreen(initialIndex: 7),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.nurseSampleTracking,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(initialIndex: 11),
           ),
         ),
         GoRoute(
