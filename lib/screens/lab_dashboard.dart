@@ -305,18 +305,24 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         key: _scaffoldKey,
         backgroundColor: AppTheme.getBackgroundColor(context),
         drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
-        body: Row(
-          children: [
-            if (!isMobile) _buildSidebar(context, isMobile: false),
-            Expanded(
-              child: Column(
-                children: [
-                  if (_selectedIndex != 0) _buildHeader(context, isMobile),
-                  Expanded(child: _buildMainContent(isMobile)),
-                ],
-              ),
+        body: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: EdgeInsets.only(top: isMobile ? 8 : 0),
+            child: Row(
+              children: [
+                if (!isMobile) _buildSidebar(context, isMobile: false),
+                Expanded(
+                  child: Column(
+                    children: [
+                      if (_selectedIndex != 0) _buildHeader(context, isMobile),
+                      Expanded(child: _buildMainContent(isMobile)),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -4649,11 +4655,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
               ),
             ],
           ),
-          const Divider(height: 24, color: AppTheme.borderColor),
+          const Divider(height: 14, color: AppTheme.borderColor),
           if (_technicians.isEmpty)
             const Center(child: Text('No technician data loaded.'))
           else
             ListView.separated(
+              padding: EdgeInsets.zero,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: _technicians.length,
@@ -4781,11 +4788,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
               ),
             ],
           ),
-          const Divider(height: 24, color: AppTheme.borderColor),
+          const Divider(height: 14, color: AppTheme.borderColor),
           if (_machines.isEmpty)
             const Center(child: Text('No machine data loaded.'))
           else
             ListView.separated(
+              padding: EdgeInsets.zero,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: _machines.length,
@@ -5960,38 +5968,49 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Text(
-                      'Ordered: ${_formatDate(s['created_at'])}',
-                      style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
-                    ),
-                    const Spacer(),
-                    if (hasBarcode) ...[
-                      TextButton.icon(
-                        onPressed: () => _openOrGenerateSampleBarcode(s),
-                        icon: const Icon(Icons.print_outlined, size: 15),
-                        label: const Text('Barcode / Label'),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Ordered: ${_formatDate(s['created_at'])}',
+                        style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
                       ),
-                      const SizedBox(width: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (hasBarcode)
+                            TextButton.icon(
+                              onPressed: () => _openOrGenerateSampleBarcode(s),
+                              icon: const Icon(Icons.print_outlined, size: 15),
+                              label: const Text('Barcode / Label'),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          TextButton.icon(
+                            onPressed: () => _showUpdateSampleStageDialog(s),
+                            icon: const Icon(Icons.track_changes_rounded, size: 15),
+                            label: const Text('Update Stage'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppTheme.secondaryColor,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
-                    TextButton.icon(
-                      onPressed: () => _showUpdateSampleStageDialog(s),
-                      icon: const Icon(Icons.track_changes_rounded, size: 15),
-                      label: const Text('Update Stage'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppTheme.secondaryColor,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),

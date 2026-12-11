@@ -331,7 +331,7 @@ class SampleBarcodeLabelDialog extends StatelessWidget {
                             border: Border.all(color: AppTheme.borderColor),
                           ),
                           child: QrImageView(
-                            data: '${Uri.base.origin}/scan/$barcode',
+                            data: '${(Uri.base.scheme == 'http' || Uri.base.scheme == 'https') ? Uri.base.origin : 'https://hms.sriponnimedicalcentre.com'}/scan/$barcode',
                             version: QrVersions.auto,
                             size: 68,
                             backgroundColor: Colors.white,
@@ -393,45 +393,55 @@ class SampleBarcodeLabelDialog extends StatelessWidget {
             ),
 
             const SizedBox(height: 16),
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: barcode));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Copied barcode $barcode'),
-                        backgroundColor: AppTheme.primaryColor,
-                        duration: const Duration(seconds: 2),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: barcode));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Copied barcode $barcode'),
+                              backgroundColor: AppTheme.primaryColor,
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        label: const Text('Copy'),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 15),
-                  label: const Text('Copy'),
-                ),
-                if (onRegenerate != null) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      onRegenerate!();
-                    },
-                    icon: const Icon(Icons.refresh_rounded, size: 15),
-                    label: const Text('Regenerate'),
+                      if (onRegenerate != null)
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            onRegenerate!();
+                          },
+                          icon: const Icon(Icons.refresh_rounded, size: 15),
+                          label: const Text('Regenerate'),
+                        ),
+                    ],
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => printSampleBarcodeLabel(context: context, sample: sample),
+                    icon: const Icon(Icons.print_rounded, size: 16),
+                    label: const Text('Print Label'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
                   ),
                 ],
-                const Spacer(),
-                ElevatedButton.icon(
-                  onPressed: () => printSampleBarcodeLabel(context: context, sample: sample),
-                  icon: const Icon(Icons.print_rounded, size: 16),
-                  label: const Text('Print Label'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
