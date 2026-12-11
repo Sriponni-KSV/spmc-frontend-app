@@ -354,8 +354,11 @@ class SampleBarcodeLabelDialog extends StatelessWidget {
                               const SizedBox(height: 4),
                               TextButton.icon(
                                 onPressed: () {
+                                  final router = GoRouter.of(context);
                                   Navigator.of(context).pop();
-                                  context.go('/scan/$barcode');
+                                  Future.delayed(const Duration(milliseconds: 150), () {
+                                    router.go('/scan/$barcode');
+                                  });
                                 },
                                 icon: const Icon(Icons.open_in_new_rounded, size: 14),
                                 label: const Text('Open Scan Result Page', style: TextStyle(fontSize: 11.5)),

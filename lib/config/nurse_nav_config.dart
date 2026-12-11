@@ -113,7 +113,7 @@ class NurseNavConfig {
       const NurseNavItem(
         index: 11,
         icon: Icons.qr_code_scanner_outlined,
-        label: 'Lab Barcodes',
+        label: 'Lab Samples',
         isVisible: showLabSampleBarcodes,
       ),
       const NurseNavItem(
