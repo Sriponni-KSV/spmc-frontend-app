@@ -1579,8 +1579,8 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         'ot_room': _selectedOtRoom,
         'surgery_slot': surgerySlot,
         'nursing_team': nursingTeam,
-        'scheduled_start_time': startDateTime.toIso8601String(),
-        'scheduled_end_time': endDateTime?.toIso8601String(),
+        'scheduled_start_time': startDateTime.toUtc().toIso8601String(),
+        'scheduled_end_time': endDateTime?.toUtc().toIso8601String(),
         'estimated_duration_minutes': durationMinutes,
         'lead_surgeon': _surgeonController.text.trim(),
         'assistant_surgeon': _assistantSurgeonController.text.trim().isNotEmpty ? _assistantSurgeonController.text.trim() : null,
@@ -1803,9 +1803,9 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
       'ot_room': otCase.otRoom,
       'surgery_slot': otCase.surgerySlot,
       'nursing_team': otCase.nursingTeam,
-      'surgery_date_time': otCase.surgeryDateTime?.toIso8601String(),
-      'scheduled_start_time': startDateTime.toIso8601String(),
-      'scheduled_end_time': endDateTime?.toIso8601String(),
+      'surgery_date_time': otCase.surgeryDateTime?.toUtc().toIso8601String(),
+      'scheduled_start_time': startDateTime.toUtc().toIso8601String(),
+      'scheduled_end_time': endDateTime?.toUtc().toIso8601String(),
     });
 
     AppNotification.showSuccess(
@@ -3808,17 +3808,20 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
           return true;
         }
 
-        // Time overlap check for cases scheduled on the same date
-        final cStart = c.scheduledStartTime ?? c.surgeryDateTime;
-        if (cStart == null) return false;
+        // Time overlap check for cases scheduled on the same date (always compare in local time)
+        final rawStart = c.scheduledStartTime ?? c.surgeryDateTime;
+        if (rawStart == null) {
+          return isTodayOrPast;
+        }
+        final cStart = rawStart.toLocal();
 
         final isSameDate = cStart.year == date.year &&
                            cStart.month == date.month &&
                            cStart.day == date.day;
         if (!isSameDate) return false;
 
-        final cEnd = c.scheduledEndTime ??
-            cStart.add(Duration(minutes: c.estimatedDurationMinutes > 0 ? c.estimatedDurationMinutes : 90));
+        final cEnd = (c.scheduledEndTime ??
+            cStart.add(Duration(minutes: c.estimatedDurationMinutes > 0 ? c.estimatedDurationMinutes : 90))).toLocal();
 
         // Overlap: (cStart < proposedEnd) && (cEnd > proposedStart)
         return cStart.isBefore(proposedEnd) && cEnd.isAfter(proposedStart);
