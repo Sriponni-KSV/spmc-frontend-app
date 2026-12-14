@@ -390,7 +390,8 @@ class AppRouter {
             return AppRoutes.dashboard;
           }
         } else if (path.startsWith('/patient')) {
-          final isPatient = AppRoutes.showPatientPortal && userRole == 'Patient';
+          final isPatient =
+              AppRoutes.showPatientPortal && userRole == 'Patient';
           if (!isPatient) {
             return AppRoutes.dashboard;
           }
@@ -977,6 +978,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('pharmacy_dashboard'),
             child: PharmacyDashboardScreen(initialIndex: 4),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.pharmacyLoyalty,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('pharmacy_dashboard'),
+            child: PharmacyDashboardScreen(initialIndex: 5),
           ),
         ),
 

@@ -120,6 +120,7 @@ class AppRoutes {
   static const String pharmacyProfile = '/pharmacy/profile';
   static const String pharmacyBilling = '/pharmacy/billing';
   static const String pharmacyAttendance = '/pharmacy/my-attendance';
+  static const String pharmacyLoyalty = '/pharmacy/loyalty';
 
   // Patient Portal Feature Flag & Routes
   static bool get showPatientPortal => true;
