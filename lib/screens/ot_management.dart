@@ -3463,30 +3463,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _activeTab = 4;
-                      _openedFromLiveDashboard = false;
-                      _selectedCase = null;
-                    });
-                  },
-                  icon: const Icon(Icons.mic_none_outlined, size: 16, color: AppTheme.primaryColor),
-                  label: const Text(
-                    'Speech-to-Text',
-                    style: TextStyle(
-                      color: AppTheme.primaryColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  ),
-                ),
-                const SizedBox(width: 10),
                 ElevatedButton.icon(
                   onPressed: () {
                     setState(() {
@@ -3855,7 +3831,31 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
     return raw is Map && raw['is_completed'] == true;
   }
 
+  bool _hasWhoStageActivity(OtCase c, String stageKey) {
+    final raw = c.whoChecklist[stageKey];
+    if (raw is! Map) return false;
+    if (raw['is_completed'] == true) return true;
+    final items = raw['items'];
+    if (items is Map) {
+      return items.values.any((v) => v == true);
+    }
+    return false;
+  }
+
+  double _whoSafetyProgressBonus(OtCase c) {
+    double bonus = 0.0;
+    for (final stage in const ['sign_in', 'time_out', 'sign_out']) {
+      if (_isWhoStageVerified(c, stage)) {
+        bonus += 0.07;
+      } else if (_hasWhoStageActivity(c, stage)) {
+        bonus += 0.04;
+      }
+    }
+    return bonus;
+  }
+
   double _calculateCaseProgress(OtCase c) {
+    final whoBonus = _whoSafetyProgressBonus(c);
     switch (c.status) {
       case 'OT Case Closed':
       case 'Completed':
@@ -3879,17 +3879,17 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
         if (_isWhoStageVerified(c, 'sign_out')) p = 0.60;
         return p;
       case 'Anaesthesia Cleared':
-        return 0.38;
+        return (0.38 + whoBonus).clamp(0.38, 0.58);
       case 'Pre-Op Completed':
-        return 0.25;
+        return (0.25 + whoBonus).clamp(0.25, 0.46);
       case 'OT Scheduled':
       case 'Scheduled':
-        return 0.15;
+        return (0.15 + whoBonus).clamp(0.15, 0.36);
       case 'OT Requested':
       case 'Requested':
-        return 0.05;
+        return (0.05 + whoBonus).clamp(0.05, 0.26);
       default:
-        return 0.05;
+        return (0.05 + whoBonus).clamp(0.05, 0.26);
     }
   }
 
@@ -4991,6 +4991,38 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        Builder(
+                          builder: (_) {
+                            final scheduledProgress = _calculateCaseProgress(scheduledInRoom);
+                            const schedColor = Color(0xFF0284C7);
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text('Case Progress', style: TextStyle(fontSize: 9.5, color: AppTheme.textSecondaryColor)),
+                                    Text(
+                                      '${(scheduledProgress * 100).toInt()}%',
+                                      style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: schedColor),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: scheduledProgress,
+                                    color: schedColor,
+                                    backgroundColor: schedColor.withOpacity(0.12),
+                                    minHeight: 5,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                         const SizedBox(height: 8),
                         InkWell(
@@ -8796,8 +8828,14 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   Widget _buildOtDetailsTab(OtCase otCase) {
     final isClosed = otCase.status == 'OT Case Closed';
     final pacData = parseAnaesthesiaNotes(otCase.anaesthesiaNotes);
-    final pacuConsciousness = (pacData['consciousnessLevel'] ?? '').toString().trim();
-    final pacuPainScore = (pacData['painScore'] ?? '').toString().trim();
+    final isPostOpOrClosed = const {
+      'Post-Op Monitoring',
+      'OT Case Closed',
+      'Completed',
+    }.contains(otCase.status);
+    final hasRecordedPacu = isPostOpOrClosed || pacData['pacuRecorded'] == true;
+    final pacuConsciousness = hasRecordedPacu ? (pacData['consciousnessLevel'] ?? '').toString().trim() : '';
+    final pacuPainScore = hasRecordedPacu ? (pacData['painScore'] ?? '').toString().trim() : '';
     final pacuObservations = (pacData['observations'] ?? '').toString().trim();
     final pacuInstructions = (pacData['postAnesthesiaInstructions'] ?? '').toString().trim();
     final transferDest = (otCase.transferDestination ?? '').trim();
@@ -11612,51 +11650,6 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                     decoration: AppTheme.standardInputDecoration(
                       label: 'Procedure Performed',
                       prefixIcon: Icons.biotech_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _procPerformedController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Procedure performed'),
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Procedure Performed',
-                      prefixIcon: Icons.biotech_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _outcomeController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    validator: (val) => _validateClinicalNotesText(val, 'Surgical outcome'),
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Surgical Outcome',
-                      prefixIcon: Icons.check_circle_outline,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _postOpInstController,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    maxLines: 2,
-                    maxLength: 100,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s.,/()\-+%:;!?]')),
-                      LengthLimitingTextInputFormatter(100),
-                    ],
-                    decoration: AppTheme.standardInputDecoration(
-                      label: 'Procedure Performed',
-                      prefixIcon: Icons.medical_services_outlined,
                       suffixIcon: _buildFieldVoiceSuffix(
                         _procPerformedController,
                         'Procedure Performed',
@@ -11664,6 +11657,7 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
                   ..._buildRemainingStep7NotesFields(otCase),
                 ],
               ),
@@ -11681,6 +11675,15 @@ class _OTManagementScreenState extends State<OTManagementScreen> {
   }
 
   List<AuditLog> _getCompleteChronologicalLogs(OtCase otCase) {
+    if (otCase.auditLogs.isNotEmpty) {
+      final realLogs = List<AuditLog>.from(otCase.auditLogs);
+      realLogs.sort((a, b) => _auditTrailAscending
+          ? a.timestamp.compareTo(b.timestamp)
+          : b.timestamp.compareTo(a.timestamp));
+      return realLogs;
+    }
+
+    // Fallback only for legacy/seeded cases that have no recorded auditLogs yet.
     // 1. Identify specific clinical staff for this case
     final leadSurgeonName = otCase.leadSurgeon ?? otCase.surgeon ?? 'Dr. Gayathri';
     final anaesthetistName = otCase.pacClearedBy ?? otCase.anaesthetist ?? 'Dr. John';
