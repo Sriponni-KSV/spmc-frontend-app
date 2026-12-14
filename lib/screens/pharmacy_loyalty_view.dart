@@ -129,12 +129,14 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
         _coinsCtrl.fetchMemberships(search: _searchCtrl.text),
         _coinsCtrl.fetchAdminDashboard(),
         _coinsCtrl.fetchConsultationRedemptions(),
+        _rxCtrl.fetchPrescriptionPurchases(),
       ]);
       if (!mounted) return;
       setState(() {
         _memberships = results[0] as List<Map<String, dynamic>>;
         _adminDashboard = results[1] as Map<String, dynamic>;
         _consultationRedemptions = results[2] as List<Map<String, dynamic>>;
+        _rxPurchases = results[3] as List<Map<String, dynamic>>;
       });
       _balanceRefreshError = null;
     } catch (e) {
@@ -382,57 +384,137 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
               ),
             )
           else
-            ..._memberships.map((m) {
-              final isActive = (m['live_status'] ?? 'Expired') == 'Active';
-              final coins =
-                  int.tryParse((m['coin_balance'] ?? 0).toString()) ?? 0;
-              final rupeeVal = coins / coinsPerRupee;
-              final expRaw = (m['expires_at'] ?? '').toString();
-              final expStr = expRaw.length >= 10
-                  ? expRaw.substring(0, 10)
-                  : expRaw;
-              final startRaw = (m['activated_at'] ?? '').toString();
-              final startStr = startRaw.length >= 10
-                  ? startRaw.substring(0, 10)
-                  : startRaw;
-
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: isActive
-                        ? Colors.green.shade50
-                        : Colors.red.shade50,
-                    child: Icon(
-                      isActive
-                          ? Icons.check_circle_outline
-                          : Icons.schedule_outlined,
-                      color: isActive
-                          ? Colors.green.shade700
-                          : Colors.red.shade700,
+            Card(
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: Colors.grey.shade200),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: MediaQuery.of(context).size.width - (isMobile ? 32 : 48),
+                  ),
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.all(
+                      const Color(0xFFF8FAFC),
                     ),
-                  ),
-                  title: Text(
-                    '${m['patient_name'] ?? 'Patient'} • ${m['membership_code'] ?? 'Membership'}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    'Patient ID: ${m['patient_display_id'] ?? m['patient_id']} • Mobile: ${m['patient_phone'] ?? '—'}\n'
-                    'Status: ${m['live_status']} • Start: $startStr • Consecutive Months: ${m['consecutive_months'] ?? 0}\n'
-                    'Coins: $coins (${currencyFmt.format(rupeeVal)}) • Earned: ${m['total_coins_earned'] ?? 0} • Redeemed: ${m['total_coins_redeemed'] ?? 0}',
-                  ),
-                  isThreeLine: true,
-                  trailing: OutlinedButton(
-                    onPressed: isActive
-                        ? null
-                        : () => _activateOrRenew(
-                            (m['patient_phone'] ?? '').toString(),
+                    dataRowMinHeight: 52,
+                    dataRowMaxHeight: 60,
+                    columnSpacing: 24,
+                    horizontalMargin: 16,
+                    columns: const [
+                      DataColumn(label: Text('Patient Name')),
+                      DataColumn(label: Text('Patient ID')),
+                      DataColumn(label: Text('Membership ID')),
+                      DataColumn(label: Text('Mobile')),
+                      DataColumn(label: Text('Status')),
+                      DataColumn(label: Text('Coins Balance'), numeric: true),
+                      DataColumn(label: Text('Coins Earned'), numeric: true),
+                      DataColumn(label: Text('Coins Redeemed'), numeric: true),
+                      DataColumn(label: Text('Action')),
+                    ],
+                    rows: _memberships.map((m) {
+                      final isActive =
+                          (m['live_status'] ?? 'Expired') == 'Active';
+                      final coins =
+                          int.tryParse((m['coin_balance'] ?? 0).toString()) ??
+                          0;
+                      final rupeeVal = coins / coinsPerRupee;
+                      final earned = m['total_coins_earned'] ?? 0;
+                      final redeemed = m['total_coins_redeemed'] ?? 0;
+
+                      return DataRow(
+                        cells: [
+                          DataCell(
+                            Text(
+                              '${m['patient_name'] ?? 'Patient'}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                    child: Text(isActive ? 'Active' : 'Activate'),
+                          DataCell(
+                            Text(
+                              '${m['patient_display_id'] ?? m['patient_id'] ?? '—'}',
+                            ),
+                          ),
+                          DataCell(
+                            Text('${m['membership_code'] ?? '—'}'),
+                          ),
+                          DataCell(
+                            Text('${m['patient_phone'] ?? '—'}'),
+                          ),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? Colors.blue.shade50
+                                    : Colors.red.shade50,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '${m['live_status'] ?? (isActive ? 'Active' : 'Inactive')}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isActive
+                                      ? Colors.blue.shade800
+                                      : Colors.red.shade700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              '$coins (${currencyFmt.format(rupeeVal)})',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.amber.shade800,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              '$earned',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: Colors.green.shade700,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              '$redeemed',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: Colors.purple.shade700,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            OutlinedButton(
+                              onPressed: isActive
+                                  ? null
+                                  : () => _activateOrRenew(
+                                      (m['patient_phone'] ?? '').toString(),
+                                    ),
+                              child: Text(isActive ? 'Active' : 'Activate'),
+                            ),
+                          ),
+                        ],
+                      );
+                    }).toList(),
                   ),
                 ),
-              );
-            }),
+              ),
+            ),
         ],
       ),
     );
@@ -477,16 +559,30 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
             )
           else
             ..._rxPurchases.map((item) {
-              final prescribed =
-                  (item['prescribed_medicines'] as List?)?.join(', ') ?? '-';
-              final purchased =
-                  (item['purchased_medicines'] as List?)
-                      ?.map((m) => '${m['name']} x${m['quantity']}')
-                      .join(', ') ??
-                  '-';
+              final prescribedList =
+                  (item['prescribed_medicines'] as List?) ?? const [];
+              final prescribed = prescribedList.join(', ');
+              final purchasedList =
+                  (item['purchased_medicines'] as List?) ?? const [];
               final total =
                   double.tryParse((item['total_amount'] ?? 0).toString()) ??
                   0.0;
+              final billDate = DateTime.tryParse(
+                (item['bill_date'] ?? '').toString(),
+              )?.toLocal();
+              final dateStr = billDate != null
+                  ? DateFormat('dd MMM yyyy, hh:mm a').format(billDate)
+                  : '—';
+              final rxNum = (item['prescription_number'] ?? '')
+                  .toString()
+                  .trim();
+              final doctorName = (item['doctor_name'] ?? '').toString().trim();
+              final paymentMethod =
+                  (item['payment_method'] ?? '').toString().trim();
+              final paymentMethodLabel = paymentMethod.isNotEmpty
+                  ? paymentMethod
+                  : 'N/A';
+
               return Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
@@ -499,7 +595,8 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
                         children: [
                           Expanded(
                             child: Text(
-                              '${item['patient_name']} (${item['patient_id']}) • Rx: ${item['prescription_number']}',
+                              '${item['patient_name']} (${item['patient_id']})'
+                              '${rxNum.isNotEmpty ? ' • Rx: $rxNum' : ' • Direct Pharmacy Purchase'}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                               ),
@@ -521,23 +618,75 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
                         ],
                       ),
                       Text(
-                        'Doctor: ${item['doctor_name']} • Bill #: ${item['bill_number']} • Amount: ${currencyFmt.format(total)}',
+                        'Date: $dateStr • Bill #: ${item['bill_number']} • Payment: $paymentMethodLabel • Total: ${currencyFmt.format(total)}',
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Prescribed: $prescribed',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.teal,
+                      if (doctorName.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text('Doctor: $doctorName'),
+                      ],
+                      if (prescribed.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Prescribed: $prescribed',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.teal,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'Purchased: $purchased',
-                        style: const TextStyle(
+                      ],
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Purchased Medicines:',
+                        style: TextStyle(
                           fontSize: 12,
+                          fontWeight: FontWeight.w600,
                           color: Colors.indigo,
                         ),
                       ),
+                      if (purchasedList.isEmpty)
+                        const Text(
+                          'No medicine items recorded.',
+                          style: TextStyle(fontSize: 12),
+                        )
+                      else
+                        ...purchasedList.map((m) {
+                          final qty = m['quantity'] ?? 1;
+                          final unitPrice =
+                              double.tryParse(
+                                (m['unit_price'] ?? 0).toString(),
+                              ) ??
+                              0.0;
+                          final subtotal =
+                              double.tryParse(
+                                (m['subtotal'] ?? 0).toString(),
+                              ) ??
+                              0.0;
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '• ${m['name'] ?? 'Medicine'} × $qty (${currencyFmt.format(unitPrice)} each)',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.indigo,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  currencyFmt.format(subtotal),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.indigo,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                     ],
                   ),
                 ),

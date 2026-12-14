@@ -5737,6 +5737,11 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 2, vsync: this);
+    _tabCtrl.addListener(() {
+      if (!_tabCtrl.indexIsChanging && _tabCtrl.index == 1) {
+        _refreshPurchases();
+      }
+    });
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     _selectedAppointmentDate = DateTime(
       tomorrow.year,
@@ -5790,6 +5795,17 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
       });
     }
     await _loadConsultationOptions();
+  }
+
+  Future<void> _refreshPurchases() async {
+    if (widget.patientId <= 0) return;
+    try {
+      final latest = await _ctrl.fetchPurchases(widget.patientId);
+      if (!mounted) return;
+      setState(() => _purchases = latest);
+    } catch (_) {
+      // Keep existing purchases if background refresh fails.
+    }
   }
 
   Future<void> _loadConsultationOptions() async {
@@ -6570,12 +6586,47 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                     else
                       ..._purchases.map((bill) {
                         final items = (bill['items'] as List?) ?? [];
+                        final totalAmt =
+                            double.tryParse(
+                              (bill['total_amount'] ?? 0).toString(),
+                            ) ??
+                            0.0;
+                        final discountAmt =
+                            double.tryParse(
+                              (bill['discount'] ?? 0).toString(),
+                            ) ??
+                            0.0;
                         final netAmt =
                             double.tryParse(
                               (bill['net_amount'] ?? bill['total_amount'] ?? 0)
                                   .toString(),
                             ) ??
                             0.0;
+                        final coinsEarned =
+                            int.tryParse(
+                              (bill['coins_earned'] ?? 0).toString(),
+                            ) ??
+                            0;
+                        final coinsRedeemed =
+                            int.tryParse(
+                              (bill['coins_redeemed'] ?? 0).toString(),
+                            ) ??
+                            0;
+                        final createdAt = DateTime.tryParse(
+                          (bill['created_at'] ?? '').toString(),
+                        )?.toLocal();
+                        final dateStr = createdAt != null
+                            ? DateFormat('dd MMM yyyy, hh:mm a')
+                                .format(createdAt)
+                            : '—';
+                        final paymentMethod =
+                            (bill['payment_method'] ?? '').toString().trim();
+                        final paymentMethodLabel = paymentMethod.isNotEmpty
+                            ? paymentMethod
+                            : 'N/A';
+                        final paymentStatus =
+                            (bill['payment_status'] ?? 'Unpaid').toString();
+
                         return Card(
                           margin: const EdgeInsets.only(bottom: 12),
                           child: ExpansionTile(
@@ -6586,7 +6637,8 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                               ),
                             ),
                             subtitle: Text(
-                              '${bill['payment_status'] ?? 'Unpaid'} â€¢ ${currencyFmt.format(netAmt)} â€¢ Earned: ${bill['coins_earned'] ?? 0} Coins',
+                              '$dateStr • $paymentStatus • ${currencyFmt.format(netAmt)}'
+                              '${coinsEarned > 0 ? ' • Earned: $coinsEarned Coins' : ''}',
                             ),
                             children: [
                               Padding(
@@ -6594,18 +6646,25 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    Text('Purchase Date: $dateStr'),
+                                    Text(
+                                      'Invoice No: ${bill['invoice_number'] ?? bill['id']}',
+                                    ),
                                     Text(
                                       'Patient ID: ${widget.patientDisplayId.isNotEmpty ? widget.patientDisplayId : widget.patientId}',
                                     ),
                                     Text(
-                                      'Type: ${bill['admission_type'] ?? 'Pharmacy'}',
+                                      'Payment Method: $paymentMethodLabel',
                                     ),
+                                    Text('Payment Status: $paymentStatus'),
                                     Text(
-                                      'Payment Method: ${bill['payment_method'] ?? 'N/A'}',
+                                      'Total Bill Amount: ${currencyFmt.format(netAmt)}'
+                                      '${discountAmt > 0 ? ' (Subtotal: ${currencyFmt.format(totalAmt)}, Discount: ${currencyFmt.format(discountAmt)})' : ''}',
                                     ),
-                                    Text(
-                                      'Coins Earned: ${bill['coins_earned'] ?? 0}  |  Coins Redeemed: ${bill['coins_redeemed'] ?? 0}',
-                                    ),
+                                    if (coinsEarned > 0 || coinsRedeemed > 0)
+                                      Text(
+                                        'Cashback Coins Earned: $coinsEarned  |  Coins Redeemed: $coinsRedeemed',
+                                      ),
                                     const Divider(),
                                     const Text(
                                       'Medicines:',
@@ -6613,11 +6672,46 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
-                                    ...items.map(
-                                      (it) => Text(
-                                        'â€¢ ${it['item_name']} x${it['quantity']} â€” ${currencyFmt.format(double.tryParse((it['subtotal'] ?? 0).toString()) ?? 0)}',
-                                      ),
-                                    ),
+                                    const SizedBox(height: 4),
+                                    if (items.isEmpty)
+                                      const Text('No medicine items recorded.')
+                                    else
+                                      ...items.map((it) {
+                                        final qty = it['quantity'] ?? 1;
+                                        final unitPrice =
+                                            double.tryParse(
+                                              (it['unit_price'] ?? 0)
+                                                  .toString(),
+                                            ) ??
+                                            0.0;
+                                        final subtotal =
+                                            double.tryParse(
+                                              (it['subtotal'] ?? 0).toString(),
+                                            ) ??
+                                            0.0;
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 2,
+                                          ),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '• ${it['item_name'] ?? 'Medicine'} × $qty (${currencyFmt.format(unitPrice)} each)',
+                                                ),
+                                              ),
+                                              Text(
+                                                currencyFmt.format(subtotal),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
                                   ],
                                 ),
                               ),
