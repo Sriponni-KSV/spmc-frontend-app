@@ -401,22 +401,28 @@ class _OpdIpdPatientRewardsTabState extends State<_OpdIpdPatientRewardsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Patient-wise Reward Accounts',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      const Text(
+                        'Patient-wise Reward Accounts',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
                       ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _showPtSettingsDialog,
-                      icon: const Icon(Icons.settings_outlined, size: 15),
-                      label: const Text('OPD/IPD Rules'),
-                    ),
-                  ],
+                      OutlinedButton.icon(
+                        onPressed: _showPtSettingsDialog,
+                        icon: const Icon(Icons.settings_outlined, size: 15),
+                        label: const Text('OPD/IPD Rules'),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
                 if (accounts.isEmpty)
@@ -486,45 +492,144 @@ class _OpdIpdPatientRewardsTabState extends State<_OpdIpdPatientRewardsTab> {
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 10),
+                              const Divider(height: 1),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Pharmacy Purchase',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '₹${a['total_eligible_payments'] ?? 0}',
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Coins Earned',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${a['coins_earned_total'] ?? 0}',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.amber.shade800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                               const SizedBox(height: 8),
-                              Text(
-                                'Total Pharmacy Purchase: ₹${a['total_eligible_payments'] ?? 0}',
-                                style: const TextStyle(fontSize: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Cashback Earned',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '₹${a['cashback_earned_total'] ?? 0}',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.green.shade700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Cashback Redeemed',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '₹${a['cashback_redeemed_total'] ?? 0}',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.purple.shade700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                'Total Coins Earned: ${a['coins_earned_total'] ?? 0}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.amber,
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
                                 ),
-                              ),
-                              Text(
-                                'Total Cashback Earned: ₹${a['cashback_earned_total'] ?? 0}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.green,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                              ),
-                              Text(
-                                'Cashback Redeemed: ₹${a['cashback_redeemed_total'] ?? 0}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.purple,
-                                ),
-                              ),
-                              Text(
-                                'Available Coins: ${a['coin_balance'] ?? 0}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.orange,
-                                ),
-                              ),
-                              Text(
-                                'Available Cashback Balance: ₹${a['cashback_balance'] ?? 0}',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF059669),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Available: ${a['coin_balance'] ?? 0} coins',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.orange.shade800,
+                                      ),
+                                    ),
+                                    Text(
+                                      '₹${a['cashback_balance'] ?? 0}',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF059669),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -732,19 +837,38 @@ class _OpdIpdPatientRewardsTabState extends State<_OpdIpdPatientRewardsTab> {
                   )
                 else
                   ...recentTx.map((tx) {
-                    final txType = (tx['transaction_type'] ?? 'EARN')
+                    final rawType = (tx['transaction_type'] ?? 'EARN')
                         .toString()
                         .toUpperCase();
-                    final isEarn = txType == 'EARN';
-                    final isRedeem = txType == 'REDEEM';
+                    final isEarn = rawType == 'EARN' || rawType == 'EARNED';
+                    final isRedeem =
+                        rawType == 'REDEEM' || rawType == 'REDEEMED';
+                    final isExpired =
+                        rawType == 'EXPIRE' || rawType == 'EXPIRED';
+                    final typeLabel = isEarn
+                        ? 'EARNED'
+                        : (isRedeem
+                              ? 'REDEEMED'
+                              : (isExpired ? 'EXPIRED' : 'REVERSED'));
+                    final color = isEarn
+                        ? Colors.green.shade700
+                        : (isRedeem
+                              ? Colors.purple.shade700
+                              : (isExpired
+                                    ? Colors.orange.shade700
+                                    : Colors.red.shade700));
+                    final icon = isEarn
+                        ? Icons.add_circle_outline
+                        : (isRedeem
+                              ? Icons.redeem_rounded
+                              : (isExpired
+                                    ? Icons.schedule_outlined
+                                    : Icons.undo_rounded));
                     final cat =
                         (tx['category'] ?? 'OP').toString().toUpperCase() ==
                             'IP'
                         ? 'IPD'
                         : 'OPD';
-                    final color = isEarn
-                        ? Colors.green
-                        : (isRedeem ? Colors.purple : Colors.red);
                     final coins =
                         int.tryParse((tx['points'] ?? 0).toString()) ?? 0;
                     final cashback =
@@ -752,48 +876,107 @@ class _OpdIpdPatientRewardsTabState extends State<_OpdIpdPatientRewardsTab> {
                           (tx['cashback_amount'] ?? 0).toString(),
                         ) ??
                         0;
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: color.withValues(alpha: 0.1),
-                        child: Icon(
-                          isEarn
-                              ? Icons.add_circle_outline
-                              : (isRedeem
-                                    ? Icons.redeem_rounded
-                                    : Icons.undo_rounded),
-                          color: color,
-                          size: 18,
+                    return Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: Colors.grey.shade100),
                         ),
                       ),
-                      title: Text(
-                        '${tx['patient_name'] ?? 'Patient'} (${tx['patient_display_id'] ?? tx['patient_id']}) • $cat',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${tx['bill_number'] != null ? 'Bill #${tx['bill_number']} • ' : ''}${tx['notes'] ?? txType}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '${coins > 0 ? '+' : ''}$coins coins • ${cashback >= 0 ? '+' : '-'}₹${cashback.abs().toStringAsFixed(2)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: color,
-                              fontSize: 13,
-                            ),
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundColor: color.withValues(alpha: 0.12),
+                            child: Icon(icon, color: color, size: 18),
                           ),
-                          Text(
-                            'Bal: ${tx['balance_after_points'] ?? 0} coins',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.grey,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      '${tx['patient_name'] ?? 'Patient'} (${tx['patient_display_id'] ?? tx['patient_id']}) • $cat',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        typeLabel,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: color,
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${tx['bill_number'] != null ? 'Bill #${tx['bill_number']} • ' : ''}${tx['notes'] ?? typeLabel}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade700,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Flexible(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: color.withValues(alpha: 0.08),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          '${coins > 0 ? '+' : ''}$coins coins • ${cashback >= 0 ? '+' : '-'}₹${cashback.abs().toStringAsFixed(2)}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: color,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Bal: ${tx['balance_after_points'] ?? 0} coins',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         ],

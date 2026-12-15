@@ -414,7 +414,6 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
                       DataColumn(label: Text('Coins Balance'), numeric: true),
                       DataColumn(label: Text('Coins Earned'), numeric: true),
                       DataColumn(label: Text('Coins Redeemed'), numeric: true),
-                      DataColumn(label: Text('Action')),
                     ],
                     rows: _memberships.map((m) {
                       final isActive =
@@ -496,16 +495,6 @@ class _PharmacyLoyaltyViewState extends State<PharmacyLoyaltyView>
                                 fontWeight: FontWeight.w600,
                                 color: Colors.purple.shade700,
                               ),
-                            ),
-                          ),
-                          DataCell(
-                            OutlinedButton(
-                              onPressed: isActive
-                                  ? null
-                                  : () => _activateOrRenew(
-                                      (m['patient_phone'] ?? '').toString(),
-                                    ),
-                              child: Text(isActive ? 'Active' : 'Activate'),
                             ),
                           ),
                         ],
