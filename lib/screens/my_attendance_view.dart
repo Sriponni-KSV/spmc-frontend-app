@@ -693,28 +693,30 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                           ),
                         ),
                         const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _employee['fullname']?.toString() ?? 'Employee',
-                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 3),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              children: [
-                                _infoChip(Icons.badge_outlined, _employee['staff_unique_id']?.toString() ?? 'EMP'),
-                                _infoChip(Icons.work_outline, _employee['role_name']?.toString() ?? 'Staff'),
-                                _infoChip(Icons.apartment_outlined, _employee['department_name']?.toString() ?? 'General'),
-                                _infoChip(
-                                  Icons.schedule_outlined,
-                                  'Assigned: ${_employee['assigned_shift'] ?? _selectedShift}',
-                                ),
-                              ],
-                            ),
-                          ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _employee['fullname']?.toString() ?? 'Employee',
+                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 3),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  _infoChip(Icons.badge_outlined, _employee['staff_unique_id']?.toString() ?? 'EMP'),
+                                  _infoChip(Icons.work_outline, _employee['role_name']?.toString() ?? 'Staff'),
+                                  _infoChip(Icons.apartment_outlined, _employee['department_name']?.toString() ?? 'General'),
+                                  _infoChip(
+                                    Icons.schedule_outlined,
+                                    'Assigned: ${_employee['assigned_shift'] ?? _selectedShift}',
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -900,15 +902,18 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                   color: const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _tabPill(0, 'Daily & Monthly History (${_historyRecords.length})'),
-                    const SizedBox(width: 4),
-                    _tabPill(1, 'Correction Requests (${_correctionRequests.length})'),
-                    const SizedBox(width: 4),
-                    _tabPill(2, 'Leave Requests (${_leaveRequests.length})'),
-                  ],
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _tabPill(0, 'Daily & Monthly History (${_historyRecords.length})'),
+                      const SizedBox(width: 4),
+                      _tabPill(1, 'Correction Requests (${_correctionRequests.length})'),
+                      const SizedBox(width: 4),
+                      _tabPill(2, 'Leave Requests (${_leaveRequests.length})'),
+                    ],
+                  ),
                 ),
               ),
               OutlinedButton.icon(

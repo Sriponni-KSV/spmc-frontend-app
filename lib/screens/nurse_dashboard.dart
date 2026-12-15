@@ -37,6 +37,7 @@ import '../widgets/app_top_bar_actions.dart';
 import '../providers/language_provider.dart';
 import '../services/api_service.dart';
 import '../config/api_config.dart';
+import '../widgets/nurse_sample_tracking_widget.dart';
 
 class NurseDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -554,6 +555,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       case 10:
         context.go(AppRoutes.nurseAttendance);
         break;
+      case 11:
+        context.go(AppRoutes.nurseSampleTracking);
+        break;
       default:
         context.go(AppRoutes.nurseDashboard);
     }
@@ -922,6 +926,8 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
           return const AppointmentsView(initialViewMode: 'Doctor');
         }
         return const AccessDeniedWidget();
+      case 11:
+        return NurseSampleTrackingWidget(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }

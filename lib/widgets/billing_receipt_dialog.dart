@@ -4,6 +4,7 @@ import '../utils/app_theme.dart';
 import '../utils/receipt_printer.dart';
 import '../utils/modal_history_helper.dart';
 import '../controllers/billing_controller.dart';
+import '../controllers/loyalty_coins_controller.dart';
 
 /// Professional, reusable dialog for displaying an official itemized hospital receipt
 /// with hospital branding & logo, detailed clinical demographics, itemized particulars,
@@ -54,6 +55,12 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
   final TextEditingController _collectRefCtrl = TextEditingController();
   final TextEditingController _discountPercentCtrl = TextEditingController(text: '0');
   bool _isSubmittingPayment = false;
+  bool _applyCashback = false;
+  int _availableCoins = 0;
+  double _availableCashbackRupees = 0.0;
+  int _coinsPerRupee = 10;
+  double _maxRedemptionPct = 50.0;
+  int? _loadedWalletPatientId;
 
   @override
   void initState() {
@@ -100,7 +107,24 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
           final double totalAmountVal = double.tryParse((inv['total_amount'] ?? 0.0).toString()) ?? 0.0;
           final double initialPercent = totalAmountVal > 0 ? (initialDiscount / totalAmountVal) * 100.0 : 0.0;
           _discountPercentCtrl.text = initialPercent.toStringAsFixed(0);
+          _applyCashback = false;
         });
+
+        final inv = _invoiceData?['invoice'] ?? {};
+        final int ptId = int.tryParse((inv['patient_id'] ?? '').toString()) ?? 0;
+        if ((inv['admission_type'] ?? '') == 'Pharmacy' && ptId > 0 && _loadedWalletPatientId != ptId) {
+          _loadedWalletPatientId = ptId;
+          LoyaltyCoinsController().fetchWallet(ptId).then((w) {
+            if (mounted) {
+              setState(() {
+                _availableCoins = int.tryParse((w['coin_balance'] ?? 0).toString()) ?? 0;
+                _availableCashbackRupees = double.tryParse((w['rupee_value'] ?? 0).toString()) ?? 0.0;
+                _coinsPerRupee = int.tryParse((w['coins_per_rupee'] ?? 10).toString()) ?? 10;
+                _maxRedemptionPct = double.tryParse((w['max_redemption_percentage'] ?? 50).toString()) ?? 50.0;
+              });
+            }
+          }).catchError((_) {});
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -114,16 +138,20 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
 
   Future<void> _submitPayment(int invoiceId, Map<String, dynamic> inv) async {
     final double amt = double.tryParse(_collectAmtCtrl.text.trim()) ?? 0;
-    if (amt <= 0) {
+    final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
+    final double total = double.tryParse(inv['total_amount']?.toString() ?? '0') ?? 0.0;
+    final double paid = double.tryParse(inv['paid_amount']?.toString() ?? '0') ?? 0.0;
+    final double discAmt = total * (pct / 100.0);
+    final double remainingBeforeCb = (total - discAmt - paid).clamp(0.0, double.infinity);
+    final double cashbackDisc = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+    final int coinsToRedeem = _applyCashback ? (cashbackDisc * _coinsPerRupee).floor() : 0;
+
+    if (amt <= 0 && !(_applyCashback && cashbackDisc >= remainingBeforeCb && remainingBeforeCb > 0)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a valid payment amount greater than zero.')),
       );
       return;
     }
-
-    final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
-    final double total = double.tryParse(inv['total_amount']?.toString() ?? '0') ?? 0.0;
-    final double discAmt = total * (pct / 100.0);
 
     setState(() => _isSubmittingPayment = true);
 
@@ -133,7 +161,8 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         amount: amt,
         paymentMode: _payMode,
         transactionReference: _collectRefCtrl.text.trim(),
-        discount: discAmt,
+        discount: discAmt + cashbackDisc,
+        coinsToRedeem: _applyCashback && coinsToRedeem > 0 ? coinsToRedeem : null,
       );
 
       if (mounted) {
@@ -152,6 +181,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         });
 
         widget.onPaymentSuccess?.call();
+        _loadedWalletPatientId = null;
         await _loadInvoice();
       }
     } catch (e) {
@@ -871,6 +901,65 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    if ((inv['admission_type'] ?? '') == 'Pharmacy') ...[
+                      Builder(
+                        builder: (_) {
+                          final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
+                          final double discAmt = totalAmount * (pct / 100.0);
+                          final double remainingBeforeCb = (totalAmount - discAmt - paidAmount).clamp(0.0, double.infinity);
+                          final double cashbackDisc = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+                          final int coinsToRedeem = _applyCashback ? (cashbackDisc * _coinsPerRupee).floor() : 0;
+                          final double finalCollect = (remainingBeforeCb - cashbackDisc).clamp(0.0, double.infinity);
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _availableCashbackRupees > 0 ? Colors.green.shade50 : Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _availableCashbackRupees > 0 ? Colors.green.shade200 : Colors.grey.shade300,
+                              ),
+                            ),
+                            child: CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              activeColor: Colors.green.shade700,
+                              value: _applyCashback,
+                              onChanged: _availableCashbackRupees > 0
+                                  ? (val) {
+                                      setState(() {
+                                        _applyCashback = val ?? false;
+                                        final double nextCb = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+                                        final double nextCollect = (remainingBeforeCb - nextCb).clamp(0.0, double.infinity);
+                                        _collectAmtCtrl.text = nextCollect.toStringAsFixed(0);
+                                      });
+                                    }
+                                  : null,
+                              title: Text(
+                                'Apply Cashback (Available: $_availableCoins Coins = ₹${_availableCashbackRupees.toStringAsFixed(2)})',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: _availableCashbackRupees > 0 ? Colors.green.shade900 : Colors.grey.shade700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                _availableCashbackRupees <= 0
+                                    ? 'No reward coins available for this patient (10 Coins = ₹1).'
+                                    : (_applyCashback
+                                        ? 'Cashback Discount: -₹${cashbackDisc.toStringAsFixed(2)} ($coinsToRedeem Coins) • Amount to Collect: ₹${finalCollect.toStringAsFixed(2)}'
+                                        : 'Skip cashback to collect full balance (₹${remainingBeforeCb.toStringAsFixed(2)})'),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: _availableCashbackRupees > 0 ? Colors.green.shade800 : Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     _buildLabel('Payment Mode'),
                     Wrap(
                       spacing: 6,

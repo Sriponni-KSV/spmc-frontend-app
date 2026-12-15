@@ -62,6 +62,7 @@ class AppRoutes {
   static const String nurseIpdMonitoring =
       '/nurse/ipd-management/nursing-station';
   static const String nurseOt = '/nurse/ot-management';
+  static const String nurseSampleTracking = '/nurse/lab-sample-barcodes';
   static const String nurseHomeVisits = '/nurse/home-visits';
   static const String nurseAttendance = '/nurse/my-attendance';
   static const String nurseHomeVisitExecute = '/nurse/home-visits/execute/:id';
@@ -113,6 +114,7 @@ class AppRoutes {
   static const String labBilling = '/lab/billing';
   static const String labAttendance = '/lab/my-attendance';
   static const String labSampleTracking = '/lab/sample-tracking';
+  static const String sampleScanResult = '/scan/:barcode';
 
   // Pharmacy Routes
   static const String pharmacyDashboard = '/pharmacy/dashboard';
@@ -120,6 +122,7 @@ class AppRoutes {
   static const String pharmacyProfile = '/pharmacy/profile';
   static const String pharmacyBilling = '/pharmacy/billing';
   static const String pharmacyAttendance = '/pharmacy/my-attendance';
+  static const String pharmacyLoyalty = '/pharmacy/loyalty';
 
   // Patient Portal Feature Flag & Routes
   static bool get showPatientPortal => true;

@@ -14,6 +14,7 @@ import '../../screens/force_change_password_screen.dart';
 import '../../screens/nurse_dashboard.dart';
 import '../../screens/front_desk_dashboard.dart';
 import '../../screens/lab_dashboard.dart';
+import '../../screens/sample_scan_result_screen.dart';
 import '../../screens/pharmacy_dashboard.dart';
 import '../../screens/ipd_patient_detail_page.dart';
 import '../../screens/patient_portal_screen.dart';
@@ -92,19 +93,20 @@ class AppRouter {
       // 🛑 ROUTE GUARDS & DYNAMIC REDIRECTION (Auth & Role-Based Checks)
       redirect: (context, state) {
         final isLoggedIn = authProvider.user != null;
+        final isScanRoute = state.matchedLocation.startsWith('/scan/');
         final goingToPublic =
             state.matchedLocation == AppRoutes.login ||
             state.matchedLocation == AppRoutes.forgotPassword ||
             state.matchedLocation == AppRoutes.resetPassword ||
             state.matchedLocation == AppRoutes.forceChangePassword;
 
-        // 1. Unauthenticated Users: Redirect to Login
+        // 1. Unauthenticated Users: Redirect to Login (except public & QR scan routes)
         if (!isLoggedIn) {
           UnsavedChangesHelper.clear();
-          if (!goingToPublic) {
+          if (!goingToPublic && !isScanRoute) {
             return AppRoutes.login;
           }
-          return null; // Stay on public screen
+          return null; // Stay on public or scan screen
         }
 
         // 2. Validate Role — if user's role has been deleted or unassigned, immediately display Access Denied
@@ -137,6 +139,11 @@ class AppRouter {
         // If user now has a valid role and tries to visit access denied screen, send to dashboard
         if (state.matchedLocation == AppRoutes.accessDenied) {
           return AppRoutes.dashboard;
+        }
+
+        // Allow authenticated users to open /scan/:barcode directly
+        if (isScanRoute) {
+          return null;
         }
 
         // 3. Authenticated Users attempting to access public routes or generic /dashboard: Redirect directly to role dashboard
@@ -390,7 +397,8 @@ class AppRouter {
             return AppRoutes.dashboard;
           }
         } else if (path.startsWith('/patient')) {
-          final isPatient = AppRoutes.showPatientPortal && userRole == 'Patient';
+          final isPatient =
+              AppRoutes.showPatientPortal && userRole == 'Patient';
           if (!isPatient) {
             return AppRoutes.dashboard;
           }
@@ -426,6 +434,15 @@ class AppRouter {
         ),
 
         // --- Public Routes ---
+        GoRoute(
+          path: AppRoutes.sampleScanResult,
+          pageBuilder: (context, state) => NoTransitionPage(
+            key: ValueKey('scan_${state.pathParameters['barcode'] ?? ''}'),
+            child: SampleScanResultScreen(
+              barcode: state.pathParameters['barcode'] ?? '',
+            ),
+          ),
+        ),
         GoRoute(
           path: AppRoutes.login,
           builder: (context, state) => const LoginScreen(),
@@ -836,6 +853,13 @@ class AppRouter {
           ),
         ),
         GoRoute(
+          path: AppRoutes.nurseSampleTracking,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(initialIndex: 11),
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.nurseHomeVisits,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
@@ -977,6 +1001,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('pharmacy_dashboard'),
             child: PharmacyDashboardScreen(initialIndex: 4),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.pharmacyLoyalty,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('pharmacy_dashboard'),
+            child: PharmacyDashboardScreen(initialIndex: 5),
           ),
         ),
 

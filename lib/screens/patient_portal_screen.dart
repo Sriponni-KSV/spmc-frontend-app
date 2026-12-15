@@ -8,13 +8,16 @@ import '../config/api_config.dart';
 import '../controllers/patient_portal_controller.dart';
 import '../core/routes/route_constants.dart';
 import '../providers/auth_provider.dart';
+import '../controllers/loyalty_coins_controller.dart';
 import '../utils/app_theme.dart';
 import '../utils/logout_helper.dart';
 import '../utils/sidebar_state.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../widgets/consultation_documents_view.dart';
+import '../widgets/custom_dropdown_search.dart';
 import '../widgets/discharge_summary_preview_dialog.dart';
 import '../widgets/document_view_dialog.dart';
+import '../widgets/monthly_membership_registration_dialog.dart';
 import '../widgets/nurse_widgets.dart' show LiveClock;
 
 class PatientPortalScreen extends StatefulWidget {
@@ -88,6 +91,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       case 4:
         context.go(AppRoutes.patientProfile);
         break;
+      case 6:
+        setState(() => _selectedIndex = 6);
+        break;
       default:
         context.go(AppRoutes.patientDashboard);
     }
@@ -123,13 +129,19 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         _appointments = appts;
         _prescriptions = rxs;
         _labReports = List<Map<String, dynamic>>.from(
-          (reportsData['lab_reports'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+          (reportsData['lab_reports'] as List? ?? []).map(
+            (e) => Map<String, dynamic>.from(e as Map),
+          ),
         );
         _documents = List<Map<String, dynamic>>.from(
-          (reportsData['documents'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+          (reportsData['documents'] as List? ?? []).map(
+            (e) => Map<String, dynamic>.from(e as Map),
+          ),
         );
         _dischargeSummaries = List<Map<String, dynamic>>.from(
-          (reportsData['discharge_summaries'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+          (reportsData['discharge_summaries'] as List? ?? []).map(
+            (e) => Map<String, dynamic>.from(e as Map),
+          ),
         );
         _isLoading = false;
       });
@@ -157,7 +169,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     if (raw == null) return fallback;
     final dt = DateTime.tryParse(raw.toString());
     if (dt != null) {
-      return DateFormat('dd MMM yyyy, hh:mm a').format(dt.isUtc ? dt.toLocal() : dt);
+      return DateFormat(
+        'dd MMM yyyy, hh:mm a',
+      ).format(dt.isUtc ? dt.toLocal() : dt);
     }
     return raw.toString();
   }
@@ -174,6 +188,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         return 'Lab Reports & Records';
       case 4:
         return 'My Profile';
+      case 6:
+        return 'My Wallet';
       default:
         return 'Patient Portal';
     }
@@ -188,16 +204,16 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
 
     if (user != null && user.role != 'Patient') {
       return Scaffold(
-        body: Center(
-          child: Text('Please access your assigned staff portal.'),
-        ),
+        body: Center(child: Text('Please access your assigned staff portal.')),
       );
     }
 
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
+      drawer: isMobile
+          ? Drawer(child: _buildSidebar(context, isMobile: true))
+          : null,
       body: SafeArea(
         child: Row(
           children: [
@@ -210,11 +226,11 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     child: _isLoading
                         ? const Center(child: CircularProgressIndicator())
                         : _errorMessage != null
-                            ? _buildErrorState()
-                            : RefreshIndicator(
-                                onRefresh: _loadPortalData,
-                                child: _buildMainContent(isMobile),
-                              ),
+                        ? _buildErrorState()
+                        : RefreshIndicator(
+                            onRefresh: _loadPortalData,
+                            child: _buildMainContent(isMobile),
+                          ),
                   ),
                 ],
               ),
@@ -234,7 +250,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       valueListenable: SidebarState.isCollapsed,
       builder: (context, isCollapsed, _) {
         final effectiveCollapsed = isMobile ? false : isCollapsed;
-        final width = isMobile ? double.infinity : (effectiveCollapsed ? 76.0 : 265.0);
+        final width = isMobile
+            ? double.infinity
+            : (effectiveCollapsed ? 76.0 : 265.0);
 
         return AnimatedContainer(
           duration: const Duration(milliseconds: 220),
@@ -243,12 +261,16 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           margin: isMobile
               ? EdgeInsets.zero
               : (effectiveCollapsed
-                  ? const EdgeInsets.fromLTRB(10, 16, 6, 16)
-                  : const EdgeInsets.fromLTRB(16, 16, 8, 16)),
+                    ? const EdgeInsets.fromLTRB(10, 16, 6, 16)
+                    : const EdgeInsets.fromLTRB(16, 16, 8, 16)),
           decoration: BoxDecoration(
             color: AppTheme.getCardColor(context),
-            borderRadius: isMobile ? BorderRadius.zero : BorderRadius.circular(20),
-            border: isMobile ? null : Border.all(color: AppTheme.getBorderColor(context)),
+            borderRadius: isMobile
+                ? BorderRadius.zero
+                : BorderRadius.circular(20),
+            border: isMobile
+                ? null
+                : Border.all(color: AppTheme.getBorderColor(context)),
             boxShadow: isDark || isMobile
                 ? []
                 : [
@@ -262,7 +284,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           child: ClipRect(
             child: LayoutBuilder(
               builder: (context, box) {
-                final showCollapsed = effectiveCollapsed || (!isMobile && box.maxWidth < 210);
+                final showCollapsed =
+                    effectiveCollapsed || (!isMobile && box.maxWidth < 210);
                 return Column(
                   children: [
                     Container(
@@ -274,7 +297,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       decoration: BoxDecoration(
                         border: Border(
                           bottom: BorderSide(
-                            color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                            color: AppTheme.getBorderColor(
+                              context,
+                            ).withValues(alpha: 0.6),
                           ),
                         ),
                       ),
@@ -315,16 +340,18 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                             width: 38,
                                             height: 38,
                                             fit: BoxFit.contain,
-                                            errorBuilder: (_, _, _) => const Icon(
-                                              Icons.local_hospital_rounded,
-                                              color: AppTheme.primaryColor,
-                                              size: 32,
-                                            ),
+                                            errorBuilder: (_, _, _) =>
+                                                const Icon(
+                                                  Icons.local_hospital_rounded,
+                                                  color: AppTheme.primaryColor,
+                                                  size: 32,
+                                                ),
                                           ),
                                           const SizedBox(width: 8),
                                           const Column(
                                             mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Text(
                                                 'SRI PONNI',
@@ -352,15 +379,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                 ),
                                 if (!isMobile)
                                   IconButton(
-                                    onPressed: () => SidebarState.setCollapsed(true),
+                                    onPressed: () =>
+                                        SidebarState.setCollapsed(true),
                                     tooltip: 'Collapse Sidebar',
                                     icon: Icon(
                                       Icons.chevron_left_rounded,
-                                      color: AppTheme.getTextSecondaryColor(context),
+                                      color: AppTheme.getTextSecondaryColor(
+                                        context,
+                                      ),
                                       size: 20,
                                     ),
                                     visualDensity: VisualDensity.compact,
-                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
                                     padding: EdgeInsets.zero,
                                   ),
                               ],
@@ -373,11 +406,48 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           vertical: 10,
                         ),
                         children: [
-                          _buildNavItem(0, Icons.dashboard_outlined, 'Overview', isMobile, showCollapsed),
-                          _buildNavItem(1, Icons.calendar_month_outlined, 'Appointments', isMobile, showCollapsed),
-                          _buildNavItem(2, Icons.medication_outlined, 'Prescriptions', isMobile, showCollapsed),
-                          _buildNavItem(3, Icons.science_outlined, 'Reports & Lab', isMobile, showCollapsed),
-                          _buildNavItem(4, Icons.person_outline, 'My Profile', isMobile, showCollapsed),
+                          _buildNavItem(
+                            0,
+                            Icons.dashboard_outlined,
+                            'Overview',
+                            isMobile,
+                            showCollapsed,
+                          ),
+                          _buildNavItem(
+                            1,
+                            Icons.calendar_month_outlined,
+                            'Appointments',
+                            isMobile,
+                            showCollapsed,
+                          ),
+                          _buildNavItem(
+                            2,
+                            Icons.medication_outlined,
+                            'Prescriptions',
+                            isMobile,
+                            showCollapsed,
+                          ),
+                          _buildNavItem(
+                            3,
+                            Icons.science_outlined,
+                            'Reports & Lab',
+                            isMobile,
+                            showCollapsed,
+                          ),
+                          _buildNavItem(
+                            4,
+                            Icons.person_outline,
+                            'My Profile',
+                            isMobile,
+                            showCollapsed,
+                          ),
+                          _buildNavItem(
+                            6,
+                            Icons.account_balance_wallet_outlined,
+                            'My Wallet',
+                            isMobile,
+                            showCollapsed,
+                          ),
                         ],
                       ),
                     ),
@@ -387,7 +457,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         decoration: BoxDecoration(
                           border: Border(
                             top: BorderSide(
-                              color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                              color: AppTheme.getBorderColor(
+                                context,
+                              ).withValues(alpha: 0.6),
                             ),
                           ),
                         ),
@@ -408,7 +480,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       decoration: BoxDecoration(
                         border: Border(
                           top: BorderSide(
-                            color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                            color: AppTheme.getBorderColor(
+                              context,
+                            ).withValues(alpha: 0.6),
                           ),
                         ),
                       ),
@@ -422,14 +496,25 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                     (user?.fullname.isNotEmpty ?? false)
                                         ? user!.fullname[0].toUpperCase()
                                         : 'P',
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
                                 IconButton(
-                                  onPressed: () => LogoutHelper.showLogoutConfirmation(context, auth),
+                                  onPressed: () =>
+                                      LogoutHelper.showLogoutConfirmation(
+                                        context,
+                                        auth,
+                                      ),
                                   tooltip: 'Logout',
-                                  icon: const Icon(Icons.logout_rounded, size: 18, color: AppTheme.dangerColor),
+                                  icon: const Icon(
+                                    Icons.logout_rounded,
+                                    size: 18,
+                                    color: AppTheme.dangerColor,
+                                  ),
                                 ),
                               ],
                             )
@@ -442,20 +527,26 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                     (user?.fullname.isNotEmpty ?? false)
                                         ? user!.fullname[0].toUpperCase()
                                         : 'P',
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         user?.fullname ?? 'Patient',
                                         style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 13,
-                                          color: AppTheme.getTextPrimaryColor(context),
+                                          color: AppTheme.getTextPrimaryColor(
+                                            context,
+                                          ),
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -466,7 +557,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                             : 'Patient Portal',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: AppTheme.getTextSecondaryColor(context),
+                                          color: AppTheme.getTextSecondaryColor(
+                                            context,
+                                          ),
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -475,9 +568,17 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   ),
                                 ),
                                 IconButton(
-                                  onPressed: () => LogoutHelper.showLogoutConfirmation(context, auth),
+                                  onPressed: () =>
+                                      LogoutHelper.showLogoutConfirmation(
+                                        context,
+                                        auth,
+                                      ),
                                   tooltip: 'Logout',
-                                  icon: const Icon(Icons.logout_rounded, size: 18, color: AppTheme.dangerColor),
+                                  icon: const Icon(
+                                    Icons.logout_rounded,
+                                    size: 18,
+                                    color: AppTheme.dangerColor,
+                                  ),
                                 ),
                               ],
                             ),
@@ -492,12 +593,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     );
   }
 
-  Widget _buildNavItem(int index, IconData icon, String title, bool isMobile, bool isCollapsed) {
+  Widget _buildNavItem(
+    int index,
+    IconData icon,
+    String title,
+    bool isMobile,
+    bool isCollapsed,
+  ) {
     final isSelected = _selectedIndex == index;
     final isDark = AppTheme.isDark(context);
 
     final widgetTile = Container(
-      margin: EdgeInsets.symmetric(horizontal: isCollapsed ? 6 : 12, vertical: 3),
+      margin: EdgeInsets.symmetric(
+        horizontal: isCollapsed ? 6 : 12,
+        vertical: 3,
+      ),
       decoration: BoxDecoration(
         color: isSelected
             ? AppTheme.primaryColor
@@ -522,7 +632,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     child: Icon(
                       icon,
                       size: 20,
-                      color: isSelected ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                      color: isSelected
+                          ? Colors.white
+                          : AppTheme.getTextSecondaryColor(context),
                     ),
                   )
                 : Row(
@@ -530,7 +642,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       Icon(
                         icon,
                         size: 20,
-                        color: isSelected ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                        color: isSelected
+                            ? Colors.white
+                            : AppTheme.getTextSecondaryColor(context),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -538,8 +652,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           title,
                           style: TextStyle(
                             fontSize: 13.5,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            color: isSelected ? Colors.white : AppTheme.getTextPrimaryColor(context),
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.w600,
+                            color: isSelected
+                                ? Colors.white
+                                : AppTheme.getTextPrimaryColor(context),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -559,7 +677,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   }
 
   Widget _buildHeader(BuildContext context, bool isMobile) {
-    final patientIdText = _patient['patient_id']?.toString() ??
+    final patientIdText =
+        _patient['patient_id']?.toString() ??
         Provider.of<AuthProvider>(context, listen: false).user?.staffUniqueId ??
         '';
 
@@ -567,7 +686,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       margin: isMobile
           ? const EdgeInsets.fromLTRB(12, 12, 12, 4)
           : const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 14 : 20,
+        vertical: 12,
+      ),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(16),
@@ -596,7 +718,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
                 if (patientIdText.isNotEmpty)
                   Text(
-                    'SPMC Patient Portal • ID: $patientIdText',
+                    'SPMC Patient Portal â€¢ ID: $patientIdText',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppTheme.getTextSecondaryColor(context),
@@ -608,17 +730,17 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           IconButton(
             tooltip: 'Refresh Data',
             onPressed: _isLoading ? null : _loadPortalData,
-            icon: const Icon(Icons.refresh_rounded, color: AppTheme.primaryColor),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: AppTheme.primaryColor,
+            ),
           ),
           const AppTopBarActions(
             showClock: false,
             showSettings: false,
             showLanguageToggle: false,
           ),
-          if (!isMobile) ...[
-            const SizedBox(width: 10),
-            const LiveClock(),
-          ],
+          if (!isMobile) ...[const SizedBox(width: 10), const LiveClock()],
         ],
       ),
     );
@@ -638,7 +760,11 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: AppTheme.dangerColor),
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 48,
+              color: AppTheme.dangerColor,
+            ),
             const SizedBox(height: 12),
             const Text(
               'Unable to load portal data',
@@ -648,7 +774,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             Text(
               _errorMessage ?? 'Please check your connection and try again.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 13),
+              style: TextStyle(
+                color: AppTheme.getTextSecondaryColor(context),
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 18),
             ElevatedButton.icon(
@@ -681,6 +810,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       case 4:
         tabContent = _buildProfileTab(isMobile);
         break;
+      case 6:
+        tabContent = _buildMyWalletTab(isMobile);
+        break;
       default:
         tabContent = _buildOverviewTab(isMobile);
     }
@@ -703,8 +835,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final upcomingAppts = _appointments.where(_isUpcomingAppointment).toList();
     final nextAppt = upcomingAppts.isNotEmpty ? upcomingAppts.last : null;
     final latestRx = _prescriptions.isNotEmpty ? _prescriptions.first : null;
-    final completedLabReports =
-        _labReports.where((r) => r['status'] == 'Completed').toList();
+    final completedLabReports = _labReports
+        .where((r) => r['status'] == 'Completed')
+        .toList();
     final latestReport = completedLabReports.isNotEmpty
         ? completedLabReports.first
         : (_labReports.isNotEmpty ? _labReports.first : null);
@@ -713,8 +846,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         '${_stats['upcoming_appointments'] ?? upcomingAppts.length}';
     final totalApptCount =
         '${_stats['total_appointments'] ?? _appointments.length}';
-    final rxCount =
-        '${_stats['total_prescriptions'] ?? _prescriptions.length}';
+    final rxCount = '${_stats['total_prescriptions'] ?? _prescriptions.length}';
     final completedReportsCount =
         '${(_stats['completed_reports'] ?? completedLabReports.length) + _documents.length + _dischargeSummaries.length}';
 
@@ -795,7 +927,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                           [
                                             if (age.isNotEmpty) '$age yrs',
                                             if (gender.isNotEmpty) gender,
-                                          ].join(' • '),
+                                          ].join(' â€¢ '),
                                         ),
                                       if (bloodGroup.isNotEmpty)
                                         _heroPill('Blood: $bloodGroup'),
@@ -839,7 +971,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                           [
                                             if (age.isNotEmpty) '$age yrs',
                                             if (gender.isNotEmpty) gender,
-                                          ].join(' • '),
+                                          ].join(' â€¢ '),
                                         ),
                                       if (bloodGroup.isNotEmpty)
                                         _heroPill('Blood: $bloodGroup'),
@@ -870,7 +1002,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                 _vitalCard(
                                   'Temperature',
                                   '${_patient['temp']}',
-                                  '°F',
+                                  'Â°F',
                                 ),
                               if (_patient['sugar'] != null)
                                 _vitalCard(
@@ -888,16 +1020,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             final cols = constraints.maxWidth > 680
                                 ? vitalCards.length.clamp(1, 4)
                                 : constraints.maxWidth > 360
-                                    ? 2
-                                    : 1;
+                                ? 2
+                                : 1;
                             const spacing = 12.0;
                             final cardWidth =
-                                (constraints.maxWidth - (spacing * (cols - 1))) / cols;
+                                (constraints.maxWidth -
+                                    (spacing * (cols - 1))) /
+                                cols;
                             return Wrap(
                               spacing: spacing,
                               runSpacing: spacing,
                               children: vitalCards
-                                  .map((card) => SizedBox(width: cardWidth, child: card))
+                                  .map(
+                                    (card) =>
+                                        SizedBox(width: cardWidth, child: card),
+                                  )
                                   .toList(),
                             );
                           },
@@ -984,7 +1121,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               final latestRxCard = _buildOverviewSectionCard(
                 title: 'Latest prescription',
                 subtitle: latestRx != null
-                    ? 'Dr. ${latestRx['doctor_name'] ?? 'Doctor'} • ${latestRx['source'] ?? 'OPD'}'
+                    ? 'Dr. ${latestRx['doctor_name'] ?? 'Doctor'} â€¢ ${latestRx['source'] ?? 'OPD'}'
                     : null,
                 actionLabel: 'View all',
                 onAction: () => _changePage(2),
@@ -1073,7 +1210,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
 
     return Container(
       width: fullWidth ? double.infinity : null,
-      constraints: fullWidth ? null : const BoxConstraints(minWidth: 230, maxWidth: 300),
+      constraints: fullWidth
+          ? null
+          : const BoxConstraints(minWidth: 230, maxWidth: 300),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1101,7 +1240,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            '$ward • Bed $bed',
+            '$ward â€¢ Bed $bed',
             style: const TextStyle(
               color: Color(0xFF0F172A),
               fontSize: 14,
@@ -1309,7 +1448,11 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ],
                   ),
                 ),
-                Divider(height: 1, thickness: 1, color: AppTheme.getBorderColor(context)),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: AppTheme.getBorderColor(context),
+                ),
                 IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1332,7 +1475,11 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             children: [
               for (int i = 0; i < items.length; i++) ...[
                 if (i > 0)
-                  Divider(height: 1, thickness: 1, color: AppTheme.getBorderColor(context)),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: AppTheme.getBorderColor(context),
+                  ),
                 buildCell(items[i]),
               ],
             ],
@@ -1399,7 +1546,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 onTap: onAction,
                 borderRadius: BorderRadius.circular(6),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
                   child: Text(
                     actionLabel,
                     style: const TextStyle(
@@ -1419,11 +1569,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     );
   }
 
-  Widget _emptyMiniState(
-    String title,
-    String msg, {
-    required IconData icon,
-  }) {
+  Widget _emptyMiniState(String title, String msg, {required IconData icon}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -1532,7 +1678,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '$dept • $dateStr at $timeStr',
+                  '$dept â€¢ $dateStr at $timeStr',
                   style: TextStyle(
                     color: AppTheme.getTextSecondaryColor(context),
                     fontSize: 12.5,
@@ -1580,7 +1726,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Dr. $doc • $source',
+                  'Dr. $doc â€¢ $source',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14.5,
@@ -1593,7 +1739,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 5),
           Text(
-            '${_formatDate(rx['prescribed_date'])} • ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' • $diagnosis' : ''}',
+            '${_formatDate(rx['prescribed_date'])} â€¢ ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' â€¢ $diagnosis' : ''}',
             style: TextStyle(
               color: AppTheme.getTextSecondaryColor(context),
               fontSize: 12.5,
@@ -1607,9 +1753,13 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               runSpacing: 6,
               children: items.take(3).map((m) {
                 final med = m is Map ? m : <String, dynamic>{};
-                final label = '${med['name'] ?? ''} ${med['dosage'] ?? ''}'.trim();
+                final label = '${med['name'] ?? ''} ${med['dosage'] ?? ''}'
+                    .trim();
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.primaryColor.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(8),
@@ -1696,7 +1846,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' • Dr. $doc' : ''}',
+                      'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' â€¢ Dr. $doc' : ''}',
                       style: TextStyle(
                         color: AppTheme.getTextSecondaryColor(context),
                         fontSize: 12,
@@ -1723,9 +1873,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppTheme.primaryColor,
                   side: BorderSide(color: AppTheme.getBorderColor(context)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   minimumSize: const Size(0, 34),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
                 child: const Text(
                   'Open',
@@ -1872,17 +2027,23 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   Widget _buildAppointmentsTab(bool isMobile) {
     final upcomingCount = _appointments.where(_isUpcomingAppointment).length;
     final completedCount = _appointments
-        .where((a) => (a['status'] ?? '').toString().toLowerCase() == 'completed')
+        .where(
+          (a) => (a['status'] ?? '').toString().toLowerCase() == 'completed',
+        )
         .length;
     final cancelledCount = _appointments
-        .where((a) => (a['status'] ?? '').toString().toLowerCase() == 'cancelled')
+        .where(
+          (a) => (a['status'] ?? '').toString().toLowerCase() == 'cancelled',
+        )
         .length;
 
     final filtered = _appointments.where((a) {
       final status = (a['status'] ?? '').toString();
       if (_apptFilter == 'Upcoming' && !_isUpcomingAppointment(a)) return false;
-      if (_apptFilter == 'Completed' && status.toLowerCase() != 'completed') return false;
-      if (_apptFilter == 'Cancelled' && status.toLowerCase() != 'cancelled') return false;
+      if (_apptFilter == 'Completed' && status.toLowerCase() != 'completed')
+        return false;
+      if (_apptFilter == 'Cancelled' && status.toLowerCase() != 'cancelled')
+        return false;
 
       if (_apptSearch.trim().isNotEmpty) {
         final q = _apptSearch.trim().toLowerCase();
@@ -1912,7 +2073,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       );
     }
 
-    String chipLabel(String name, int count) => count > 0 ? '$name ($count)' : name;
+    String chipLabel(String name, int count) =>
+        count > 0 ? '$name ($count)' : name;
 
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -1945,7 +2107,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               (a) => _buildAppointmentCard(
                 a,
                 isMobile: true,
-                isSelected: selectedAppt != null && apptKey(a) == apptKey(selectedAppt),
+                isSelected:
+                    selectedAppt != null && apptKey(a) == apptKey(selectedAppt),
                 onTap: () => setState(() => _selectedApptId = apptKey(a)),
               ),
             ),
@@ -1965,8 +2128,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           (a) => _buildAppointmentCard(
                             a,
                             isSelected:
-                                selectedAppt != null && apptKey(a) == apptKey(selectedAppt),
-                            onTap: () => setState(() => _selectedApptId = apptKey(a)),
+                                selectedAppt != null &&
+                                apptKey(a) == apptKey(selectedAppt),
+                            onTap: () =>
+                                setState(() => _selectedApptId = apptKey(a)),
                           ),
                         )
                         .toList(),
@@ -2018,7 +2183,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.6)),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+        ),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -2039,7 +2206,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.4,
-                color: lower == 'waiting' || lower == 'pending' || lower == 'cancelled'
+                color:
+                    lower == 'waiting' ||
+                        lower == 'pending' ||
+                        lower == 'cancelled'
                     ? textColor
                     : AppTheme.getTextSecondaryColor(context),
               ),
@@ -2060,13 +2230,25 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final dept = a['department']?.toString() ?? 'General';
     final timeStr = a['appointment_time']?.toString() ?? '--';
     final token = a['token_number'];
-    final apptType = a['appointment_type']?.toString() ??
+    final isRewardsConsultation =
+        a['is_rewards_consultation'] == true ||
+        a['is_rewards_consultation'] == 'true';
+    final rewardsType = a['rewards_consultation_type']?.toString() ?? '';
+    final rewardsCoins = a['rewards_coins_redeemed']?.toString() ?? '0';
+    final rewardsStatus = a['rewards_redemption_status']?.toString() ?? '';
+    final apptType =
+        a['appointment_type']?.toString() ??
         a['triage_priority']?.toString() ??
         'Routine';
+    final apptTypeLabel = isRewardsConsultation
+        ? 'Rewards Consultation – Free'
+              '${rewardsType.isEmpty ? '' : ' • $rewardsType'}'
+        : apptType;
     final paymentStatus = a['payment_status']?.toString() ?? 'Unpaid';
     final reason = a['reason_for_visit']?.toString().trim() ?? '';
     final diagnosis = a['diagnosis']?.toString().trim() ?? '';
-    final cancellationReason = a['cancellation_reason']?.toString().trim() ?? '';
+    final cancellationReason =
+        a['cancellation_reason']?.toString().trim() ?? '';
 
     final String summaryLine;
     Color summaryColor = AppTheme.getTextSecondaryColor(context);
@@ -2088,7 +2270,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+          color: isSelected
+              ? AppTheme.primaryColor
+              : AppTheme.getBorderColor(context),
           width: isSelected ? 1.6 : 1,
         ),
         boxShadow: isSelected
@@ -2118,7 +2302,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          _buildAppointmentDateTile(a['appointment_date'], status),
+                          _buildAppointmentDateTile(
+                            a['appointment_date'],
+                            status,
+                          ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -2131,7 +2318,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   style: TextStyle(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.bold,
-                                    color: AppTheme.getTextPrimaryColor(context),
+                                    color: AppTheme.getTextPrimaryColor(
+                                      context,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -2142,7 +2331,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w500,
-                                    color: AppTheme.getTextSecondaryColor(context),
+                                    color: AppTheme.getTextSecondaryColor(
+                                      context,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2156,7 +2347,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       Divider(
                         height: 1,
                         thickness: 1,
-                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+                        color: AppTheme.getBorderColor(
+                          context,
+                        ).withValues(alpha: 0.65),
                       ),
                       const SizedBox(height: 10),
                       Row(
@@ -2164,7 +2357,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
+                              '$timeStr${token != null ? ' â€¢ Token #$token' : ''} â€¢ $apptTypeLabel',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -2185,11 +2378,25 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.35,
-                          fontWeight:
-                              diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
+                          fontWeight: diagnosis.isNotEmpty
+                              ? FontWeight.w500
+                              : FontWeight.normal,
                           color: summaryColor,
                         ),
                       ),
+                      if (isRewardsConsultation) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Rewards redemption: $rewardsCoins coins'
+                          '${rewardsType.isEmpty ? '' : ' • $rewardsType'}'
+                          '${rewardsStatus.isEmpty ? '' : ' • $rewardsStatus'}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.green.shade800,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
                   )
                 : Row(
@@ -2202,7 +2409,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Dr. $doc • $dept',
+                              'Dr. $doc â€¢ $dept',
                               style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.bold,
@@ -2211,7 +2418,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptType',
+                              '$timeStr${token != null ? ' â€¢ Token #$token' : ''} â€¢ $apptTypeLabel',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: AppTheme.getTextSecondaryColor(context),
@@ -2224,11 +2431,25 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12.5,
-                                fontWeight:
-                                    diagnosis.isNotEmpty ? FontWeight.w500 : FontWeight.normal,
+                                fontWeight: diagnosis.isNotEmpty
+                                    ? FontWeight.w500
+                                    : FontWeight.normal,
                                 color: summaryColor,
                               ),
                             ),
+                            if (isRewardsConsultation) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Rewards redemption: $rewardsCoins coins'
+                                '${rewardsType.isEmpty ? '' : ' • $rewardsType'}'
+                                '${rewardsStatus.isEmpty ? '' : ' • $rewardsStatus'}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.green.shade800,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -2252,20 +2473,31 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
 
   Widget _buildAppointmentSummaryInspector(Map<String, dynamic> a) {
     final doc = a['doctor_name']?.toString() ?? 'Doctor';
+    final department = a['department']?.toString() ?? 'General';
     final dateStr = _formatDate(a['appointment_date']);
     final timeStr = a['appointment_time']?.toString() ?? '--';
     final token = a['token_number'];
+    final isRewardsConsultation =
+        a['is_rewards_consultation'] == true ||
+        a['is_rewards_consultation'] == 'true';
+    final rewardsType = a['rewards_consultation_type']?.toString() ?? '';
+    final rewardsCoins = a['rewards_coins_redeemed']?.toString() ?? '0';
+    final rewardsStatus = a['rewards_redemption_status']?.toString() ?? '';
     final diagnosis = a['diagnosis']?.toString().trim() ?? '';
     final reason = a['reason_for_visit']?.toString().trim() ?? '';
     final plan = a['plan']?.toString().trim() ?? '';
-    final cancellationReason = a['cancellation_reason']?.toString().trim() ?? '';
+    final cancellationReason =
+        a['cancellation_reason']?.toString().trim() ?? '';
 
-    final bpText = (a['blood_pressure_systolic'] != null &&
+    final bpText =
+        (a['blood_pressure_systolic'] != null &&
             a['blood_pressure_diastolic'] != null)
         ? '${a['blood_pressure_systolic']}/${a['blood_pressure_diastolic']} mmHg'
         : '--';
     final pulseText = a['pulse'] != null ? '${a['pulse']} bpm' : '--';
-    final tempText = a['temperature'] != null ? '${a['temperature']} °F' : '--';
+    final tempText = a['temperature'] != null
+        ? '${a['temperature']} Â°F'
+        : '--';
     final spo2Text = a['spo2'] != null ? '${a['spo2']} %' : '--';
 
     final String notesBody;
@@ -2301,7 +2533,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Dr. $doc',
+            'Dr. $doc • $department',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -2310,12 +2542,34 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            '$dateStr • $timeStr${token != null ? ' • Token #$token' : ''}',
+            '$dateStr â€¢ $timeStr${token != null ? ' â€¢ Token #$token' : ''}',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.getTextSecondaryColor(context),
             ),
           ),
+          if (isRewardsConsultation) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Rewards Consultation – Free'
+                '${rewardsType.isEmpty ? '' : ' • $rewardsType'}'
+                ' • $rewardsCoins coins redeemed'
+                '${rewardsStatus.isEmpty ? '' : ' • $rewardsStatus'}'
+                ' • Fee: ₹0',
+                style: TextStyle(
+                  color: Colors.green.shade800,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
           Divider(height: 24, color: AppTheme.getBorderColor(context)),
           Text(
             'Diagnosis / Reason',
@@ -2349,12 +2603,16 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             children: [
               Expanded(child: _buildVitalSummaryBox('Temperature', tempText)),
               const SizedBox(width: 10),
-              Expanded(child: _buildVitalSummaryBox('SpO₂', spo2Text)),
+              Expanded(child: _buildVitalSummaryBox('SpOâ‚‚', spo2Text)),
             ],
           ),
           if (a['sugar_level'] != null) ...[
             const SizedBox(height: 10),
-            _buildVitalSummaryBox('Blood Sugar', '${a['sugar_level']} mg/dL', fullWidth: true),
+            _buildVitalSummaryBox(
+              'Blood Sugar',
+              '${a['sugar_level']} mg/dL',
+              fullWidth: true,
+            ),
           ],
           const SizedBox(height: 12),
           Container(
@@ -2363,7 +2621,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             decoration: BoxDecoration(
               color: _neutralSurface(context),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.6)),
+              border: Border.all(
+                color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2393,14 +2653,20 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     );
   }
 
-  Widget _buildVitalSummaryBox(String label, String value, {bool fullWidth = false}) {
+  Widget _buildVitalSummaryBox(
+    String label,
+    String value, {
+    bool fullWidth = false,
+  }) {
     return Container(
       width: fullWidth ? double.infinity : null,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
         color: _neutralSurface(context),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.5)),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.5),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2438,7 +2704,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
       final source = rx['source']?.toString() ?? 'OPD';
-      final rxId = rx['id']?.toString() ?? '${rx['prescribed_date']}_${rx['doctor_name']}';
+      final rxId =
+          rx['id']?.toString() ??
+          '${rx['prescribed_date']}_${rx['doctor_name']}';
       if (rawItems.isEmpty) {
         entries.add({
           'entry_key': '$rxId-0',
@@ -2494,25 +2762,31 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final opdCount = allEntries.where((e) => e['source'] == 'OPD').length;
     final ipdCount = allEntries.where((e) => e['source'] == 'IPD').length;
     final pendingCount = allEntries
-        .where((e) => (e['pharmacy_status'] ?? '').toString().toLowerCase() != 'dispensed')
+        .where(
+          (e) =>
+              (e['pharmacy_status'] ?? '').toString().toLowerCase() !=
+              'dispensed',
+        )
         .length;
 
     final unpaidEntry = allEntries.cast<Map<String, dynamic>?>().firstWhere(
+      (e) =>
+          e != null &&
+          e['invoice_number'] != null &&
+          e['invoice_number'].toString().isNotEmpty &&
+          (e['invoice_payment_status'] ?? 'Unpaid').toString().toLowerCase() !=
+              'paid',
+      orElse: () => null,
+    );
+    final latestInvoiceEntry =
+        unpaidEntry ??
+        allEntries.cast<Map<String, dynamic>?>().firstWhere(
           (e) =>
               e != null &&
               e['invoice_number'] != null &&
-              e['invoice_number'].toString().isNotEmpty &&
-              (e['invoice_payment_status'] ?? 'Unpaid').toString().toLowerCase() != 'paid',
+              e['invoice_number'].toString().isNotEmpty,
           orElse: () => null,
         );
-    final latestInvoiceEntry = unpaidEntry ??
-        allEntries.cast<Map<String, dynamic>?>().firstWhere(
-              (e) =>
-                  e != null &&
-                  e['invoice_number'] != null &&
-                  e['invoice_number'].toString().isNotEmpty,
-              orElse: () => null,
-            );
 
     final filtered = allEntries.where((entry) {
       final src = (entry['source'] ?? 'OPD').toString();
@@ -2555,11 +2829,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         iconColor: const Color(0xFFD97706),
       ),
       _buildRxBillKpiCard(
-        title: unpaidEntry != null ? 'Unpaid Pharmacy Bill' : 'Pharmacy Billing',
+        title: unpaidEntry != null
+            ? 'Unpaid Pharmacy Bill'
+            : 'Pharmacy Billing',
         invoiceNumber: latestInvoiceEntry?['invoice_number']?.toString(),
         statusText: latestInvoiceEntry == null
             ? 'No Bills'
-            : (latestInvoiceEntry['invoice_payment_status']?.toString() ?? 'Unpaid'),
+            : (latestInvoiceEntry['invoice_payment_status']?.toString() ??
+                  'Unpaid'),
       ),
     ];
 
@@ -2573,7 +2850,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   isSelected:
                       selectedEntry != null &&
                       entry['entry_key'] == selectedEntry['entry_key'],
-                  onTap: () => setState(() => _selectedRxItemKey = entry['entry_key']?.toString()),
+                  onTap: () => setState(
+                    () => _selectedRxItemKey = entry['entry_key']?.toString(),
+                  ),
                 ),
               )
               .toList(),
@@ -2598,7 +2877,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       isSelected:
                           selectedEntry != null &&
                           first['entry_key'] == selectedEntry['entry_key'],
-                      onTap: () => setState(() => _selectedRxItemKey = first['entry_key']?.toString()),
+                      onTap: () => setState(
+                        () =>
+                            _selectedRxItemKey = first['entry_key']?.toString(),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -2609,8 +2891,12 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             marginBottom: 0,
                             isSelected:
                                 selectedEntry != null &&
-                                second['entry_key'] == selectedEntry['entry_key'],
-                            onTap: () => setState(() => _selectedRxItemKey = second['entry_key']?.toString()),
+                                second['entry_key'] ==
+                                    selectedEntry['entry_key'],
+                            onTap: () => setState(
+                              () => _selectedRxItemKey = second['entry_key']
+                                  ?.toString(),
+                            ),
                           )
                         : const SizedBox.shrink(),
                   ),
@@ -2828,7 +3114,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+          color: isSelected
+              ? AppTheme.primaryColor
+              : AppTheme.getBorderColor(context),
           width: isSelected ? 1.5 : 1,
         ),
         boxShadow: isSelected
@@ -2858,12 +3146,17 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: _neutralSurface(context),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: AppTheme.getBorderColor(context).withValues(alpha: 0.7),
+                              color: AppTheme.getBorderColor(
+                                context,
+                              ).withValues(alpha: 0.7),
                             ),
                           ),
                           child: Text(
@@ -2906,7 +3199,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      dept.isNotEmpty ? 'Dr. $doc • $dept' : 'Dr. $doc',
+                      dept.isNotEmpty ? 'Dr. $doc â€¢ $dept' : 'Dr. $doc',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -2956,22 +3249,32 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final freq = rawFrequency.trim();
     if (freq.isEmpty) return ['--', '--', '--'];
 
-    final triplet = RegExp(r'(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)').firstMatch(freq);
+    final triplet = RegExp(
+      r'(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)',
+    ).firstMatch(freq);
     if (triplet != null) {
       return [triplet.group(1)!, triplet.group(2)!, triplet.group(3)!];
     }
 
     final upper = freq.toUpperCase();
-    if (upper.contains('TDS') || upper.contains('TID') || upper.contains('THRICE')) {
+    if (upper.contains('TDS') ||
+        upper.contains('TID') ||
+        upper.contains('THRICE')) {
       return ['1', '1', '1'];
     }
-    if (upper.contains('BD') || upper.contains('BID') || upper.contains('TWICE')) {
+    if (upper.contains('BD') ||
+        upper.contains('BID') ||
+        upper.contains('TWICE')) {
       return ['1', '0', '1'];
     }
-    if (upper == 'OD' || upper.contains('ONCE DAILY') || upper.contains('MORNING')) {
+    if (upper == 'OD' ||
+        upper.contains('ONCE DAILY') ||
+        upper.contains('MORNING')) {
       return ['1', '0', '0'];
     }
-    if (upper.contains('HS') || upper.contains('NIGHT') || upper.contains('BEDTIME')) {
+    if (upper.contains('HS') ||
+        upper.contains('NIGHT') ||
+        upper.contains('BEDTIME')) {
       return ['0', '0', '1'];
     }
     if (upper.contains('NOON') || upper.contains('AFTERNOON')) {
@@ -2994,11 +3297,13 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final Color billingBg = isPaid
         ? const Color(0xFF16A34A).withValues(alpha: 0.08)
         : (invNo != null
-            ? const Color(0xFFD97706).withValues(alpha: 0.10)
-            : _neutralSurface(context));
+              ? const Color(0xFFD97706).withValues(alpha: 0.10)
+              : _neutralSurface(context));
     final Color billingStatusColor = isPaid
         ? const Color(0xFF16A34A)
-        : (invNo != null ? const Color(0xFFD97706) : AppTheme.getTextSecondaryColor(context));
+        : (invNo != null
+              ? const Color(0xFFD97706)
+              : AppTheme.getTextSecondaryColor(context));
 
     return Container(
       width: double.infinity,
@@ -3031,7 +3336,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${entry['name'] ?? 'Medicine'}${freq.isNotEmpty ? ' • $freq' : ''}',
+            '${entry['name'] ?? 'Medicine'}${freq.isNotEmpty ? ' â€¢ $freq' : ''}',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.getTextSecondaryColor(context),
@@ -3103,7 +3408,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '$source $pharmacyStatus • Dr. $doc',
+                  '$source $pharmacyStatus â€¢ Dr. $doc',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -3124,7 +3429,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       decoration: BoxDecoration(
         color: _neutralSurface(context),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.5)),
+        border: Border.all(
+          color: AppTheme.getBorderColor(context).withValues(alpha: 0.5),
+        ),
       ),
       child: Column(
         children: [
@@ -3197,16 +3504,20 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   Widget _buildReportsTab(bool isMobile) {
     final q = _reportSearch.trim().toLowerCase();
 
-    final filteredLabs = (_reportFilter == 'All' || _reportFilter == 'Lab Reports')
+    final filteredLabs =
+        (_reportFilter == 'All' || _reportFilter == 'Lab Reports')
         ? _labReports.where((r) {
             if (q.isEmpty) return true;
-            return (r['test_name'] ?? '').toString().toLowerCase().contains(q) ||
+            return (r['test_name'] ?? '').toString().toLowerCase().contains(
+                  q,
+                ) ||
                 (r['doctor_name'] ?? '').toString().toLowerCase().contains(q) ||
                 (r['status'] ?? '').toString().toLowerCase().contains(q);
           }).toList()
         : <Map<String, dynamic>>[];
 
-    final filteredDocs = (_reportFilter == 'All' || _reportFilter == 'Documents')
+    final filteredDocs =
+        (_reportFilter == 'All' || _reportFilter == 'Documents')
         ? _documents.where((d) {
             if (q.isEmpty) return true;
             return (d['title'] ?? '').toString().toLowerCase().contains(q) ||
@@ -3215,13 +3526,18 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           }).toList()
         : <Map<String, dynamic>>[];
 
-    final filteredDischarge = (_reportFilter == 'All' || _reportFilter == 'Discharge')
+    final filteredDischarge =
+        (_reportFilter == 'All' || _reportFilter == 'Discharge')
         ? _dischargeSummaries.where((s) {
             if (q.isEmpty) return true;
-            return (s['diagnosis'] ?? '').toString().toLowerCase().contains(q) ||
+            return (s['diagnosis'] ?? '').toString().toLowerCase().contains(
+                  q,
+                ) ||
                 (s['doctor_name'] ?? '').toString().toLowerCase().contains(q) ||
                 (s['ward_type'] ?? '').toString().toLowerCase().contains(q) ||
-                (s['admission_number'] ?? '').toString().toLowerCase().contains(q);
+                (s['admission_number'] ?? '').toString().toLowerCase().contains(
+                  q,
+                );
           }).toList()
         : <Map<String, dynamic>>[];
 
@@ -3231,13 +3547,15 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     String labKey(Map<String, dynamic> r) => 'lab-${r['id'] ?? r['test_name']}';
     String docKey(Map<String, dynamic> d) =>
         'doc-${d['id'] ?? d['file_name'] ?? d['title']}';
-    String disKey(Map<String, dynamic> s) => 'dis-${s['id'] ?? s['admission_number']}';
+    String disKey(Map<String, dynamic> s) =>
+        'dis-${s['id'] ?? s['admission_number']}';
 
     final selectableItems = <Map<String, dynamic>>[
       ...filteredLabs.map((r) => {'kind': 'lab', 'key': labKey(r), 'data': r}),
       ...filteredDocs.map((d) => {'kind': 'doc', 'key': docKey(d), 'data': d}),
-      ...filteredDischarge
-          .map((s) => {'kind': 'discharge', 'key': disKey(s), 'data': s}),
+      ...filteredDischarge.map(
+        (s) => {'kind': 'discharge', 'key': disKey(s), 'data': s},
+      ),
     ];
 
     Map<String, dynamic>? selectedItem;
@@ -3248,7 +3566,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       );
     }
 
-    String chipLabel(String name, int count) => count > 0 ? '$name ($count)' : name;
+    String chipLabel(String name, int count) =>
+        count > 0 ? '$name ($count)' : name;
 
     Widget buildLeftColumn() {
       return Column(
@@ -3264,7 +3583,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               (r) => _buildLabReportListCard(
                 r,
                 isMobile: isMobile,
-                isSelected: selectedItem != null && selectedItem['key'] == labKey(r),
+                isSelected:
+                    selectedItem != null && selectedItem['key'] == labKey(r),
                 onTap: () => setState(() => _selectedReportKey = labKey(r)),
               ),
             ),
@@ -3280,7 +3600,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               (d) => _buildDocumentListCard(
                 d,
                 isMobile: isMobile,
-                isSelected: selectedItem != null && selectedItem['key'] == docKey(d),
+                isSelected:
+                    selectedItem != null && selectedItem['key'] == docKey(d),
                 onTap: () => setState(() => _selectedReportKey = docKey(d)),
               ),
             ),
@@ -3297,7 +3618,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               (s) => _buildDischargeSummaryListCard(
                 s,
                 isMobile: isMobile,
-                isSelected: selectedItem != null && selectedItem['key'] == disKey(s),
+                isSelected:
+                    selectedItem != null && selectedItem['key'] == disKey(s),
                 onTap: () => setState(() => _selectedReportKey = disKey(s)),
               ),
             ),
@@ -3318,9 +3640,15 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             onSearchChanged: (v) => setState(() => _reportSearch = v),
             filters: [
               MapEntry('All', 'All ($totalCount)'),
-              MapEntry('Lab Reports', chipLabel('Lab Reports', _labReports.length)),
+              MapEntry(
+                'Lab Reports',
+                chipLabel('Lab Reports', _labReports.length),
+              ),
               MapEntry('Documents', chipLabel('Documents', _documents.length)),
-              MapEntry('Discharge', chipLabel('Discharge', _dischargeSummaries.length)),
+              MapEntry(
+                'Discharge',
+                chipLabel('Discharge', _dischargeSummaries.length),
+              ),
             ],
             selectedFilter: _reportFilter,
             onFilterSelected: (f) => setState(() => _reportFilter = f),
@@ -3409,7 +3737,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+          color: isSelected
+              ? AppTheme.primaryColor
+              : AppTheme.getBorderColor(context),
           width: isSelected ? 1.6 : 1,
         ),
         boxShadow: isSelected
@@ -3460,7 +3790,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       Divider(
                         height: 1,
                         thickness: 1,
-                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.65),
+                        color: AppTheme.getBorderColor(
+                          context,
+                        ).withValues(alpha: 0.65),
                       ),
                       const SizedBox(height: 10),
                       Row(
@@ -3532,11 +3864,15 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final doctor = (req['doctor_name'] ?? '').toString();
 
     return _buildReportListTileCard(
-      icon: isCompleted ? Icons.check_circle_outline : Icons.hourglass_bottom_rounded,
-      iconColor: isCompleted ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+      icon: isCompleted
+          ? Icons.check_circle_outline
+          : Icons.hourglass_bottom_rounded,
+      iconColor: isCompleted
+          ? const Color(0xFF16A34A)
+          : const Color(0xFFD97706),
       title: req['test_name']?.toString() ?? 'Lab Test',
       subtitle:
-          '${req['order_source'] ?? 'OPD'}${doctor.isNotEmpty ? ' • Dr. $doctor' : ''} • ${_formatDate(req['created_at'])}',
+          '${req['order_source'] ?? 'OPD'}${doctor.isNotEmpty ? ' â€¢ Dr. $doctor' : ''} â€¢ ${_formatDate(req['created_at'])}',
       badgeLabel: status,
       isSelected: isSelected,
       isMobile: isMobile,
@@ -3561,7 +3897,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       iconColor: AppTheme.primaryColor,
       title: title,
       subtitle:
-          '${docDoctor.isNotEmpty ? 'Dr. $docDoctor • ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
+          '${docDoctor.isNotEmpty ? 'Dr. $docDoctor â€¢ ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
       badgeLabel: docType,
       isSelected: isSelected,
       isMobile: isMobile,
@@ -3584,7 +3920,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       iconColor: AppTheme.primaryColor,
       title: '$ward Discharge Summary',
       subtitle:
-          'IPD • Bed ${s['bed_number'] ?? '--'} • Dr. ${s['doctor_name'] ?? '--'} • ${_formatDate(s['discharge_date'])}',
+          'IPD â€¢ Bed ${s['bed_number'] ?? '--'} â€¢ Dr. ${s['doctor_name'] ?? '--'} â€¢ ${_formatDate(s['discharge_date'])}',
       badgeLabel: 'Verified',
       isSelected: isSelected,
       isMobile: isMobile,
@@ -3604,18 +3940,33 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ? Map<String, dynamic>.from(structured['clinical_summary'] as Map)
           : <String, dynamic>{};
 
-      final diagnosis = (data['diagnosis'] ?? clinical['final_diagnosis'] ?? '').toString().trim();
+      final diagnosis = (data['diagnosis'] ?? clinical['final_diagnosis'] ?? '')
+          .toString()
+          .trim();
       final treatmentSummary =
-          (data['treatment_summary'] ?? clinical['treatment_summary'] ?? data['discharge_summary'] ?? '')
+          (data['treatment_summary'] ??
+                  clinical['treatment_summary'] ??
+                  data['discharge_summary'] ??
+                  '')
               .toString()
               .trim();
       final medicationPlan =
-          (data['medication_plan'] ?? clinical['medication_plan'] ?? '').toString().trim();
+          (data['medication_plan'] ?? clinical['medication_plan'] ?? '')
+              .toString()
+              .trim();
       final instructions =
-          (data['discharge_instructions'] ?? clinical['discharge_instructions'] ?? '').toString().trim();
-      final rawFollowUp = (data['follow_up_date'] ?? clinical['follow_up_date'] ?? '').toString().trim();
-      final followUpText =
-          rawFollowUp.isNotEmpty ? _formatDate(rawFollowUp, fallback: rawFollowUp) : '';
+          (data['discharge_instructions'] ??
+                  clinical['discharge_instructions'] ??
+                  '')
+              .toString()
+              .trim();
+      final rawFollowUp =
+          (data['follow_up_date'] ?? clinical['follow_up_date'] ?? '')
+              .toString()
+              .trim();
+      final followUpText = rawFollowUp.isNotEmpty
+          ? _formatDate(rawFollowUp, fallback: rawFollowUp)
+          : '';
 
       final hydratedAdmission = <String, dynamic>{
         ...data,
@@ -3666,7 +4017,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              'IPD • Bed ${data['bed_number'] ?? '--'} • Dr. ${data['doctor_name'] ?? '--'} • ${_formatDate(data['discharge_date'])}',
+              'IPD â€¢ Bed ${data['bed_number'] ?? '--'} â€¢ Dr. ${data['doctor_name'] ?? '--'} â€¢ ${_formatDate(data['discharge_date'])}',
               style: TextStyle(
                 fontSize: 12,
                 color: AppTheme.getTextSecondaryColor(context),
@@ -3679,20 +4030,33 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               decoration: BoxDecoration(
                 color: _neutralSurface(context),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.getBorderColor(context).withValues(alpha: 0.6)),
+                border: Border.all(
+                  color: AppTheme.getBorderColor(
+                    context,
+                  ).withValues(alpha: 0.6),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (diagnosis.isNotEmpty) _dischargeInfoRow('Final Diagnosis', diagnosis),
+                  if (diagnosis.isNotEmpty)
+                    _dischargeInfoRow('Final Diagnosis', diagnosis),
                   if (treatmentSummary.isNotEmpty)
                     _dischargeInfoRow('Treatment Summary', treatmentSummary),
                   if (medicationPlan.isNotEmpty)
                     _dischargeInfoRow('Discharge Medications', medicationPlan),
                   if (followUpText.isNotEmpty)
-                    _dischargeInfoRow('Follow-up Date', followUpText, isLast: instructions.isEmpty),
+                    _dischargeInfoRow(
+                      'Follow-up Date',
+                      followUpText,
+                      isLast: instructions.isEmpty,
+                    ),
                   if (instructions.isNotEmpty)
-                    _dischargeInfoRow('Discharge Advice', instructions, isLast: true),
+                    _dischargeInfoRow(
+                      'Discharge Advice',
+                      instructions,
+                      isLast: true,
+                    ),
                   if (diagnosis.isEmpty &&
                       treatmentSummary.isEmpty &&
                       medicationPlan.isEmpty &&
@@ -3719,7 +4083,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     finalDiagnosis: diagnosis,
                     treatmentSummary: treatmentSummary,
                     medicationPlan: medicationPlan,
-                    dischargeInstructions: instructions.isNotEmpty ? instructions : null,
+                    dischargeInstructions: instructions.isNotEmpty
+                        ? instructions
+                        : null,
                     followUpDate: followUpText.isNotEmpty ? followUpText : null,
                   );
                 },
@@ -3731,7 +4097,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
             ),
@@ -3744,9 +4112,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       final docTitle = data['title']?.toString().trim().isNotEmpty == true
           ? data['title'].toString()
           : (data['file_name']?.toString() ?? 'Medical Document');
-      final docUrl = (data['file_url'] ?? data['url'] ?? data['attachment_url'] ?? '')
-          .toString()
-          .trim();
+      final docUrl =
+          (data['file_url'] ?? data['url'] ?? data['attachment_url'] ?? '')
+              .toString()
+              .trim();
 
       return Container(
         width: double.infinity,
@@ -3786,7 +4155,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              '${(data['doctor_name'] ?? '').toString().isNotEmpty ? 'Dr. ${data['doctor_name']} • ' : ''}${_formatDate(data['created_at'] ?? data['uploaded_at'])}',
+              '${(data['doctor_name'] ?? '').toString().isNotEmpty ? 'Dr. ${data['doctor_name']} â€¢ ' : ''}${_formatDate(data['created_at'] ?? data['uploaded_at'])}',
               style: TextStyle(
                 fontSize: 12,
                 color: AppTheme.getTextSecondaryColor(context),
@@ -3800,7 +4169,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 width: double.infinity,
                 height: 44,
                 child: ElevatedButton.icon(
-                  onPressed: () => showDocumentViewer(context, docUrl, docTitle),
+                  onPressed: () =>
+                      showDocumentViewer(context, docUrl, docTitle),
                   icon: const Icon(Icons.description_outlined, size: 17),
                   label: const Text(
                     'View Full Report',
@@ -3809,7 +4179,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
               ),
@@ -3838,7 +4210,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       summaryText =
           'Sample collected and processing in laboratory. Verified parameters will appear once finalized.';
     } else {
-      summaryText = 'Sample collection pending. Your report will appear once completed.';
+      summaryText =
+          'Sample collection pending. Your report will appear once completed.';
     }
 
     return Container(
@@ -3879,7 +4252,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            '${data['order_source'] ?? 'OPD'}${(data['doctor_name'] ?? '').toString().isNotEmpty ? ' • Dr. ${data['doctor_name']}' : ''} • ${_formatDate(data['created_at'])}',
+            '${data['order_source'] ?? 'OPD'}${(data['doctor_name'] ?? '').toString().isNotEmpty ? ' â€¢ Dr. ${data['doctor_name']}' : ''} â€¢ ${_formatDate(data['created_at'])}',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.getTextSecondaryColor(context),
@@ -3903,7 +4276,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 color: _neutralSurface(context),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                  color: AppTheme.getBorderColor(
+                    context,
+                  ).withValues(alpha: 0.6),
                 ),
               ),
               child: Column(
@@ -3953,22 +4328,29 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     if (i > 0)
                       Divider(
                         height: 1,
-                        color: AppTheme.getBorderColor(context).withValues(alpha: 0.5),
+                        color: AppTheme.getBorderColor(
+                          context,
+                        ).withValues(alpha: 0.5),
                       ),
                     Builder(
                       builder: (_) {
                         final row = resultsList[i];
-                        final param = (row['parameter'] ?? row['name'] ?? '--').toString();
-                        final val = (row['value'] ?? row['result'] ?? '--').toString();
-                        final unit = (row['unit'] ?? '').toString().trim();
-                        final ref = (row['reference_range'] ??
-                                row['normal_range'] ??
-                                row['range'] ??
-                                '--')
+                        final param = (row['parameter'] ?? row['name'] ?? '--')
                             .toString();
-                        final flag =
-                            (row['status'] ?? row['flag'] ?? 'Normal').toString().toLowerCase();
-                        final isAbnormal = flag == 'high' ||
+                        final val = (row['value'] ?? row['result'] ?? '--')
+                            .toString();
+                        final unit = (row['unit'] ?? '').toString().trim();
+                        final ref =
+                            (row['reference_range'] ??
+                                    row['normal_range'] ??
+                                    row['range'] ??
+                                    '--')
+                                .toString();
+                        final flag = (row['status'] ?? row['flag'] ?? 'Normal')
+                            .toString()
+                            .toLowerCase();
+                        final isAbnormal =
+                            flag == 'high' ||
                             flag == 'low' ||
                             flag == 'critical' ||
                             flag == 'abnormal';
@@ -3984,7 +4366,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
-                                    color: AppTheme.getTextPrimaryColor(context),
+                                    color: AppTheme.getTextPrimaryColor(
+                                      context,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -4007,7 +4391,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                   ref,
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: AppTheme.getTextSecondaryColor(context),
+                                    color: AppTheme.getTextSecondaryColor(
+                                      context,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -4028,7 +4414,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 color: _neutralSurface(context),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                  color: AppTheme.getBorderColor(
+                    context,
+                  ).withValues(alpha: 0.6),
                 ),
               ),
               child: Text(
@@ -4046,9 +4434,13 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               builder: (_) {
                 final effectiveFileUrl = _resolveLabReportUrl(data);
                 if (effectiveFileUrl.isEmpty) return const SizedBox.shrink();
-                final displayFileName = _extractLabFileName(effectiveFileUrl, data);
+                final displayFileName = _extractLabFileName(
+                  effectiveFileUrl,
+                  data,
+                );
                 final isImg = _isImageUrl(displayFileName);
-                final isAutoPdf = !_isExternalReportUrl(attachmentUrl) ||
+                final isAutoPdf =
+                    !_isExternalReportUrl(attachmentUrl) ||
                     attachmentUrl.contains('/lab_reports/lab_report_');
 
                 return Column(
@@ -4063,12 +4455,17 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       ),
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: _neutralSurface(context),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: AppTheme.primaryColor.withValues(alpha: 0.35),
+                            color: AppTheme.primaryColor.withValues(
+                              alpha: 0.35,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -4076,14 +4473,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: (isImg ? AppTheme.primaryColor : AppTheme.dangerColor)
-                                    .withValues(alpha: 0.10),
+                                color:
+                                    (isImg
+                                            ? AppTheme.primaryColor
+                                            : AppTheme.dangerColor)
+                                        .withValues(alpha: 0.10),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Icon(
-                                isImg ? Icons.image_outlined : Icons.picture_as_pdf_rounded,
+                                isImg
+                                    ? Icons.image_outlined
+                                    : Icons.picture_as_pdf_rounded,
                                 size: 18,
-                                color: isImg ? AppTheme.primaryColor : AppTheme.dangerColor,
+                                color: isImg
+                                    ? AppTheme.primaryColor
+                                    : AppTheme.dangerColor,
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -4092,11 +4496,15 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    isAutoPdf ? 'Lab Report PDF' : 'Attached Report File',
+                                    isAutoPdf
+                                        ? 'Lab Report PDF'
+                                        : 'Attached Report File',
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
-                                      color: AppTheme.getTextSecondaryColor(context),
+                                      color: AppTheme.getTextSecondaryColor(
+                                        context,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 1),
@@ -4107,7 +4515,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
-                                      color: AppTheme.getTextPrimaryColor(context),
+                                      color: AppTheme.getTextPrimaryColor(
+                                        context,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -4121,17 +4531,28 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                 '${data['test_name'] ?? 'Lab'} Report',
                                 fileName: displayFileName,
                               ),
-                              icon: const Icon(Icons.visibility_outlined, size: 15),
+                              icon: const Icon(
+                                Icons.visibility_outlined,
+                                size: 15,
+                              ),
                               label: const Text(
                                 'View',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppTheme.primaryColor,
                                 side: BorderSide(
-                                  color: AppTheme.primaryColor.withValues(alpha: 0.5),
+                                  color: AppTheme.primaryColor.withValues(
+                                    alpha: 0.5,
+                                  ),
                                 ),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 0,
+                                ),
                                 minimumSize: const Size(0, 32),
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 shape: RoundedRectangleBorder(
@@ -4152,7 +4573,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               width: double.infinity,
               height: 44,
               child: ElevatedButton.icon(
-                onPressed: () => _showLabReportDialog(data, resultsList, attachmentUrl),
+                onPressed: () =>
+                    _showLabReportDialog(data, resultsList, attachmentUrl),
                 icon: const Icon(Icons.description_outlined, size: 17),
                 label: const Text(
                   'View Full Report',
@@ -4161,7 +4583,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
             ),
@@ -4192,7 +4616,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   String _resolveLabReportUrl(Map<String, dynamic> req) {
     final att = (req['attachment_url'] ?? '').toString().trim();
     if (_isExternalReportUrl(att)) return att;
-    final isCompleted = (req['status'] ?? '').toString().toLowerCase() == 'completed';
+    final isCompleted =
+        (req['status'] ?? '').toString().toLowerCase() == 'completed';
     if (isCompleted && req['id'] != null) {
       return '${ApiEndpoints.baseUrl}/lab/requests/${req['id']}/pdf';
     }
@@ -4228,7 +4653,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final remarks = req['remarks']?.toString() ?? '';
     final machineName = req['machine_name']?.toString() ?? '';
     final techName = req['technician_name']?.toString() ?? '';
-    final completedAt = req['actual_completion_at'] ?? req['updated_at'] ?? req['created_at'];
+    final completedAt =
+        req['actual_completion_at'] ?? req['updated_at'] ?? req['created_at'];
 
     showDialog(
       context: context,
@@ -4237,14 +4663,19 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         clipBehavior: Clip.antiAlias,
         child: Container(
           width: 680,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+          ),
           color: AppTheme.getCardColor(ctx),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Report Header
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
+                ),
                 color: AppTheme.primaryColor,
                 child: Row(
                   children: [
@@ -4264,7 +4695,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'SRI PONNI MEDICAL CENTRE — LAB REPORT',
+                            'SRI PONNI MEDICAL CENTRE â€” LAB REPORT',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 13.5,
@@ -4301,9 +4732,13 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppTheme.isDark(ctx) ? AppTheme.darkSurfaceColor : const Color(0xFFF8FAFC),
+                          color: AppTheme.isDark(ctx)
+                              ? AppTheme.darkSurfaceColor
+                              : const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppTheme.getBorderColor(ctx)),
+                          border: Border.all(
+                            color: AppTheme.getBorderColor(ctx),
+                          ),
                         ),
                         child: Column(
                           children: [
@@ -4328,27 +4763,42 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                 Expanded(
                                   child: Text(
                                     'Ordered By: Dr. $doctorName (${req['order_source'] ?? 'OPD'})',
-                                    style: TextStyle(fontSize: 12.5, color: AppTheme.getTextSecondaryColor(ctx)),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppTheme.getTextSecondaryColor(
+                                        ctx,
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 Text(
                                   'Date: ${_formatDateTime(completedAt)}',
-                                  style: TextStyle(fontSize: 12, color: AppTheme.getTextSecondaryColor(ctx)),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.getTextSecondaryColor(ctx),
+                                  ),
                                 ),
                               ],
                             ),
-                            if (techName.isNotEmpty || machineName.isNotEmpty || attachmentUrl.isNotEmpty) ...[
+                            if (techName.isNotEmpty ||
+                                machineName.isNotEmpty ||
+                                attachmentUrl.isNotEmpty) ...[
                               const SizedBox(height: 6),
                               Align(
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   [
-                                    if (techName.isNotEmpty) 'Technician: $techName',
-                                    if (machineName.isNotEmpty) 'Analyzer: $machineName',
+                                    if (techName.isNotEmpty)
+                                      'Technician: $techName',
+                                    if (machineName.isNotEmpty)
+                                      'Analyzer: $machineName',
                                     if (attachmentUrl.isNotEmpty)
                                       'File: ${_isExternalReportUrl(attachmentUrl) ? _extractLabFileName(attachmentUrl, req) : attachmentUrl}',
-                                  ].join(' • '),
-                                  style: TextStyle(fontSize: 11.5, color: AppTheme.getTextSecondaryColor(ctx)),
+                                  ].join(' â€¢ '),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.getTextSecondaryColor(ctx),
+                                  ),
                                 ),
                               ),
                             ],
@@ -4368,44 +4818,114 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                       if (resultsList.isEmpty)
                         Text(
                           'Structured test parameters are not yet available for this order.',
-                          style: TextStyle(fontSize: 13, color: AppTheme.getTextSecondaryColor(ctx)),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.getTextSecondaryColor(ctx),
+                          ),
                         )
                       else
                         Container(
                           width: double.infinity,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppTheme.getBorderColor(ctx)),
+                            border: Border.all(
+                              color: AppTheme.getBorderColor(ctx),
+                            ),
                           ),
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
                               columnSpacing: 22,
                               columns: const [
-                                DataColumn(label: Text('Parameter', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
-                                DataColumn(label: Text('Result', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
-                                DataColumn(label: Text('Unit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
-                                DataColumn(label: Text('Reference Range', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
-                                DataColumn(label: Text('Flag', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5))),
+                                DataColumn(
+                                  label: Text(
+                                    'Parameter',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'Result',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'Unit',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'Reference Range',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'Flag',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
                               ],
                               rows: resultsList.map((row) {
-                                final flag = (row['status'] ?? row['flag'] ?? 'Normal').toString();
-                                final isAbnormal = flag.toLowerCase() == 'high' ||
+                                final flag =
+                                    (row['status'] ?? row['flag'] ?? 'Normal')
+                                        .toString();
+                                final isAbnormal =
+                                    flag.toLowerCase() == 'high' ||
                                     flag.toLowerCase() == 'low' ||
                                     flag.toLowerCase() == 'critical' ||
                                     flag.toLowerCase() == 'abnormal';
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text((row['parameter'] ?? row['name'] ?? '--').toString())),
-                                    DataCell(Text(
-                                      (row['value'] ?? row['result'] ?? '--').toString(),
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: isAbnormal ? AppTheme.dangerColor : null,
+                                    DataCell(
+                                      Text(
+                                        (row['parameter'] ??
+                                                row['name'] ??
+                                                '--')
+                                            .toString(),
                                       ),
-                                    )),
-                                    DataCell(Text((row['unit'] ?? '').toString())),
-                                    DataCell(Text((row['reference_range'] ?? row['normal_range'] ?? row['range'] ?? '--').toString())),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        (row['value'] ?? row['result'] ?? '--')
+                                            .toString(),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: isAbnormal
+                                              ? AppTheme.dangerColor
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Text((row['unit'] ?? '').toString()),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        (row['reference_range'] ??
+                                                row['normal_range'] ??
+                                                row['range'] ??
+                                                '--')
+                                            .toString(),
+                                      ),
+                                    ),
                                     DataCell(_statusChip(flag, subtle: true)),
                                   ],
                                 );
@@ -4426,7 +4946,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         const SizedBox(height: 4),
                         Text(
                           remarks,
-                          style: TextStyle(fontSize: 13, color: AppTheme.getTextSecondaryColor(ctx)),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.getTextSecondaryColor(ctx),
+                          ),
                         ),
                       ],
                     ],
@@ -4434,9 +4957,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: AppTheme.getBorderColor(ctx))),
+                  border: Border(
+                    top: BorderSide(color: AppTheme.getBorderColor(ctx)),
+                  ),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -4453,11 +4981,16 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             fileName: fileName,
                           );
                         },
-                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                        icon: const Icon(
+                          Icons.picture_as_pdf_rounded,
+                          size: 16,
+                        ),
                         label: const Text('View File / PDF'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppTheme.primaryColor,
-                          side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.5)),
+                          side: BorderSide(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.5),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -4522,6 +5055,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   // ===========================================================================
   // TAB 4: PROFILE
   // ===========================================================================
+  Widget _buildMyWalletTab(bool isMobile) {
+    final patientId = int.tryParse((_patient['id'] ?? '').toString()) ?? 0;
+    final patientDisplayId = (_patient['patient_id'] ?? '').toString();
+    return _PatientMyWalletTab(
+      isMobile: isMobile,
+      patientId: patientId,
+      patientDisplayId: patientDisplayId,
+      patientDetails: {
+        ..._patient,
+        'patient_display_id': _patient['patient_id'] ?? _patient['id'],
+      },
+      onAppointmentBooked: _loadPortalData,
+    );
+  }
+
   Widget _buildProfileTab(bool isMobile) {
     final name = _patient['name']?.toString().trim().isNotEmpty == true
         ? _patient['name'].toString()
@@ -4534,14 +5082,19 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final ageGenderText = [
       if (ageStr.isNotEmpty) '$ageStr years',
       if (genderStr.isNotEmpty) genderStr,
-    ].join(' • ');
+    ].join(' â€¢ ');
 
     final emergencyName = [
       _patient['emergency_contact_name'],
-      if ((_patient['emergency_contact_relation'] ?? '').toString().trim().isNotEmpty)
+      if ((_patient['emergency_contact_relation'] ?? '')
+          .toString()
+          .trim()
+          .isNotEmpty)
         '(${_patient['emergency_contact_relation']})',
     ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' ');
-    final emergencyPhone = (_patient['emergency_contact_phone'] ?? '').toString().trim();
+    final emergencyPhone = (_patient['emergency_contact_phone'] ?? '')
+        .toString()
+        .trim();
 
     final addressText = [
       _patient['address'],
@@ -4552,7 +5105,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
 
     final bloodGroup = (_patient['blood_group'] ?? '').toString().trim();
     final allergies = (_patient['allergies'] ?? '').toString().trim();
-    final chronicConditions = (_patient['chronic_conditions'] ?? '').toString().trim();
+    final chronicConditions = (_patient['chronic_conditions'] ?? '')
+        .toString()
+        .trim();
 
     final identityCard = Container(
       width: isMobile ? double.infinity : 275,
@@ -4604,7 +5159,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 color: _neutralSurface(context),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: AppTheme.getBorderColor(context).withValues(alpha: 0.6),
+                  color: AppTheme.getBorderColor(
+                    context,
+                  ).withValues(alpha: 0.6),
                 ),
               ),
               child: Text(
@@ -4679,7 +5236,11 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.contact_mail_outlined, size: 18, color: AppTheme.primaryColor),
+              const Icon(
+                Icons.contact_mail_outlined,
+                size: 18,
+                color: AppTheme.primaryColor,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Contact & Demographics',
@@ -4705,11 +5266,17 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _profileFieldCell('Mobile Number', _patient['phone']?.toString()),
+                  child: _profileFieldCell(
+                    'Mobile Number',
+                    _patient['phone']?.toString(),
+                  ),
                 ),
                 const SizedBox(width: 20),
                 Expanded(
-                  child: _profileFieldCell('Email Address', _patient['email']?.toString()),
+                  child: _profileFieldCell(
+                    'Email Address',
+                    _patient['email']?.toString(),
+                  ),
                 ),
               ],
             ),
@@ -4718,7 +5285,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _profileFieldCell('Date of Birth', _formatDob(_patient['dob'])),
+                  child: _profileFieldCell(
+                    'Date of Birth',
+                    _formatDob(_patient['dob']),
+                  ),
                 ),
                 const SizedBox(width: 20),
                 Expanded(
@@ -4744,7 +5314,11 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.medical_information_outlined, size: 18, color: AppTheme.primaryColor),
+              const Icon(
+                Icons.medical_information_outlined,
+                size: 18,
+                color: AppTheme.primaryColor,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Clinical Baseline',
@@ -4770,7 +5344,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             const SizedBox(height: 10),
             _clinicalBaselineTile(
               'Chronic Conditions',
-              chronicConditions.isNotEmpty ? chronicConditions : 'None reported',
+              chronicConditions.isNotEmpty
+                  ? chronicConditions
+                  : 'None reported',
             ),
           ] else
             Row(
@@ -4792,7 +5368,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 Expanded(
                   child: _clinicalBaselineTile(
                     'Chronic Conditions',
-                    chronicConditions.isNotEmpty ? chronicConditions : 'None reported',
+                    chronicConditions.isNotEmpty
+                        ? chronicConditions
+                        : 'None reported',
                   ),
                 ),
               ],
@@ -4834,7 +5412,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
   }
 
   Widget _profileFieldCell(String label, String? value) {
-    final display = (value == null || value.trim().isEmpty) ? '--' : value.trim();
+    final display = (value == null || value.trim().isEmpty)
+        ? '--'
+        : value.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -4932,7 +5512,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             size: 18,
             color: AppTheme.getTextSecondaryColor(context),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 0,
+          ),
           filled: true,
           fillColor: AppTheme.getCardColor(context),
           border: OutlineInputBorder(
@@ -4945,7 +5528,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.4),
+            borderSide: const BorderSide(
+              color: AppTheme.primaryColor,
+              width: 1.4,
+            ),
           ),
         ),
       ),
@@ -4963,10 +5549,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             duration: const Duration(milliseconds: 140),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: isSel ? AppTheme.primaryColor : AppTheme.getCardColor(context),
+              color: isSel
+                  ? AppTheme.primaryColor
+                  : AppTheme.getCardColor(context),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: isSel ? AppTheme.primaryColor : AppTheme.getBorderColor(context),
+                color: isSel
+                    ? AppTheme.primaryColor
+                    : AppTheme.getBorderColor(context),
               ),
             ),
             child: Text(
@@ -4974,7 +5564,9 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: isSel ? Colors.white : AppTheme.getTextPrimaryColor(context),
+                color: isSel
+                    ? Colors.white
+                    : AppTheme.getTextPrimaryColor(context),
               ),
             ),
           ),
@@ -4985,11 +5577,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     if (isMobile) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          chips,
-          const SizedBox(height: 10),
-          searchField,
-        ],
+        children: [chips, const SizedBox(height: 10), searchField],
       );
     }
 
@@ -5013,7 +5601,13 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       ),
       child: Column(
         children: [
-          Icon(icon, size: 46, color: AppTheme.getTextSecondaryColor(context).withValues(alpha: 0.6)),
+          Icon(
+            icon,
+            size: 46,
+            color: AppTheme.getTextSecondaryColor(
+              context,
+            ).withValues(alpha: 0.6),
+          ),
           const SizedBox(height: 12),
           Text(
             title,
@@ -5027,7 +5621,10 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           Text(
             subtitle,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppTheme.getTextSecondaryColor(context)),
+            style: TextStyle(
+              fontSize: 13,
+              color: AppTheme.getTextSecondaryColor(context),
+            ),
           ),
         ],
       ),
@@ -5089,4 +5686,1046 @@ class _OverviewKpiData {
     required this.color,
     required this.onTap,
   });
+}
+
+class _PatientMyWalletTab extends StatefulWidget {
+  final bool isMobile;
+  final int patientId;
+  final String patientDisplayId;
+  final Map<String, dynamic> patientDetails;
+  final Future<void> Function() onAppointmentBooked;
+
+  const _PatientMyWalletTab({
+    required this.isMobile,
+    required this.patientId,
+    required this.patientDisplayId,
+    required this.patientDetails,
+    required this.onAppointmentBooked,
+  });
+
+  @override
+  State<_PatientMyWalletTab> createState() => _PatientMyWalletTabState();
+}
+
+class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
+    with SingleTickerProviderStateMixin {
+  final LoyaltyCoinsController _ctrl = LoyaltyCoinsController();
+  late TabController _tabCtrl;
+  bool _isLoading = true;
+  String? _error;
+  Map<String, dynamic> _wallet = {};
+  List<Map<String, dynamic>> _purchases = [];
+  Map<String, dynamic> _membershipSummary = {};
+  Map<String, dynamic> _consultationOptions = {};
+  bool _isLoadingConsultationOptions = true;
+  String? _consultationOptionsError;
+  String? _selectedDoctorId;
+  String? _selectedConsultationType;
+  DateTime? _selectedAppointmentDate;
+  TimeOfDay? _selectedAppointmentTime;
+  bool _isBookingConsultation = false;
+  String _bookingRequestKey = '';
+
+  final TextEditingController _redeemCoinsCtrl = TextEditingController();
+  final TextEditingController _sampleBillCtrl = TextEditingController(
+    text: '1000',
+  );
+  final TextEditingController _consultationReasonCtrl = TextEditingController();
+  Map<String, dynamic>? _redeemPreview;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 2, vsync: this);
+    _tabCtrl.addListener(() {
+      if (!_tabCtrl.indexIsChanging && _tabCtrl.index == 1) {
+        _refreshPurchases();
+      }
+    });
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    _selectedAppointmentDate = DateTime(
+      tomorrow.year,
+      tomorrow.month,
+      tomorrow.day,
+    );
+    _selectedAppointmentTime = const TimeOfDay(hour: 9, minute: 0);
+    _bookingRequestKey = _ctrl.newConsultationRequestKey();
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    _redeemCoinsCtrl.dispose();
+    _sampleBillCtrl.dispose();
+    _consultationReasonCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData() async {
+    if (widget.patientId <= 0) {
+      setState(() {
+        _isLoading = false;
+        _error = 'Patient profile not loaded yet.';
+      });
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        _ctrl.fetchWallet(widget.patientId),
+        _ctrl.fetchPurchases(widget.patientId),
+        _ctrl.fetchPatientMembershipSummary(widget.patientId),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _wallet = results[0] as Map<String, dynamic>;
+        _purchases = results[1] as List<Map<String, dynamic>>;
+        _membershipSummary = results[2] as Map<String, dynamic>;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceAll('Exception: ', '');
+        _isLoading = false;
+      });
+    }
+    await _loadConsultationOptions();
+  }
+
+  Future<void> _refreshPurchases() async {
+    if (widget.patientId <= 0) return;
+    try {
+      final latest = await _ctrl.fetchPurchases(widget.patientId);
+      if (!mounted) return;
+      setState(() => _purchases = latest);
+    } catch (_) {
+      // Keep existing purchases if background refresh fails.
+    }
+  }
+
+  Future<void> _loadConsultationOptions() async {
+    if (!mounted) return;
+    setState(() {
+      _isLoadingConsultationOptions = true;
+      _consultationOptionsError = null;
+    });
+    try {
+      final options = await _ctrl.fetchConsultationOptions();
+      if (!mounted) return;
+      final doctors = (options['eligible_doctors'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      final types = (options['eligible_consultation_types'] as List? ?? [])
+          .map((item) => item.toString())
+          .toList();
+      setState(() {
+        _consultationOptions = options;
+        if (!doctors.any(
+          (doctor) => doctor['doctor_id'].toString() == _selectedDoctorId,
+        )) {
+          _selectedDoctorId = doctors.isEmpty
+              ? null
+              : doctors.first['doctor_id'].toString();
+        }
+        if (!types.contains(_selectedConsultationType)) {
+          _selectedConsultationType = types.isEmpty ? null : types.first;
+        }
+        _isLoadingConsultationOptions = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _consultationOptionsError = e.toString().replaceFirst(
+          'Exception: ',
+          '',
+        );
+        _isLoadingConsultationOptions = false;
+      });
+    }
+  }
+
+  Future<void> _activateMembershipAsPatient() async {
+    final settings = Map<String, dynamic>.from(
+      (_membershipSummary['settings'] as Map?) ?? <String, dynamic>{},
+    );
+    final membership = _membershipSummary['membership'] as Map?;
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => MonthlyMembershipRegistrationDialog(
+        controller: _ctrl,
+        settings: settings,
+        performedBy: 'Patient Portal',
+        hideMobileLookup: true,
+        initialPatient: widget.patientDetails,
+        initialMembership: membership == null
+            ? null
+            : Map<String, dynamic>.from(membership),
+        isPatientRegistration: true,
+      ),
+    );
+    if (result == null) return;
+
+    await _loadData();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Membership ${result['membership_code'] ?? ''} is active.',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
+
+  Future<void> _selectConsultationDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final selectedDate = _selectedAppointmentDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: selectedDate == null || selectedDate.isBefore(today)
+          ? today
+          : selectedDate,
+      firstDate: today,
+      lastDate: DateTime(today.year + 1, today.month, today.day),
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedAppointmentDate = picked);
+    }
+  }
+
+  Future<void> _selectConsultationTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime:
+          _selectedAppointmentTime ?? const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedAppointmentTime = picked);
+    }
+  }
+
+  Future<void> _bookConsultationWithRewards() async {
+    final doctorId = int.tryParse(_selectedDoctorId ?? '');
+    final consultationType = _selectedConsultationType;
+    final appointmentDate = _selectedAppointmentDate;
+    final appointmentTime = _selectedAppointmentTime;
+    if (doctorId == null ||
+        consultationType == null ||
+        appointmentDate == null ||
+        appointmentTime == null ||
+        _isBookingConsultation) {
+      return;
+    }
+
+    final requiredCoins =
+        int.tryParse(
+          (_consultationOptions['consultation_required_coins'] ?? 0).toString(),
+        ) ??
+        0;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm Reward Booking'),
+        content: Text(
+          'Confirm this appointment and redeem $requiredCoins reward coins?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirm & Book'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isBookingConsultation = true);
+    try {
+      final result = await _ctrl.bookConsultationWithRewards(
+        doctorId: doctorId,
+        appointmentDate: DateFormat('yyyy-MM-dd').format(appointmentDate),
+        appointmentTime:
+            '${appointmentTime.hour.toString().padLeft(2, '0')}:'
+            '${appointmentTime.minute.toString().padLeft(2, '0')}',
+        consultationType: consultationType,
+        requestKey: _bookingRequestKey,
+        reasonForVisit: _consultationReasonCtrl.text,
+      );
+      if (!mounted) return;
+      _bookingRequestKey = _ctrl.newConsultationRequestKey();
+      _consultationReasonCtrl.clear();
+      final appointment = Map<String, dynamic>.from(
+        result['appointment'] as Map? ?? {},
+      );
+      final requiredCoins =
+          _consultationOptions['consultation_required_coins'] ?? 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result['already_booked'] == true
+                ? 'Your consultation booking is confirmed. Your reward balance is up to date.'
+                : 'Consultation booked for ${appointment['appointment_date'] ?? DateFormat('dd MMM yyyy').format(appointmentDate)}. $requiredCoins coins redeemed.',
+          ),
+        ),
+      );
+      await _loadData();
+      await widget.onAppointmentBooked();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _isBookingConsultation = false);
+    }
+  }
+
+  Future<void> _previewRedemption() async {
+    final coins = int.tryParse(_redeemCoinsCtrl.text.trim()) ?? 0;
+    final billAmt = double.tryParse(_sampleBillCtrl.text.trim()) ?? 0.0;
+    if (coins <= 0 || widget.patientId <= 0) return;
+    try {
+      final prev = await _ctrl.previewRedemption(
+        patientId: widget.patientId,
+        coinsToRedeem: coins,
+        billAmount: billAmt,
+      );
+      if (mounted) setState(() => _redeemPreview = prev);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
+  Widget _buildRewardConsultationBookingCard(
+    dynamic availableCoinsValue,
+    double cashbackValue,
+  ) {
+    final availableCoins = int.tryParse(availableCoinsValue.toString()) ?? 0;
+    final requiredCoins =
+        int.tryParse(
+          (_consultationOptions['consultation_required_coins'] ?? 0).toString(),
+        ) ??
+        0;
+    final doctors = (_consultationOptions['eligible_doctors'] as List? ?? [])
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+    final types =
+        (_consultationOptions['eligible_consultation_types'] as List? ?? [])
+            .map((item) => item.toString())
+            .toList();
+    final selectedDoctorExists = doctors.any(
+      (doctor) => doctor['doctor_id'].toString() == _selectedDoctorId,
+    );
+    final selectedTypeExists = types.contains(_selectedConsultationType);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Redeem Rewards for Free Doctor Consultation',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Available: $availableCoins coins • Cashback value: ${NumberFormat.currency(symbol: '₹', decimalDigits: 2).format(cashbackValue)}',
+              style: TextStyle(
+                color: Colors.green.shade800,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (_isLoadingConsultationOptions)
+              const LinearProgressIndicator()
+            else if (_consultationOptionsError != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _consultationOptionsError!,
+                      style: const TextStyle(color: Colors.red),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _loadConsultationOptions,
+                    child: const Text('Retry'),
+                  ),
+                ],
+              )
+            else if (_consultationOptions['enabled'] != true)
+              const Text(
+                'Consultation rewards are currently disabled by Admin.',
+              )
+            else if (doctors.isEmpty || types.isEmpty)
+              const Text(
+                'No eligible doctors or consultation types are configured.',
+              )
+            else ...[
+              if (!widget.isMobile)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: CustomDropdownSearch(
+                        label: 'Eligible doctor',
+                        hint: 'Search & select doctor',
+                        value: selectedDoctorExists ? _selectedDoctorId : null,
+                        dropdownMap: {
+                          for (final doctor in doctors)
+                            doctor['doctor_id'].toString():
+                                '${doctor['doctor_name']} • ${doctor['department']}',
+                        },
+                        height: 52,
+                        borderColor: Colors.grey.shade300,
+                        focusedBorderColor: Colors.blue.shade700,
+                        fillColor: Colors.grey.shade50,
+                        popupBgColor: Colors.white,
+                        onChanged: (value) =>
+                            setState(() => _selectedDoctorId = value),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: CustomDropdownSearch(
+                        label: 'Consultation type',
+                        hint: 'Search & select type',
+                        value: selectedTypeExists
+                            ? _selectedConsultationType
+                            : null,
+                        dropdownItems: types,
+                        height: 52,
+                        borderColor: Colors.blue.shade300,
+                        focusedBorderColor: Colors.blue.shade700,
+                        borderWidth: 1,
+                        focusedBorderWidth: 1.5,
+                        fillColor: Colors.white,
+                        popupBgColor: Colors.white,
+                        onChanged: (value) =>
+                            setState(() => _selectedConsultationType = value),
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                CustomDropdownSearch(
+                  label: 'Eligible doctor',
+                  hint: 'Search & select doctor',
+                  value: selectedDoctorExists ? _selectedDoctorId : null,
+                  dropdownMap: {
+                    for (final doctor in doctors)
+                      doctor['doctor_id'].toString():
+                          '${doctor['doctor_name']} • ${doctor['department']}',
+                  },
+                  height: 52,
+                  borderColor: Colors.grey.shade300,
+                  focusedBorderColor: Colors.blue.shade700,
+                  fillColor: Colors.grey.shade50,
+                  popupBgColor: Colors.white,
+                  onChanged: (value) =>
+                      setState(() => _selectedDoctorId = value),
+                ),
+                const SizedBox(height: 10),
+                CustomDropdownSearch(
+                  label: 'Consultation type',
+                  hint: 'Search & select type',
+                  value: selectedTypeExists ? _selectedConsultationType : null,
+                  dropdownItems: types,
+                  height: 52,
+                  borderColor: Colors.blue.shade300,
+                  focusedBorderColor: Colors.blue.shade700,
+                  borderWidth: 1,
+                  focusedBorderWidth: 1.5,
+                  fillColor: Colors.white,
+                  popupBgColor: Colors.white,
+                  onChanged: (value) =>
+                      setState(() => _selectedConsultationType = value),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                'Required for each booking: $requiredCoins coins',
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _selectConsultationDate,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                    label: Text(
+                      _selectedAppointmentDate == null
+                          ? 'Choose date'
+                          : DateFormat(
+                              'EEE, dd MMM yyyy',
+                            ).format(_selectedAppointmentDate!),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _selectConsultationTime,
+                    icon: const Icon(Icons.access_time, size: 17),
+                    label: Text(
+                      _selectedAppointmentTime?.format(context) ??
+                          'Choose time',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _consultationReasonCtrl,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for consultation (optional)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed:
+                      _isBookingConsultation ||
+                          availableCoins < requiredCoins ||
+                          requiredCoins <= 0 ||
+                          !selectedDoctorExists ||
+                          !selectedTypeExists
+                      ? null
+                      : _bookConsultationWithRewards,
+                  icon: _isBookingConsultation
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.event_available_outlined),
+                  label: Text(
+                    availableCoins < requiredCoins
+                        ? 'Need $requiredCoins coins • Available $availableCoins'
+                        : 'Book consultation • $requiredCoins coins',
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!, style: const TextStyle(color: Colors.red)),
+            const SizedBox(height: 10),
+            ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+
+    final coins = _wallet['coin_balance'] ?? 0;
+    final rupeeVal =
+        double.tryParse((_wallet['rupee_value'] ?? 0).toString()) ?? 0.0;
+    final coinsPerRupee = _wallet['coins_per_rupee'] ?? 10;
+    final totalEarned = _wallet['total_coins_earned'] ?? 0;
+    final totalRedeemed = _wallet['total_coins_redeemed'] ?? 0;
+    final expiryDays = _wallet['coin_expiry_days'];
+    final transactions =
+        (_wallet['transactions'] as List?)
+            ?.map((e) => Map<String, dynamic>.from(e as Map))
+            .toList() ??
+        [];
+    final currencyFmt = NumberFormat.currency(symbol: 'â‚¹', decimalDigits: 2);
+
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          child: TabBar(
+            controller: _tabCtrl,
+            labelColor: Colors.green.shade800,
+            unselectedLabelColor: Colors.grey.shade600,
+            indicatorColor: Colors.green.shade700,
+            tabs: const [
+              Tab(text: 'Rewards'),
+              Tab(text: 'Pharmacy Purchases'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabCtrl,
+            children: [
+              // A. Rewards Tab
+              RefreshIndicator(
+                onRefresh: _loadData,
+                child: ListView(
+                  padding: EdgeInsets.all(widget.isMobile ? 16 : 24),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.green.shade700,
+                            Colors.green.shade500,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Available Reward Coins',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$coins Coins',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Equivalent Value: ${currencyFmt.format(rupeeVal)}  â€¢  $coinsPerRupee Coins = â‚¹1',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Total Earned: $totalEarned Coins',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  'Total Redeemed: $totalRedeemed Coins',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (expiryDays != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              'Coin Expiry: $expiryDays days from earning',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Builder(
+                      builder: (_) {
+                        final mem =
+                            _membershipSummary['membership']
+                                as Map<String, dynamic>?;
+                        final monthlyPurchases =
+                            (_membershipSummary['monthly_purchases']
+                                as List?) ??
+                            [];
+                        final consultRedemptions =
+                            (_membershipSummary['consultation_redemptions']
+                                as List?) ??
+                            [];
+                        final isActive =
+                            (mem?['live_status'] ?? 'Expired') == 'Active';
+                        final consec = mem?['consecutive_months'] ?? 0;
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text(
+                                          'Monthly Medicine Membership',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                        Chip(
+                                          label: Text(
+                                            mem == null
+                                                ? 'Not Enrolled'
+                                                : (mem['live_status'] ??
+                                                      'Expired'),
+                                          ),
+                                          backgroundColor: isActive
+                                              ? Colors.green.shade50
+                                              : Colors.orange.shade50,
+                                        ),
+                                      ],
+                                    ),
+                                    if (mem != null) ...[
+                                      Text(
+                                        'Membership ID: ${mem['membership_code'] ?? '—'}'
+                                        ' • Start: ${(mem['activated_at'] ?? '').toString().split('T').first}'
+                                        ' • Consecutive Months: $consec',
+                                      ),
+                                      const SizedBox(height: 8),
+                                    ],
+                                    Text(
+                                      isActive
+                                          ? 'Earn and redeem pharmacy cashback coins while your membership is active.'
+                                          : 'Register directly from this wallet. Membership is free.',
+                                      style: TextStyle(
+                                        color: isActive
+                                            ? Colors.green.shade800
+                                            : Colors.blueGrey.shade700,
+                                      ),
+                                    ),
+                                    if (!isActive) ...[
+                                      const SizedBox(height: 10),
+                                      ElevatedButton.icon(
+                                        onPressed: _activateMembershipAsPatient,
+                                        icon: const Icon(Icons.card_membership),
+                                        label: const Text(
+                                          'Register Free Membership',
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (isActive) ...[
+                              const SizedBox(height: 10),
+                              _buildRewardConsultationBookingCard(
+                                coins,
+                                rupeeVal,
+                              ),
+                            ],
+                            if (monthlyPurchases.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Monthly Medicine Purchases',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              ...monthlyPurchases.map(
+                                (mp) => Card(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  child: ListTile(
+                                    dense: true,
+                                    title: Text(
+                                      'Month: ${mp['month']} (${mp['bill_count']} bills)',
+                                    ),
+                                    subtitle: Text(
+                                      'Purchase: ${currencyFmt.format(double.tryParse((mp['purchase_amount'] ?? 0).toString()) ?? 0)}',
+                                    ),
+                                    trailing: Text(
+                                      '+${mp['coins_earned'] ?? 0} Coins',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.green,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (consultRedemptions.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Free Doctor Consultation Redemptions',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              ...consultRedemptions.map(
+                                (cr) => Card(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  child: ListTile(
+                                    dense: true,
+                                    leading: const Icon(
+                                      Icons.medical_services_outlined,
+                                      color: Colors.green,
+                                    ),
+                                    title: Text(
+                                      '${cr['consultation_type'] ?? 'OPD'} • ${cr['doctor_name'] ?? 'Doctor'}',
+                                    ),
+                                    subtitle: Text(
+                                      'Appointment #${cr['appointment_id'] ?? '—'} • '
+                                      '${cr['appointment_date'] ?? 'Date pending'} '
+                                      '${cr['appointment_time'] ?? ''} • '
+                                      '${cr['appointment_status'] ?? cr['status'] ?? 'Booked'}',
+                                    ),
+                                    trailing: Text(
+                                      '-${cr['coins_redeemed']} Coins',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.orange,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Recent Coin Transactions',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (transactions.isEmpty)
+                      const Text(
+                        'No coin transactions yet.',
+                        style: TextStyle(color: Colors.grey),
+                      )
+                    else
+                      ...transactions.map((tx) {
+                        final type = (tx['transaction_type'] ?? '').toString();
+                        final isEarn = type == 'EARNED';
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            leading: Icon(
+                              isEarn
+                                  ? Icons.add_circle_outline
+                                  : Icons.remove_circle_outline,
+                              color: isEarn ? Colors.green : Colors.orange,
+                            ),
+                            title: Text(
+                              '$type â€¢ ${tx['coins']} Coins (${currencyFmt.format(double.tryParse((tx['rupee_value'] ?? 0).toString()) ?? 0)})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text((tx['notes'] ?? '').toString()),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+
+              // B. Pharmacy Purchases Tab
+              RefreshIndicator(
+                onRefresh: _loadData,
+                child: ListView(
+                  padding: EdgeInsets.all(widget.isMobile ? 16 : 24),
+                  children: [
+                    if (_purchases.isEmpty)
+                      const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('No pharmacy purchases found.'),
+                        ),
+                      )
+                    else
+                      ..._purchases.map((bill) {
+                        final items = (bill['items'] as List?) ?? [];
+                        final totalAmt =
+                            double.tryParse(
+                              (bill['total_amount'] ?? 0).toString(),
+                            ) ??
+                            0.0;
+                        final discountAmt =
+                            double.tryParse(
+                              (bill['discount'] ?? 0).toString(),
+                            ) ??
+                            0.0;
+                        final netAmt =
+                            double.tryParse(
+                              (bill['net_amount'] ?? bill['total_amount'] ?? 0)
+                                  .toString(),
+                            ) ??
+                            0.0;
+                        final coinsEarned =
+                            int.tryParse(
+                              (bill['coins_earned'] ?? 0).toString(),
+                            ) ??
+                            0;
+                        final coinsRedeemed =
+                            int.tryParse(
+                              (bill['coins_redeemed'] ?? 0).toString(),
+                            ) ??
+                            0;
+                        final createdAt = DateTime.tryParse(
+                          (bill['created_at'] ?? '').toString(),
+                        )?.toLocal();
+                        final dateStr = createdAt != null
+                            ? DateFormat('dd MMM yyyy, hh:mm a')
+                                .format(createdAt)
+                            : '—';
+                        final paymentMethod =
+                            (bill['payment_method'] ?? '').toString().trim();
+                        final paymentMethodLabel = paymentMethod.isNotEmpty
+                            ? paymentMethod
+                            : 'N/A';
+                        final paymentStatus =
+                            (bill['payment_status'] ?? 'Unpaid').toString();
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ExpansionTile(
+                            title: Text(
+                              'Bill #${bill['invoice_number'] ?? bill['id']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '$dateStr • $paymentStatus • ${currencyFmt.format(netAmt)}'
+                              '${coinsEarned > 0 ? ' • Earned: $coinsEarned Coins' : ''}',
+                            ),
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Purchase Date: $dateStr'),
+                                    Text(
+                                      'Invoice No: ${bill['invoice_number'] ?? bill['id']}',
+                                    ),
+                                    Text(
+                                      'Patient ID: ${widget.patientDisplayId.isNotEmpty ? widget.patientDisplayId : widget.patientId}',
+                                    ),
+                                    Text(
+                                      'Payment Method: $paymentMethodLabel',
+                                    ),
+                                    Text('Payment Status: $paymentStatus'),
+                                    Text(
+                                      'Total Bill Amount: ${currencyFmt.format(netAmt)}'
+                                      '${discountAmt > 0 ? ' (Subtotal: ${currencyFmt.format(totalAmt)}, Discount: ${currencyFmt.format(discountAmt)})' : ''}',
+                                    ),
+                                    if (coinsEarned > 0 || coinsRedeemed > 0)
+                                      Text(
+                                        'Cashback Coins Earned: $coinsEarned  |  Coins Redeemed: $coinsRedeemed',
+                                      ),
+                                    const Divider(),
+                                    const Text(
+                                      'Medicines:',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    if (items.isEmpty)
+                                      const Text('No medicine items recorded.')
+                                    else
+                                      ...items.map((it) {
+                                        final qty = it['quantity'] ?? 1;
+                                        final unitPrice =
+                                            double.tryParse(
+                                              (it['unit_price'] ?? 0)
+                                                  .toString(),
+                                            ) ??
+                                            0.0;
+                                        final subtotal =
+                                            double.tryParse(
+                                              (it['subtotal'] ?? 0).toString(),
+                                            ) ??
+                                            0.0;
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 2,
+                                          ),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '• ${it['item_name'] ?? 'Medicine'} × $qty (${currencyFmt.format(unitPrice)} each)',
+                                                ),
+                                              ),
+                                              Text(
+                                                currencyFmt.format(subtotal),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }

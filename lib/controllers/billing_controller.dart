@@ -103,6 +103,9 @@ class BillingController {
     required List<Map<String, dynamic>> items,
     required double discount,
     Map<String, dynamic>? initialPayment,
+    Map<String, dynamic>? loyalty,
+    int? coinsToRedeem,
+    double? opdIpdCashbackToRedeem,
   }) async {
     try {
       final response = await ApiService.post('$baseUrl/billing/invoices', {
@@ -119,12 +122,46 @@ class BillingController {
         'items': items,
         'discount': discount,
         if (initialPayment != null) 'initial_payment': initialPayment,
+        if (loyalty != null) 'loyalty': loyalty,
+        if (coinsToRedeem != null && coinsToRedeem > 0) 'coins_to_redeem': coinsToRedeem,
+        if (opdIpdCashbackToRedeem != null && opdIpdCashbackToRedeem > 0)
+          'opd_ipd_cashback_to_redeem': opdIpdCashbackToRedeem,
       });
       final body = jsonDecode(response.body);
       if (response.statusCode != 200) {
         throw Exception(body['message'] ?? 'Failed to create invoice');
       }
-      return Map<String, dynamic>.from(body['data']);
+      final data = Map<String, dynamic>.from(body['data']);
+      if (body['loyalty'] != null) {
+        data['loyalty'] = body['loyalty'];
+      }
+      if (body['loyalty_coins'] is Map) {
+        data['loyalty_coins'] = Map<String, dynamic>.from(
+          body['loyalty_coins'] as Map,
+        );
+      }
+      return data;
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Cancel or return an invoice and reverse any pharmacy loyalty points
+  Future<Map<String, dynamic>> cancelOrReturnInvoice(
+    int invoiceId, {
+    String? reason,
+    String? performedBy,
+  }) async {
+    try {
+      final response = await ApiService.post('$baseUrl/billing/invoices/$invoiceId/cancel', {
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+        if (performedBy != null && performedBy.isNotEmpty) 'performed_by': performedBy,
+      });
+      final body = jsonDecode(response.body);
+      if (response.statusCode != 200) {
+        throw Exception(body['message'] ?? 'Failed to cancel/return invoice');
+      }
+      return Map<String, dynamic>.from(body);
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
@@ -233,6 +270,7 @@ class BillingController {
     required String paymentMode,
     String? transactionReference,
     double? discount,
+    int? coinsToRedeem,
   }) async {
     try {
       final response = await ApiService.post('$baseUrl/billing/payments', {
@@ -241,12 +279,19 @@ class BillingController {
         'payment_mode': paymentMode,
         'transaction_reference': transactionReference ?? '',
         if (discount != null) 'discount': discount,
+        if (coinsToRedeem != null && coinsToRedeem > 0) 'coins_to_redeem': coinsToRedeem,
       });
       final body = jsonDecode(response.body);
       if (response.statusCode != 200) {
         throw Exception(body['message'] ?? 'Failed to record payment');
       }
-      return Map<String, dynamic>.from(body['data']);
+      final data = Map<String, dynamic>.from(body['data']);
+      if (body['loyalty_coins'] is Map) {
+        data['loyalty_coins'] = Map<String, dynamic>.from(
+          body['loyalty_coins'] as Map,
+        );
+      }
+      return data;
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
