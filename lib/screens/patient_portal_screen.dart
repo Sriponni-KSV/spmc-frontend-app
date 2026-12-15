@@ -854,6 +854,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Top Welcome & Vitals Hero Banner
@@ -1226,8 +1227,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'ACTIVE IPD ADMISSION',
@@ -1290,8 +1291,8 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
@@ -1512,6 +1513,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -1720,6 +1722,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -1919,6 +1922,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -2080,6 +2084,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildFilterToolbar(
@@ -2520,6 +2525,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -2669,6 +2675,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -2913,6 +2920,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (isMobile)
@@ -3314,6 +3322,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -3632,6 +3641,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.all(isMobile ? 12 : 20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildFilterToolbar(
@@ -4223,6 +4233,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -5017,6 +5028,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     return Padding(
       padding: EdgeInsets.only(bottom: isLast ? 0 : 8),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -5232,6 +5244,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -5310,6 +5323,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -5451,6 +5465,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         ),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -6255,7 +6270,7 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Equivalent Value: ${currencyFmt.format(rupeeVal)}  â€¢  $coinsPerRupee Coins = â‚¹1',
+                            'Equivalent Value: ${currencyFmt.format(rupeeVal)}  •  $coinsPerRupee Coins = ₹1',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 13.5,
