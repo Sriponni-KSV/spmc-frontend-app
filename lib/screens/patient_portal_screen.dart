@@ -6032,7 +6032,6 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
     final selectedDoctorExists = doctors.any(
       (doctor) => doctor['doctor_id'].toString() == _selectedDoctorId,
     );
-    final selectedTypeExists = types.contains(_selectedConsultationType);
 
     return Card(
       child: Padding(
@@ -6079,87 +6078,23 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                 'No eligible doctors or consultation types are configured.',
               )
             else ...[
-              if (!widget.isMobile)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: CustomDropdownSearch(
-                        label: 'Eligible doctor',
-                        hint: 'Search & select doctor',
-                        value: selectedDoctorExists ? _selectedDoctorId : null,
-                        dropdownMap: {
-                          for (final doctor in doctors)
-                            doctor['doctor_id'].toString():
-                                '${doctor['doctor_name']} • ${doctor['department']}',
-                        },
-                        height: 52,
-                        borderColor: Colors.grey.shade300,
-                        focusedBorderColor: Colors.blue.shade700,
-                        fillColor: Colors.grey.shade50,
-                        popupBgColor: Colors.white,
-                        onChanged: (value) =>
-                            setState(() => _selectedDoctorId = value),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: CustomDropdownSearch(
-                        label: 'Consultation type',
-                        hint: 'Search & select type',
-                        value: selectedTypeExists
-                            ? _selectedConsultationType
-                            : null,
-                        dropdownItems: types,
-                        height: 52,
-                        borderColor: Colors.blue.shade300,
-                        focusedBorderColor: Colors.blue.shade700,
-                        borderWidth: 1,
-                        focusedBorderWidth: 1.5,
-                        fillColor: Colors.white,
-                        popupBgColor: Colors.white,
-                        onChanged: (value) =>
-                            setState(() => _selectedConsultationType = value),
-                      ),
-                    ),
-                  ],
-                )
-              else ...[
-                CustomDropdownSearch(
-                  label: 'Eligible doctor',
-                  hint: 'Search & select doctor',
-                  value: selectedDoctorExists ? _selectedDoctorId : null,
-                  dropdownMap: {
-                    for (final doctor in doctors)
-                      doctor['doctor_id'].toString():
-                          '${doctor['doctor_name']} • ${doctor['department']}',
-                  },
-                  height: 52,
-                  borderColor: Colors.grey.shade300,
-                  focusedBorderColor: Colors.blue.shade700,
-                  fillColor: Colors.grey.shade50,
-                  popupBgColor: Colors.white,
-                  onChanged: (value) =>
-                      setState(() => _selectedDoctorId = value),
-                ),
-                const SizedBox(height: 10),
-                CustomDropdownSearch(
-                  label: 'Consultation type',
-                  hint: 'Search & select type',
-                  value: selectedTypeExists ? _selectedConsultationType : null,
-                  dropdownItems: types,
-                  height: 52,
-                  borderColor: Colors.blue.shade300,
-                  focusedBorderColor: Colors.blue.shade700,
-                  borderWidth: 1,
-                  focusedBorderWidth: 1.5,
-                  fillColor: Colors.white,
-                  popupBgColor: Colors.white,
-                  onChanged: (value) =>
-                      setState(() => _selectedConsultationType = value),
-                ),
-              ],
+              CustomDropdownSearch(
+                label: 'Eligible doctor',
+                hint: 'Search & select doctor',
+                value: selectedDoctorExists ? _selectedDoctorId : null,
+                dropdownMap: {
+                  for (final doctor in doctors)
+                    doctor['doctor_id'].toString():
+                        '${doctor['doctor_name']} • ${doctor['department']}',
+                },
+                height: 52,
+                borderColor: Colors.grey.shade300,
+                focusedBorderColor: Colors.blue.shade700,
+                fillColor: Colors.grey.shade50,
+                popupBgColor: Colors.white,
+                onChanged: (value) =>
+                    setState(() => _selectedDoctorId = value),
+              ),
               const SizedBox(height: 6),
               Text(
                 'Required for each booking: $requiredCoins coins',
@@ -6209,8 +6144,7 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                       _isBookingConsultation ||
                           availableCoins < requiredCoins ||
                           requiredCoins <= 0 ||
-                          !selectedDoctorExists ||
-                          !selectedTypeExists
+                          !selectedDoctorExists
                       ? null
                       : _bookConsultationWithRewards,
                   icon: _isBookingConsultation
@@ -6616,11 +6550,13 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                           (bill['created_at'] ?? '').toString(),
                         )?.toLocal();
                         final dateStr = createdAt != null
-                            ? DateFormat('dd MMM yyyy, hh:mm a')
-                                .format(createdAt)
+                            ? DateFormat(
+                                'dd MMM yyyy, hh:mm a',
+                              ).format(createdAt)
                             : '—';
-                        final paymentMethod =
-                            (bill['payment_method'] ?? '').toString().trim();
+                        final paymentMethod = (bill['payment_method'] ?? '')
+                            .toString()
+                            .trim();
                         final paymentMethodLabel = paymentMethod.isNotEmpty
                             ? paymentMethod
                             : 'N/A';
@@ -6653,9 +6589,7 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                                     Text(
                                       'Patient ID: ${widget.patientDisplayId.isNotEmpty ? widget.patientDisplayId : widget.patientId}',
                                     ),
-                                    Text(
-                                      'Payment Method: $paymentMethodLabel',
-                                    ),
+                                    Text('Payment Method: $paymentMethodLabel'),
                                     Text('Payment Status: $paymentStatus'),
                                     Text(
                                       'Total Bill Amount: ${currencyFmt.format(netAmt)}'
