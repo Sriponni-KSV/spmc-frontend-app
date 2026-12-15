@@ -19,6 +19,8 @@ import '../utils/app_localizations.dart';
 import '../widgets/interactive_ward_bed_grid.dart';
 import '../services/api_service.dart';
 import '../utils/discard_dialog_helper.dart';
+import '../services/bed_sync_service.dart';
+import '../widgets/live_available_bed_picker.dart';
 
 class IPDManagementScreen extends StatefulWidget {
   final bool isMobile;
@@ -59,7 +61,21 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     _loadData();
+  }
+
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isNotEmpty) {
+      setState(() => _beds = live);
+      _ipdController.fetchAdmissions().then((freshAdmissions) {
+        if (!mounted) return;
+        setState(() => _admissions = freshAdmissions);
+      }).catchError((_) {});
+    }
   }
 
   /// didChangeDependencies is the first place Provider.of(context) is safe.
@@ -89,6 +105,8 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
 
   @override
   void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
     _admissionsSearchController.dispose();
     if (_tabControllerReady) {
       _tabController.dispose();
@@ -2652,7 +2670,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     String? selectedWardType;
     String? selectedBedNumber;
     String? selectedNurseName;
-    List<String> availableBeds = [];
     bool isSubmitting = false;
     final TextEditingController reasonController = TextEditingController();
     final formKey = GlobalKey<FormState>();
@@ -2676,16 +2693,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               setDialogState(() {
                 selectedWardType = ward;
                 selectedBedNumber = null;
-                availableBeds = ward == null
-                    ? []
-                    : _beds
-                          .where(
-                            (b) =>
-                                b['ward_type'] == ward &&
-                                b['status'] == 'Available',
-                          )
-                          .map((b) => b['bed_number'].toString())
-                          .toList();
               });
             }
 
@@ -3133,6 +3140,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                               'Semi-Private',
                               'Private',
                               'ICU',
+                              'Recovery Room',
                             ],
                             onChanged: updateBeds,
                             validator: allocateNow
@@ -3158,24 +3166,18 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                             ),
                           ),
                           const SizedBox(height: 8),
-                          CustomDropdownSearch(
+                          LiveAvailableBedPicker(
                             label: 'Available Beds',
-                            hint: selectedWardType == null
-                                ? 'Select ward first'
-                                : availableBeds.isEmpty
-                                ? 'No beds available in the selected ward.'
-                                : 'Select bed',
-                            value: selectedBedNumber,
-                            emptyMessage: selectedWardType == null
-                                ? 'Please select a ward first'
-                                : 'No beds available in the selected ward.',
-                            dropdownMap: {
-                              for (var b in availableBeds) b: 'Bed $b',
-                            },
+                            wardType: selectedWardType,
+                            selectedBedNumber: selectedBedNumber,
+                            fallbackBeds: _beds,
+                            useBedPrefix: true,
                             onChanged: (v) =>
                                 setDialogState(() => selectedBedNumber = v),
+                            onBedConflictCleared: (_) =>
+                                setDialogState(() => selectedBedNumber = null),
                             validator: allocateNow
-                                ? (v) => (v == null || v.isEmpty)
+                                ? (v, _) => (v == null || v.isEmpty)
                                       ? 'Please select a bed'
                                       : null
                                 : null,
@@ -3301,8 +3303,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     final TextEditingController reasonController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    List<String> availableBeds = [];
-
     showDialog(
       context: context,
       builder: (context) {
@@ -3322,18 +3322,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               setDialogState(() {
                 selectedWardType = ward;
                 selectedBedNumber = null;
-                if (ward != null) {
-                  availableBeds = _beds
-                      .where(
-                        (b) =>
-                            b['ward_type'] == ward &&
-                            b['status'] == 'Available',
-                      )
-                      .map((b) => b['bed_number'].toString())
-                      .toList();
-                } else {
-                  availableBeds = [];
-                }
               });
             }
 
@@ -3533,6 +3521,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                             'Semi-Private',
                             'Private',
                             'ICU',
+                            'Recovery Room',
                           ],
                           validator: (val) {
                             if (val == null || val.isEmpty) {
@@ -3563,24 +3552,22 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                           ),
                         ),
                         const SizedBox(height: 10),
-                        CustomDropdownSearch(
+                        LiveAvailableBedPicker(
                           label: 'Available Beds',
-                          hint: (selectedWardType != null && availableBeds.isEmpty)
-                              ? 'No beds available in the selected ward.'
-                              : 'Select Available Bed',
-                          value: selectedBedNumber,
-                          emptyMessage: (selectedWardType != null && availableBeds.isEmpty)
-                              ? 'No beds available in the selected ward.'
-                              : (selectedWardType == null ? 'Please select a ward first' : 'No beds available in the selected ward.'),
-                          dropdownItems: availableBeds,
-                          validator: (val) {
+                          wardType: selectedWardType,
+                          selectedBedNumber: selectedBedNumber,
+                          fallbackBeds: _beds,
+                          useBedPrefix: false,
+                          onChanged: (val) =>
+                              setDialogState(() => selectedBedNumber = val),
+                          onBedConflictCleared: (_) =>
+                              setDialogState(() => selectedBedNumber = null),
+                          validator: (val, _) {
                             if (val == null || val.isEmpty) {
                               return 'Please select an available bed';
                             }
                             return null;
                           },
-                          onChanged: (val) =>
-                              setDialogState(() => selectedBedNumber = val),
                         ),
                         const SizedBox(height: 16),
                         const Align(

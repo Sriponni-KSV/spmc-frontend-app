@@ -12,6 +12,7 @@ import '../controllers/admin_controller.dart';
 import '../utils/date_formatter.dart';
 import '../widgets/custom_dropdown_search.dart';
 import '../utils/discard_dialog_helper.dart';
+import '../utils/vitals_validator.dart';
 
 /// Nurse-only OPD Assistance screen.
 /// Flow: Patient Arrives → Mark Arrived → Record Vitals → Send to Doctor
@@ -1122,8 +1123,8 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                           child: TextFormField(
                             controller: sysCtrl,
                             keyboardType: TextInputType.number,
-                            maxLength: 3,
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            maxLength: VitalsValidator.sysMaxLen,
+                            inputFormatters: VitalsValidator.sysFormatters,
                             decoration: InputDecoration(
                               labelText: context.tr('systolic', fallback: 'Systolic'),
                               hintText: '120',
@@ -1139,7 +1140,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                               final num = int.tryParse(text);
                               if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                               if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                              if (num < 90 || num > 300) return context.tr('bp_systolic_range', fallback: 'BP Systolic must be between 90 and 300 mmHg');
+                              if (num < VitalsValidator.sysMin || num > VitalsValidator.sysMax) return context.tr('bp_systolic_range', fallback: 'BP Systolic must be between 90 and 300 mmHg');
                               return null;
                             },
                           ),
@@ -1159,8 +1160,8 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                           child: TextFormField(
                             controller: diaCtrl,
                             keyboardType: TextInputType.number,
-                            maxLength: 3,
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            maxLength: VitalsValidator.diaMaxLen,
+                            inputFormatters: VitalsValidator.diaFormatters,
                             decoration: InputDecoration(
                               labelText: context.tr('diastolic', fallback: 'Diastolic'),
                               hintText: '80',
@@ -1176,7 +1177,9 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                               final num = int.tryParse(text);
                               if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                               if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                              if (num < 50 || num > 180) return context.tr('bp_diastolic_range', fallback: 'BP Diastolic must be between 50 and 180 mmHg');
+                              if (num < VitalsValidator.diaMin || num > VitalsValidator.diaMax) return context.tr('bp_diastolic_range', fallback: 'BP Diastolic must be between 50 and 180 mmHg');
+                              final sys = int.tryParse(sysCtrl.text.trim());
+                              if (sys != null && num >= sys) return context.tr('diastolic_less_than_systolic', fallback: 'Must be < Systolic BP');
                               return null;
                             },
                           ),
@@ -1207,10 +1210,8 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
-                                maxLength: 6,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                                ],
+                                maxLength: VitalsValidator.sugarMaxLen,
+                                inputFormatters: VitalsValidator.sugarFormatters,
                                 decoration: const InputDecoration(
                                   hintText: '95.5',
                                   isDense: true,
@@ -1225,7 +1226,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                   final num = double.tryParse(text);
                                   if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                                   if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                                  if (num < 30 || num > 600) return context.tr('sugar_range', fallback: 'Sugar Level must be between 30 and 600 mg/dL');
+                                  if (num < VitalsValidator.sugarMin || num > VitalsValidator.sugarMax) return context.tr('sugar_range', fallback: 'Sugar Level must be between 30 and 600 mg/dL');
                                   return null;
                                 },
                               ),
@@ -1252,10 +1253,8 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
-                                maxLength: 5,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                                ],
+                                maxLength: VitalsValidator.tempMaxLen,
+                                inputFormatters: VitalsValidator.tempFormatters,
                                 decoration: const InputDecoration(
                                   hintText: '98.6',
                                   isDense: true,
@@ -1270,7 +1269,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                   final num = double.tryParse(text);
                                   if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                                   if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                                  if (num < 90 || num > 115) return context.tr('temperature_range', fallback: 'Temperature must be between 90 and 115 °F');
+                                  if (num < VitalsValidator.tempMin || num > VitalsValidator.tempMax) return context.tr('temperature_range', fallback: 'Temperature must be between 90 and 115 °F');
                                   return null;
                                 },
                               ),
@@ -1874,8 +1873,8 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                   TextFormField(
                                     controller: bpSysCtrl,
                                     keyboardType: TextInputType.number,
-                                    maxLength: 3,
-                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                    maxLength: VitalsValidator.sysMaxLen,
+                                    inputFormatters: VitalsValidator.sysFormatters,
                                     decoration: const InputDecoration(
                                       hintText: '120',
                                       isDense: true,
@@ -1891,7 +1890,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                       final num = int.tryParse(text);
                                       if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                                       if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                                      if (num < 90 || num > 300) return context.tr('bp_systolic_range', fallback: 'BP Systolic must be between 90 and 300 mmHg');
+                                      if (num < VitalsValidator.sysMin || num > VitalsValidator.sysMax) return context.tr('bp_systolic_range', fallback: 'BP Systolic must be between 90 and 300 mmHg');
                                       return null;
                                     },
                                   ),
@@ -1922,8 +1921,8 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                   TextFormField(
                                     controller: bpDiaCtrl,
                                     keyboardType: TextInputType.number,
-                                    maxLength: 3,
-                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                    maxLength: VitalsValidator.diaMaxLen,
+                                    inputFormatters: VitalsValidator.diaFormatters,
                                     decoration: const InputDecoration(
                                       hintText: '80',
                                       isDense: true,
@@ -1939,7 +1938,9 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                       final num = int.tryParse(text);
                                       if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                                       if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                                      if (num < 50 || num > 180) return context.tr('bp_diastolic_range', fallback: 'BP Diastolic must be between 50 and 180 mmHg');
+                                      if (num < VitalsValidator.diaMin || num > VitalsValidator.diaMax) return context.tr('bp_diastolic_range', fallback: 'BP Diastolic must be between 50 and 180 mmHg');
+                                      final sys = int.tryParse(bpSysCtrl.text.trim());
+                                      if (sys != null && num >= sys) return context.tr('diastolic_less_than_systolic', fallback: 'Must be < Systolic BP');
                                       return null;
                                     },
                                   ),
@@ -1977,10 +1978,9 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                         const TextInputType.numberWithOptions(
                                           decimal: true,
                                         ),
-                                    maxLength: 6,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                                    ],
+                                    maxLength: VitalsValidator.sugarMaxLen,
+                                    inputFormatters:
+                                        VitalsValidator.sugarFormatters,
                                     decoration: const InputDecoration(
                                       hintText: '95.5 mg/dL',
                                       isDense: true,
@@ -1996,7 +1996,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                       final num = double.tryParse(text);
                                       if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                                       if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                                      if (num < 30 || num > 600) return context.tr('sugar_range', fallback: 'Sugar Level must be between 30 and 600 mg/dL');
+                                      if (num < VitalsValidator.sugarMin || num > VitalsValidator.sugarMax) return context.tr('sugar_range', fallback: 'Sugar Level must be between 30 and 600 mg/dL');
                                       return null;
                                     },
                                   ),
@@ -2030,10 +2030,9 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                         const TextInputType.numberWithOptions(
                                           decimal: true,
                                         ),
-                                    maxLength: 5,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                                    ],
+                                    maxLength: VitalsValidator.tempMaxLen,
+                                    inputFormatters:
+                                        VitalsValidator.tempFormatters,
                                     decoration: const InputDecoration(
                                       hintText: '98.6 °F',
                                       isDense: true,
@@ -2049,7 +2048,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                                       final num = double.tryParse(text);
                                       if (num == null) return context.tr('enter_a_number', fallback: 'Enter a number');
                                       if (num == 0) return context.tr('cannot_be_zero', fallback: 'Cannot be 0');
-                                      if (num < 90 || num > 115) return context.tr('temperature_range', fallback: 'Temperature must be between 90 and 115 °F');
+                                      if (num < VitalsValidator.tempMin || num > VitalsValidator.tempMax) return context.tr('temperature_range', fallback: 'Temperature must be between 90 and 115 °F');
                                       return null;
                                     },
                                   ),

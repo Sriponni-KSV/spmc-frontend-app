@@ -21,6 +21,7 @@ import '../utils/app_localizations.dart';
 import '../widgets/consultation_documents_view.dart';
 import '../widgets/check_in_vitals_dialog.dart';
 import '../widgets/billing_receipt_dialog.dart';
+import '../utils/vitals_validator.dart';
 
 class OPDManagementScreen extends StatefulWidget {
   final bool isMobile;
@@ -5472,10 +5473,9 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                 TextFormField(
                                   controller: bpSysCtrl,
                                   keyboardType: TextInputType.number,
-                                  maxLength: 3,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                  ],
+                                  maxLength: VitalsValidator.sysMaxLen,
+                                  inputFormatters:
+                                      VitalsValidator.sysFormatters,
                                   decoration: const InputDecoration(
                                     hintText: '120',
                                     isDense: true,
@@ -5483,18 +5483,13 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                   ),
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
-                                  validator: (val) {
-                                    final text = val?.trim() ?? '';
-                                    if (text.isEmpty) {
-                                      return 'Please enter BP systolic';
-                                    }
-                                    final num = int.tryParse(text);
-                                    if (num == null) return 'Enter a number';
-                                    if (num == 0) return 'Cannot be 0';
-                                    if (num < 90 || num > 300)
-                                      return 'Must be 90 to 300';
-                                    return null;
-                                  },
+                                  validator: (val) =>
+                                      VitalsValidator.validateSystolic(
+                                        val,
+                                        required: true,
+                                        requiredMessage:
+                                            'Please enter BP systolic',
+                                      ),
                                 ),
                               ],
                             ),
@@ -5523,10 +5518,9 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                 TextFormField(
                                   controller: bpDiaCtrl,
                                   keyboardType: TextInputType.number,
-                                  maxLength: 3,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                  ],
+                                  maxLength: VitalsValidator.diaMaxLen,
+                                  inputFormatters:
+                                      VitalsValidator.diaFormatters,
                                   decoration: const InputDecoration(
                                     hintText: '80',
                                     isDense: true,
@@ -5534,18 +5528,14 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                   ),
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
-                                  validator: (val) {
-                                    final text = val?.trim() ?? '';
-                                    if (text.isEmpty) {
-                                      return 'Please enter BP diastolic';
-                                    }
-                                    final num = int.tryParse(text);
-                                    if (num == null) return 'Enter a number';
-                                    if (num == 0) return 'Cannot be 0';
-                                    if (num < 50 || num > 180)
-                                      return 'Must be 50 to 180';
-                                    return null;
-                                  },
+                                  validator: (val) =>
+                                      VitalsValidator.validateDiastolic(
+                                        val,
+                                        systolicText: bpSysCtrl.text,
+                                        required: true,
+                                        requiredMessage:
+                                            'Please enter BP diastolic',
+                                      ),
                                 ),
                               ],
                             ),
@@ -5581,12 +5571,9 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
                                       ),
-                                  maxLength: 6,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'[0-9.]'),
-                                    ),
-                                  ],
+                                  maxLength: VitalsValidator.sugarMaxLen,
+                                  inputFormatters:
+                                      VitalsValidator.sugarFormatters,
                                   decoration: const InputDecoration(
                                     hintText: '95.5 mg/dL',
                                     isDense: true,
@@ -5594,18 +5581,13 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                   ),
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
-                                  validator: (val) {
-                                    final text = val?.trim() ?? '';
-                                    if (text.isEmpty) {
-                                      return 'Please enter sugar level';
-                                    }
-                                    final num = double.tryParse(text);
-                                    if (num == null) return 'Enter a number';
-                                    if (num == 0) return 'Cannot be 0';
-                                    if (num < 30 || num > 600)
-                                      return 'Must be 30 to 600';
-                                    return null;
-                                  },
+                                  validator: (val) =>
+                                      VitalsValidator.validateSugar(
+                                        val,
+                                        required: true,
+                                        requiredMessage:
+                                            'Please enter sugar level',
+                                      ),
                                 ),
                               ],
                             ),
@@ -5637,12 +5619,9 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
                                       ),
-                                  maxLength: 5,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'[0-9.]'),
-                                    ),
-                                  ],
+                                  maxLength: VitalsValidator.tempMaxLen,
+                                  inputFormatters:
+                                      VitalsValidator.tempFormatters,
                                   decoration: const InputDecoration(
                                     hintText: '98.6 °F',
                                     isDense: true,
@@ -5650,18 +5629,13 @@ class _OPDManagementScreenState extends State<OPDManagementScreen>
                                   ),
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
-                                  validator: (val) {
-                                    final text = val?.trim() ?? '';
-                                    if (text.isEmpty) {
-                                      return 'Please enter temperature';
-                                    }
-                                    final num = double.tryParse(text);
-                                    if (num == null) return 'Enter a number';
-                                    if (num == 0) return 'Cannot be 0';
-                                    if (num < 90 || num > 115)
-                                      return 'Must be 90 to 115';
-                                    return null;
-                                  },
+                                  validator: (val) =>
+                                      VitalsValidator.validateTemperature(
+                                        val,
+                                        required: true,
+                                        requiredMessage:
+                                            'Please enter temperature',
+                                      ),
                                 ),
                               ],
                             ),

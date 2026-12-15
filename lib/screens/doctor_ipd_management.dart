@@ -20,6 +20,9 @@ import '../services/api_service.dart';
 import '../utils/discard_dialog_helper.dart';
 import '../utils/receipt_printer.dart';
 import '../widgets/bed_room_request_dialog.dart';
+import '../utils/vitals_validator.dart';
+import '../services/bed_sync_service.dart';
+import '../widgets/live_available_bed_picker.dart';
 
 class DoctorIPDManagementScreen extends StatefulWidget {
   final bool isMobile;
@@ -53,7 +56,21 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     _loadData();
+  }
+
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isNotEmpty) {
+      setState(() => _beds = live);
+      _ipdController.fetchAdmissions().then((freshAdmissions) {
+        if (!mounted) return;
+        setState(() => _admissions = freshAdmissions);
+      }).catchError((_) {});
+    }
   }
 
   void _onTabChanged() {
@@ -77,6 +94,8 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
 
   @override
   void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
     try { ScaffoldMessenger.of(context).clearSnackBars(); } catch (_) {}
     if (_tabControllerReady) {
       _tabController.removeListener(_onTabChanged);
@@ -839,7 +858,7 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
 
   Widget _buildBedAvailabilityTab() {
     final Map<String, List<Map<String, dynamic>>> groupedBeds = {};
-    final wardOrder = ['General', 'Semi-Private', 'Private', 'ICU'];
+    final wardOrder = ['General', 'Semi-Private', 'Private', 'ICU', 'Recovery Room'];
 
     for (var ward in wardOrder) {
       groupedBeds[ward] = [];
@@ -2662,8 +2681,6 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
     final TextEditingController reasonController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    List<String> availableBeds = [];
-
     showDialog(
       context: context,
       builder: (context) {
@@ -2681,18 +2698,6 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
               setDialogState(() {
                 selectedWardType = ward;
                 selectedBedNumber = null;
-                if (ward != null) {
-                  availableBeds = _beds
-                      .where(
-                        (b) =>
-                            b['ward_type'] == ward &&
-                            b['status'] == 'Available',
-                      )
-                      .map((b) => b['bed_number'].toString())
-                      .toList();
-                } else {
-                  availableBeds = [];
-                }
               });
             }
 
@@ -2888,6 +2893,7 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
                             'Semi-Private',
                             'Private',
                             'ICU',
+                            'Recovery Room',
                           ],
                           validator: (val) {
                             if (val == null || val.isEmpty) {
@@ -2918,24 +2924,22 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
                           ),
                         ),
                         const SizedBox(height: 10),
-                        CustomDropdownSearch(
+                        LiveAvailableBedPicker(
                           label: 'Available Beds',
-                          hint: (selectedWardType != null && availableBeds.isEmpty)
-                              ? 'No beds available in the selected ward.'
-                              : 'Select Available Bed',
-                          value: selectedBedNumber,
-                          emptyMessage: (selectedWardType != null && availableBeds.isEmpty)
-                              ? 'No beds available in the selected ward.'
-                              : (selectedWardType == null ? 'Please select a ward first' : 'No beds available in the selected ward.'),
-                          dropdownItems: availableBeds,
-                          validator: (val) {
+                          wardType: selectedWardType,
+                          selectedBedNumber: selectedBedNumber,
+                          fallbackBeds: _beds,
+                          useBedPrefix: false,
+                          onChanged: (val) =>
+                              setDialogState(() => selectedBedNumber = val),
+                          onBedConflictCleared: (_) =>
+                              setDialogState(() => selectedBedNumber = null),
+                          validator: (val, _) {
                             if (val == null || val.isEmpty) {
                               return 'Please select an available bed';
                             }
                             return null;
                           },
-                          onChanged: (val) =>
-                              setDialogState(() => selectedBedNumber = val),
                         ),
                         const SizedBox(height: 16),
                         const Align(
@@ -3082,6 +3086,7 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
   }
 
   void _showNursingDashboard(Map<String, dynamic> admission) {
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
     final TextEditingController nurseController = TextEditingController();
     final TextEditingController bpController = TextEditingController();
     final TextEditingController tempController = TextEditingController();
@@ -3120,87 +3125,127 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
                     Expanded(
                       flex: 4,
                       child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Add Daily Update Vitals',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                                color: AppTheme.primaryColor,
+                        child: Form(
+                          key: formKey,
+                          autovalidateMode: AutovalidateMode.onUserInteraction,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Add Daily Update Vitals',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: AppTheme.primaryColor,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: nurseController,
-                              decoration: const InputDecoration(
-                                labelText: 'Nurse Name',
-                                isDense: true,
-                                border: OutlineInputBorder(),
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: nurseController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nurse Name',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                validator: (val) =>
+                                    (val == null || val.trim().isEmpty)
+                                    ? 'Nurse name is required'
+                                    : null,
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: bpController,
-                              decoration: const InputDecoration(
-                                labelText: 'Blood Pressure (mmHg)',
-                                isDense: true,
-                                border: OutlineInputBorder(),
+                              const SizedBox(height: 10),
+                              TextFormField(
+                                controller: bpController,
+                                keyboardType: TextInputType.text,
+                                inputFormatters:
+                                    VitalsValidator.combinedBpFormatters,
+                                decoration: const InputDecoration(
+                                  labelText: 'Blood Pressure (mmHg)',
+                                  hintText: 'e.g. 120/80',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                validator: (val) =>
+                                    VitalsValidator.validateCombinedBp(val),
                               ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: tempController,
-                              decoration: const InputDecoration(
-                                labelText: 'Temperature (°F)',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: sugarController,
-                              decoration: const InputDecoration(
-                                labelText: 'Sugar Level (mg/dL)',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: pulseController,
-                              decoration: const InputDecoration(
-                                labelText: 'Pulse Rate (bpm)',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: notesController,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Clinical Notes',
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            ElevatedButton(
-                              onPressed: () async {
-                                if (nurseController.text.trim().isEmpty ||
-                                    notesController.text.trim().isEmpty) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Nurse name and clinical notes required',
-                                      ),
-                                      backgroundColor: Colors.red,
+                              const SizedBox(height: 10),
+                              TextFormField(
+                                controller: tempController,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
                                     ),
-                                  );
-                                  return;
-                                }
+                                inputFormatters: VitalsValidator.tempFormatters,
+                                decoration: const InputDecoration(
+                                  labelText: 'Temperature (°F)',
+                                  hintText: 'e.g. 98.6',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                validator: (val) =>
+                                    VitalsValidator.validateTemperature(val),
+                              ),
+                              const SizedBox(height: 10),
+                              TextFormField(
+                                controller: sugarController,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters:
+                                    VitalsValidator.sugarFormatters,
+                                decoration: const InputDecoration(
+                                  labelText: 'Sugar Level (mg/dL)',
+                                  hintText: 'e.g. 110',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                validator: (val) =>
+                                    VitalsValidator.validateSugar(val),
+                              ),
+                              const SizedBox(height: 10),
+                              TextFormField(
+                                controller: pulseController,
+                                keyboardType: TextInputType.number,
+                                inputFormatters:
+                                    VitalsValidator.pulseFormatters,
+                                decoration: const InputDecoration(
+                                  labelText: 'Pulse Rate (bpm)',
+                                  hintText: 'e.g. 72',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                validator: (val) =>
+                                    VitalsValidator.validatePulse(val),
+                              ),
+                              const SizedBox(height: 10),
+                              TextFormField(
+                                controller: notesController,
+                                maxLines: 2,
+                                decoration: const InputDecoration(
+                                  labelText: 'Clinical Notes',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                validator: (val) =>
+                                    (val == null || val.trim().isEmpty)
+                                    ? 'Clinical notes are required'
+                                    : null,
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton(
+                                onPressed: () async {
+                                  if (!(formKey.currentState?.validate() ??
+                                      false)) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Please fix validation errors before submitting',
+                                        ),
+                                        backgroundColor: Colors.red,
+                                      ),
+                                    );
+                                    return;
+                                  }
 
                                 try {
                                   await _ipdController.addDailyUpdate(
@@ -3264,6 +3309,7 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
                           ],
                         ),
                       ),
+                    ),
                     ),
                     const VerticalDivider(width: 24),
                     // Right Column: Timeline / History of Vitals

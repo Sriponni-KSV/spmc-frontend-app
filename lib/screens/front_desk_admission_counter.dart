@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../utils/app_theme.dart';
 import '../utils/app_notification.dart';
 import '../controllers/ipd_controller.dart';
+import '../services/bed_sync_service.dart';
 import '../widgets/custom_dropdown_search.dart';
+import '../widgets/live_available_bed_picker.dart';
 
 class FrontDeskAdmissionCounterView extends StatefulWidget {
   const FrontDeskAdmissionCounterView({Key? key}) : super(key: key);
@@ -26,7 +28,24 @@ class _FrontDeskAdmissionCounterViewState
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     _fetchRequests();
+  }
+
+  @override
+  void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
+    super.dispose();
+  }
+
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isNotEmpty) {
+      setState(() => _beds = live);
+    }
   }
 
   Future<void> _fetchRequests() async {
@@ -40,7 +59,7 @@ class _FrontDeskAdmissionCounterViewState
       final seenIds = <String>{};
       final uniqueRequests = <Map<String, dynamic>>[];
       for (final req in data) {
-        final key = (req['appointment_id'] ?? req['id'] ?? req['patient_id'])?.toString();
+        final key = (req['admission_id'] ?? req['appointment_id'] ?? req['id'] ?? req['patient_id'])?.toString();
         if (key != null && !seenIds.add(key)) continue;
         uniqueRequests.add(req);
       }
@@ -447,6 +466,7 @@ class _FrontDeskAdmissionCounterViewState
         (req['reason_for_admission'] ?? '').toString().toUpperCase().contains('[EMERGENCY') ||
         (req['bed_type_requirement'] ?? '').toString().toUpperCase() == 'ICU';
 
+    final bool isDirectEmergency = req['is_direct_emergency_admission'] == true;
     final String requiredWard = (req['bed_type_requirement'] ?? '').toString().trim();
     final String statusText = (req['status']?.toString().trim().isNotEmpty ?? false)
         ? req['status'].toString().trim()
@@ -460,291 +480,269 @@ class _FrontDeskAdmissionCounterViewState
         ? (rawDoc.isEmpty ? '-' : rawDoc)
         : 'Dr. $rawDoc';
 
+    final String assignedBed = (req['bed_number'] ?? '').toString().trim();
+    final String rawDiagnosis = (req['diagnosis'] ?? '').toString().trim();
+    final String cleanReason = (req['reason_for_admission'] ?? '')
+        .toString()
+        .replaceAll(RegExp(r'\s*\(Requested Bed Type:\s*[^\)]+\)'), '')
+        .trim();
+
     return Container(
       margin: EdgeInsets.symmetric(
         horizontal: isMobile ? 10 : 14,
-        vertical: 4,
+        vertical: 5,
       ),
       decoration: BoxDecoration(
-        color: isEmergency ? const Color(0xFFFFF7F7) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isEmergency ? const Color(0xFFF87171) : const Color(0xFFE2E8F0),
-          width: isEmergency ? 1.5 : 1,
+          color: isEmergency ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: EdgeInsets.all(isMobile ? 10 : 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Emergency Banner if flagged
-            if (isEmergency) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFFCA5A5)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.warning_rounded, size: 14, color: Color(0xFFDC2626)),
-                    SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'EMERGENCY BED REQUEST • HIGH PRIORITY PROCESSING',
-                        style: TextStyle(
-                          color: Color(0xFFB91C1C),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
+                width: 4,
               ),
-            ],
-
-            if (req['active_admission'] != null) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFF59E0B)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.hotel_rounded, size: 16, color: Color(0xFFD97706)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'ALREADY ADMITTED • Bed ${req['active_admission']['bed_number']} (${req['active_admission']['ward_type']} Ward)',
-                        style: const TextStyle(
-                          color: Color(0xFF92400E),
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            // Row 1: Patient info + time
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: isEmergency ? const Color(0xFFFEE2E2) : AppTheme.primaryColor.withOpacity(0.1),
-                  child: Text(
-                    (req['patient_name']?.toString() ?? 'P')
-                        .substring(0, 1)
-                        .toUpperCase(),
-                    style: TextStyle(
+            ),
+          ),
+          padding: EdgeInsets.all(isMobile ? 12 : 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Row 1: Patient identity + Single concise status badge + time
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: isEmergency
+                        ? const Color(0xFFFEE2E2)
+                        : AppTheme.primaryColor.withValues(alpha: 0.1),
+                    child: Text(
+                      (req['patient_name']?.toString() ?? 'P')
+                          .substring(0, 1)
+                          .toUpperCase(),
+                      style: TextStyle(
                         color: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
                         fontWeight: FontWeight.bold,
-                        fontSize: 15),
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                req['patient_name']?.toString() ?? '-',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                  color: AppTheme.textPrimaryColor,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isDirectEmergency
+                                    ? const Color(0xFFECFDF5)
+                                    : (isEmergency
+                                        ? const Color(0xFFFEF2F2)
+                                        : const Color(0xFFFFFBEB)),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isDirectEmergency
+                                      ? const Color(0xFFA7F3D0)
+                                      : (isEmergency
+                                          ? const Color(0xFFFECACA)
+                                          : const Color(0xFFFDE68A)),
+                                ),
+                              ),
+                              child: Text(
+                                isDirectEmergency
+                                    ? (assignedBed.isNotEmpty
+                                        ? 'Emergency Admitted • Bed $assignedBed'
+                                        : 'Emergency Admitted')
+                                    : (isEmergency ? 'Emergency Request' : statusText),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDirectEmergency
+                                      ? const Color(0xFF047857)
+                                      : (isEmergency
+                                          ? const Color(0xFFB91C1C)
+                                          : const Color(0xFFB45309)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${req['patient_display_id'] ?? ''} • ${req['patient_gender'] ?? ''} • ${req['patient_age'] ?? ''}y',
+                          style: const TextStyle(
+                            color: AppTheme.textSecondaryColor,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (timeAgo.isNotEmpty)
+                    Text(
+                      timeAgo,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondaryColor,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                ],
+              ),
+
+              if (req['active_admission'] != null && !isDirectEmergency) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Already admitted in Bed ${req['active_admission']['bed_number']} (${req['active_admission']['ward_type']} Ward)',
+                  style: const TextStyle(
+                    color: Color(0xFFB45309),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
+              ],
+
+              // Row 2: Clean inline metadata
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 14,
+                runSpacing: 4,
+                children: [
+                  _metaItem(Icons.person_outline, docDisplay),
+                  if ((req['patient_phone'] ?? '').toString().isNotEmpty)
+                    _metaItem(Icons.phone_outlined, req['patient_phone'].toString()),
+                  _metaItem(
+                    Icons.hotel_outlined,
+                    requiredWard.isNotEmpty ? '$requiredWard Ward' : 'General Ward',
+                  ),
+                ],
+              ),
+
+              // Row 3: Clinical summary + Action button
+              if (rawDiagnosis.isNotEmpty || cleanReason.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        req['patient_name']?.toString() ?? '-',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                      Text(
-                        '${req['patient_display_id'] ?? ''} • ${req['patient_gender'] ?? ''} • ${req['patient_age'] ?? ''}y',
-                        style: const TextStyle(
-                            color: AppTheme.textSecondaryColor, fontSize: 11.5),
-                      ),
-                    ],
-                  ),
-                ),
-                if (timeAgo.isNotEmpty)
-                  Text(
-                    timeAgo,
-                    style: const TextStyle(
-                        color: AppTheme.textSecondaryColor, fontSize: 11),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Row 2: Info chips
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _infoChip(
-                  Icons.pending_actions_outlined,
-                  statusText,
-                  const Color(0xFFD97706),
-                ),
-                _infoChip(Icons.person_outline,
-                    docDisplay, Colors.indigo),
-                if ((req['patient_phone'] ?? '').toString().isNotEmpty)
-                  _infoChip(
-                      Icons.phone_outlined,
-                      req['patient_phone'].toString(),
-                      Colors.green),
-                if (requiredWard.isNotEmpty)
-                  _infoChip(
-                      Icons.hotel_outlined,
-                      'Req. Ward: $requiredWard',
-                      isEmergency ? const Color(0xFFC0392B) : const Color(0xFF0F766E)),
-                _infoChip(
-                    Icons.single_bed_outlined,
-                    'Bed Type: ${req['bed_type'] ?? req['bed_type_requirement'] ?? 'Standard Bed'}',
-                    const Color(0xFF6366F1)),
-                if (isEmergency)
-                  _infoChip(
-                      Icons.emergency,
-                      'Emergency Priority',
-                      const Color(0xFFDC2626)),
-              ],
-            ),
-
-            if ((req['diagnosis'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.medical_information_outlined,
-                        size: 14, color: Colors.blue.shade600),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Diagnosis: ${req['diagnosis']}',
-                        style: TextStyle(
-                            fontSize: 11.5,
-                            color: Colors.blue.shade800,
-                            fontStyle: FontStyle.italic),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            if ((req['reason_for_admission'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: isEmergency ? const Color(0xFFFEF2F2) : Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: isEmergency ? Border.all(color: const Color(0xFFFCA5A5)) : null,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                        isEmergency ? Icons.warning_amber_rounded : Icons.notes_outlined,
-                        size: 14,
-                        color: isEmergency ? const Color(0xFFDC2626) : Colors.orange.shade700),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        req['reason_for_admission'].toString(),
-                        style: TextStyle(
-                            fontSize: 11.5,
-                            color: isEmergency ? const Color(0xFF991B1B) : Colors.orange.shade900,
-                            fontWeight: isEmergency ? FontWeight.w600 : FontWeight.normal),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 8),
-            const Divider(height: 1, color: Color(0xFFE2E8F0)),
-            const SizedBox(height: 8),
-
-            // Action button
-            isMobile
-                ? SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => _showProcessDialog(req),
-                      icon: Icon(
-                          isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined,
-                          size: 15,
-                          color: Colors.white),
-                      label: Text(
-                          isEmergency ? 'Process Emergency Admission' : 'Process Admission',
-                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
-                        minimumSize: const Size(double.infinity, 36),
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8)),
-                      ),
-                    ),
-                  )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: () => _showProcessDialog(req),
-                        icon: Icon(
-                            isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined,
-                            size: 15,
-                            color: Colors.white),
-                        label: Text(
-                            isEmergency ? 'Process Emergency Admission' : 'Process Admission',
-                            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8)),
+                      if (rawDiagnosis.isNotEmpty)
+                        Text(
+                          'Diagnosis: $rawDiagnosis',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textPrimaryColor,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
+                      if (rawDiagnosis.isNotEmpty && cleanReason.isNotEmpty)
+                        const SizedBox(height: 3),
+                      if (cleanReason.isNotEmpty)
+                        Text(
+                          cleanReason,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isEmergency ? const Color(0xFF991B1B) : AppTheme.textSecondaryColor,
+                            fontWeight: isEmergency ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                        ),
                     ],
                   ),
-          ],
+                ),
+              ],
+
+              const SizedBox(height: 10),
+              Align(
+                alignment: isMobile ? Alignment.center : Alignment.centerRight,
+                child: SizedBox(
+                  width: isMobile ? double.infinity : null,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _showProcessDialog(req),
+                    icon: Icon(
+                      isDirectEmergency
+                          ? Icons.fact_check_outlined
+                          : (isEmergency ? Icons.priority_high_rounded : Icons.assignment_turned_in_outlined),
+                      size: 15,
+                      color: Colors.white,
+                    ),
+                    label: Text(
+                      isDirectEmergency
+                          ? 'Complete Formalities'
+                          : (isEmergency ? 'Process Emergency' : 'Process Admission'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
+                      minimumSize: Size(isMobile ? double.infinity : 0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _infoChip(IconData icon, String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 4),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11, color: color, fontWeight: FontWeight.w500)),
-        ],
-      ),
+  Widget _metaItem(IconData icon, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: AppTheme.textSecondaryColor),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 12,
+            color: AppTheme.textSecondaryColor,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 
@@ -834,6 +832,10 @@ class _FrontDeskAdmissionCounterViewState
     bool documentsVerified = false;
     String? dialogError;
 
+    final bool isDirectEmergency = req['is_direct_emergency_admission'] == true;
+    final bool hasAssignedBed =
+        isDirectEmergency && (req['bed_number'] ?? '').toString().trim().isNotEmpty;
+
     final bool isEmergency = req['is_emergency'] == true ||
         req['is_emergency'] == 'true' ||
         req['is_emergency'] == 1 ||
@@ -845,7 +847,7 @@ class _FrontDeskAdmissionCounterViewState
     // Bed selection fields
     String? selectedWardType = req['bed_type_requirement'];
     if (selectedWardType != null && selectedWardType.trim().isNotEmpty) {
-      const allowedWards = ['General', 'Semi-Private', 'Private', 'ICU'];
+      const allowedWards = ['General', 'Semi-Private', 'Private', 'ICU', 'Recovery Room'];
       final trimmed = selectedWardType.trim();
       final match = allowedWards.firstWhere(
         (w) => trimmed.toLowerCase().contains(w.toLowerCase()),
@@ -857,12 +859,6 @@ class _FrontDeskAdmissionCounterViewState
     }
 
     String? selectedBedNumber;
-    List<String> availableBeds = selectedWardType == null
-        ? []
-        : _beds
-            .where((b) => b['ward_type'] == selectedWardType && b['status'] == 'Available')
-            .map((b) => b['bed_number'].toString())
-            .toList();
 
     // Insurance fields
     final TextEditingController insuranceProviderController =
@@ -889,14 +885,6 @@ class _FrontDeskAdmissionCounterViewState
               dialogError = null;
               selectedWardType = ward;
               selectedBedNumber = null;
-              if (ward != null) {
-                availableBeds = _beds
-                    .where((b) => b['ward_type'] == ward && b['status'] == 'Available')
-                    .map((b) => b['bed_number'].toString())
-                    .toList();
-              } else {
-                availableBeds = [];
-              }
             });
           }
 
@@ -934,9 +922,11 @@ class _FrontDeskAdmissionCounterViewState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isEmergency
-                                    ? 'Emergency Bed Allocation & Admission'
-                                    : 'Process Admission',
+                                isDirectEmergency
+                                    ? 'Complete Emergency Admission Formalities'
+                                    : (isEmergency
+                                        ? 'Emergency Bed Allocation & Admission'
+                                        : 'Process Admission'),
                                 style: const TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.bold,
@@ -982,15 +972,17 @@ class _FrontDeskAdmissionCounterViewState
                                   _summaryRow('Doctor',
                                       'Dr. ${req['doctor_name'] ?? '-'}'),
                                   _summaryRow('Diagnosis',
-                                      req['diagnosis']?.toString() ?? '-'),
-                                  _summaryRow('Requested Bed Type',
-                                      (req['bed_type'] ?? req['bed_type_requirement'] ?? 'Standard Bed').toString()),
+                                      (req['diagnosis'] ?? '').toString().trim().isNotEmpty
+                                          ? req['diagnosis'].toString()
+                                          : '-'),
+                                  _summaryRow('Required Ward',
+                                      '${(req['bed_type_requirement'] ?? 'General').toString()} Ward'),
                                 ],
                               ),
                             ),
                             const SizedBox(height: 20),
 
-                            if (req['active_admission'] != null) ...[
+                            if (req['active_admission'] != null && !isDirectEmergency) ...[
                               Container(
                                 width: double.infinity,
                                 margin: const EdgeInsets.only(bottom: 16),
@@ -1034,6 +1026,48 @@ class _FrontDeskAdmissionCounterViewState
                             ],
 
                             // Bed Allocation
+                            if (hasAssignedBed) ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: const Color(0xFF6EE7B7)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.check_circle_rounded,
+                                        size: 20, color: Color(0xFF059669)),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Patient Directly Admitted (Emergency)',
+                                            style: TextStyle(
+                                              color: Color(0xFF065F46),
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Assigned Bed: Bed ${req['bed_number']} (${req['bed_type_requirement'] ?? 'General'} Ward). Complete document verification and advance payment below.',
+                                            style: const TextStyle(
+                                              color: Color(0xFF047857),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                            ] else ...[
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
@@ -1042,19 +1076,23 @@ class _FrontDeskAdmissionCounterViewState
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14,
                                         color: AppTheme.textPrimaryColor)),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF6366F1).withOpacity(0.1),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.3)),
-                                  ),
-                                  child: Text(
-                                    'Doctor Selected: ${req['bed_type'] ?? req['bed_type_requirement'] ?? 'Standard Bed'}',
-                                    style: const TextStyle(
-                                      color: Color(0xFF4F46E5),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF6366F1).withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3)),
+                                    ),
+                                    child: Text(
+                                      'Requested: ${req['bed_type_requirement'] ?? 'General'} Ward',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFF4F46E5),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1070,6 +1108,7 @@ class _FrontDeskAdmissionCounterViewState
                                  'Semi-Private': 'Semi-Private Ward',
                                  'Private': 'Private Ward',
                                  'ICU': 'ICU',
+                                 'Recovery Room': 'Recovery Room',
                                },
                                onChanged: (val) {
                                  updateBedsForWard(val);
@@ -1077,61 +1116,32 @@ class _FrontDeskAdmissionCounterViewState
                                validator: (val) => val == null || val.isEmpty ? 'Please select a ward type' : null,
                              ),
                              const SizedBox(height: 16),
-                             CustomDropdownSearch(
+                             LiveAvailableBedPicker(
                                label: 'Available Beds',
-                               hint: (selectedWardType != null && availableBeds.isEmpty)
-                                   ? 'No beds available in the selected ward'
-                                   : 'Select Bed',
-                               value: selectedBedNumber,
-                               emptyMessage: (selectedWardType != null && availableBeds.isEmpty)
-                                   ? 'No beds available in the selected ward.'
-                                   : (selectedWardType == null ? 'Please select a ward first' : 'No beds available in the selected ward.'),
-                               dropdownMap: {
-                                 for (var bed in availableBeds)
-                                   bed: 'Bed $bed',
-                               },
+                               wardType: selectedWardType,
+                               selectedBedNumber: selectedBedNumber,
+                               fallbackBeds: _beds,
+                               useBedPrefix: true,
                                onChanged: (val) {
                                  setD(() {
                                    dialogError = null;
                                    selectedBedNumber = val;
                                  });
                                },
-                               validator: (val) {
-                                 if (selectedWardType != null && availableBeds.isEmpty) {
+                               onBedConflictCleared: (_) {
+                                 setD(() {
+                                   selectedBedNumber = null;
+                                 });
+                               },
+                               validator: (val, liveAvailable) {
+                                 if (selectedWardType != null && liveAvailable.isEmpty) {
                                    return 'No beds available in the selected ward. Please select another ward.';
                                  }
                                  return val == null || val.isEmpty ? 'Please select a bed' : null;
                                },
                              ),
-                             if (selectedWardType != null && availableBeds.isEmpty) ...[
-                               const SizedBox(height: 8),
-                               Container(
-                                 width: double.infinity,
-                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                 decoration: BoxDecoration(
-                                   color: Colors.amber.shade50,
-                                   borderRadius: BorderRadius.circular(8),
-                                   border: Border.all(color: Colors.amber.shade300),
-                                 ),
-                                 child: Row(
-                                   children: [
-                                     Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber.shade800),
-                                     const SizedBox(width: 8),
-                                     Expanded(
-                                       child: Text(
-                                         'No beds available in the selected ward ($selectedWardType Ward). Please select another ward.',
-                                         style: TextStyle(
-                                           color: Colors.amber.shade900,
-                                           fontSize: 12,
-                                           fontWeight: FontWeight.w600,
-                                         ),
-                                       ),
-                                     ),
-                                   ],
-                                 ),
-                               ),
-                             ],
                              const SizedBox(height: 20),
+                            ],
 
                             // Documents Checklist
                             const Text('Documents Verification',
@@ -1365,6 +1375,7 @@ class _FrontDeskAdmissionCounterViewState
                                                     'policy_no': insurancePolicyNoController.text.trim(),
                                                   };
                                                   await _ipdController.createAdmissionRecord({
+                                                    if (req['admission_id'] != null) 'admission_id': req['admission_id'],
                                                     'patient_id': req['patient_id'],
                                                     'appointment_id': req['appointment_id'],
                                                     'doctor_name': req['doctor_name'],
@@ -1388,7 +1399,9 @@ class _FrontDeskAdmissionCounterViewState
                                                   nav.pop();
                                                   AppNotification.showSuccess(
                                                     context,
-                                                    'Admission record created and bed allocated successfully!',
+                                                    req['is_direct_emergency_admission'] == true
+                                                        ? 'Emergency admission formalities completed successfully!'
+                                                        : 'Admission record created and bed allocated successfully!',
                                                     atTop: true,
                                                   );
                                                   if (mounted) _fetchRequests();
@@ -1414,7 +1427,9 @@ class _FrontDeskAdmissionCounterViewState
                                         label: Text(
                                           isSubmitting
                                               ? 'Processing...'
-                                              : 'Confirm & Create Record',
+                                              : (isDirectEmergency
+                                                  ? 'Complete Formalities'
+                                                  : 'Confirm & Create Record'),
                                           style: const TextStyle(color: Colors.white),
                                         ),
                                         style: ElevatedButton.styleFrom(
@@ -1446,7 +1461,7 @@ class _FrontDeskAdmissionCounterViewState
                                     child: const Text('Cancel'),
                                   ),
                                   const SizedBox(width: 12),
-                                  if (req['active_admission'] != null)
+                                  if (req['active_admission'] != null && !isDirectEmergency)
                                     StatefulBuilder(
                                       builder: (ctx2, setBtn) => ElevatedButton.icon(
                                         onPressed: isSubmitting
@@ -1498,6 +1513,7 @@ class _FrontDeskAdmissionCounterViewState
                                                     'policy_no': insurancePolicyNoController.text.trim(),
                                                   };
                                                   await _ipdController.createAdmissionRecord({
+                                                    if (req['admission_id'] != null) 'admission_id': req['admission_id'],
                                                     'patient_id': req['patient_id'],
                                                     'appointment_id': req['appointment_id'],
                                                     'doctor_name': req['doctor_name'],
@@ -1521,7 +1537,9 @@ class _FrontDeskAdmissionCounterViewState
                                                   nav.pop();
                                                   AppNotification.showSuccess(
                                                     context,
-                                                    'Admission record created and bed allocated successfully!',
+                                                    req['is_direct_emergency_admission'] == true
+                                                        ? 'Emergency admission formalities completed successfully!'
+                                                        : 'Admission record created and bed allocated successfully!',
                                                     atTop: true,
                                                   );
                                                   if (mounted) _fetchRequests();
@@ -1547,7 +1565,9 @@ class _FrontDeskAdmissionCounterViewState
                                         label: Text(
                                           isSubmitting
                                               ? 'Processing...'
-                                              : 'Confirm & Create Record',
+                                              : (isDirectEmergency
+                                                  ? 'Complete Formalities'
+                                                  : 'Confirm & Create Record'),
                                           style: const TextStyle(color: Colors.white),
                                         ),
                                         style: ElevatedButton.styleFrom(
@@ -1579,7 +1599,7 @@ class _FrontDeskAdmissionCounterViewState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 90,
+            width: 105,
             child: Text(label,
                 style: const TextStyle(
                     color: AppTheme.textSecondaryColor,
@@ -1622,7 +1642,7 @@ class _FrontDeskAdmissionCounterViewState
 
   Widget _buildBedAvailabilityTab(bool isMobile) {
     final Map<String, List<Map<String, dynamic>>> groupedBeds = {};
-    final wardOrder = ['General', 'Semi-Private', 'Private', 'ICU'];
+    final wardOrder = ['General', 'Semi-Private', 'Private', 'ICU', 'Recovery Room'];
 
     for (var ward in wardOrder) {
       groupedBeds[ward] = [];

@@ -23,6 +23,7 @@ import '../widgets/app_top_bar_actions.dart';
 import 'home_visit_invoice_dialog.dart';
 import '../utils/unsaved_changes_helper.dart';
 import '../utils/modal_history_helper.dart';
+import '../utils/vitals_validator.dart';
 import '../utils/app_notification.dart';
 import '../utils/capitalize_formatter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7062,10 +7063,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
                                   keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
+                                  inputFormatters: VitalsValidator.sysFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 120',
                                     suffixIcon: const Icon(
@@ -7079,8 +7077,8 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       return context.tr('enter_bp_systolic_error', fallback: 'Please enter Systolic BP');
                                     }
                                     final n = int.tryParse(val.trim());
-                                    if (n == null || n < 70 || n > 250) {
-                                      return context.tr('systolic_bp_range_error', fallback: 'Please enter Systolic BP between 70-250 mmHg');
+                                    if (n == null || n < VitalsValidator.sysMin || n > VitalsValidator.sysMax) {
+                                      return context.tr('systolic_bp_range_error', fallback: 'Please enter Systolic BP between 90-300 mmHg');
                                     }
                                     return null;
                                   },
@@ -7099,10 +7097,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
                                   keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
+                                  inputFormatters: VitalsValidator.diaFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 80',
                                     suffixIcon: const Icon(
@@ -7116,8 +7111,12 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       return context.tr('enter_bp_diastolic_error', fallback: 'Please enter Diastolic BP');
                                     }
                                     final n = int.tryParse(val.trim());
-                                    if (n == null || n < 40 || n > 150) {
-                                      return context.tr('diastolic_bp_range_error', fallback: 'Please enter Diastolic BP between 40-150 mmHg');
+                                    if (n == null || n < VitalsValidator.diaMin || n > VitalsValidator.diaMax) {
+                                      return context.tr('diastolic_bp_range_error', fallback: 'Please enter Diastolic BP between 50-180 mmHg');
+                                    }
+                                    final sys = int.tryParse(_sysBpCtrl.text.trim());
+                                    if (sys != null && n >= sys) {
+                                      return context.tr('diastolic_less_than_systolic', fallback: 'Must be < Systolic BP');
                                     }
                                     return null;
                                   },
@@ -7142,10 +7141,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
                                   keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
+                                  inputFormatters: VitalsValidator.pulseFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 72',
                                     suffixIcon: const Icon(
@@ -7159,8 +7155,8 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       return context.tr('enter_pulse_rate_error', fallback: 'Please enter Pulse Rate');
                                     }
                                     final n = int.tryParse(val.trim());
-                                    if (n == null || n < 30 || n > 250) {
-                                      return context.tr('pulse_rate_range_error', fallback: 'Please enter Pulse Rate between 30-250 bpm');
+                                    if (n == null || n < VitalsValidator.pulseMin || n > VitalsValidator.pulseMax) {
+                                      return context.tr('pulse_rate_range_error', fallback: 'Please enter Pulse Rate between 40-200 bpm');
                                     }
                                     return null;
                                   },
@@ -7182,12 +7178,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
                                       ),
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'^\d*\.?\d*'),
-                                    ),
-                                    LengthLimitingTextInputFormatter(5),
-                                  ],
+                                  inputFormatters: VitalsValidator.tempFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 98.6',
                                     suffixIcon: const Icon(
@@ -7201,7 +7192,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       return context.tr('enter_temperature_error', fallback: 'Please enter Temperature');
                                     }
                                     final n = double.tryParse(val.trim());
-                                    if (n == null || n < 90.0 || n > 115.0) {
+                                    if (n == null || n < VitalsValidator.tempMin || n > VitalsValidator.tempMax) {
                                       return context.tr('temperature_range_error', fallback: 'Please enter Temperature between 90-115 °F');
                                     }
                                     return null;
@@ -7227,10 +7218,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
                                   keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
+                                  inputFormatters: VitalsValidator.spo2Formatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 98',
                                     suffixIcon: const Icon(
@@ -7244,7 +7232,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       return context.tr('enter_spo2_error', fallback: 'Please enter SpO2');
                                     }
                                     final n = int.tryParse(val.trim());
-                                    if (n == null || n < 50 || n > 100) {
+                                    if (n == null || n < VitalsValidator.spo2Min || n > VitalsValidator.spo2Max) {
                                       return context.tr('spo2_range_error', fallback: 'Please enter SpO2 between 50-100%');
                                     }
                                     return null;
@@ -7263,11 +7251,11 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   controller: _sugarCtrl,
                                   autovalidateMode:
                                       AutovalidateMode.onUserInteraction,
-                                  keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                    LengthLimitingTextInputFormatter(3),
-                                  ],
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  inputFormatters: VitalsValidator.sugarFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 110',
                                     suffixIcon: const Icon(
@@ -7278,8 +7266,8 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   ),
                                   validator: (val) {
                                     if (val != null && val.trim().isNotEmpty) {
-                                      final n = int.tryParse(val.trim());
-                                      if (n == null || n < 30 || n > 600) {
+                                      final n = double.tryParse(val.trim());
+                                      if (n == null || n < VitalsValidator.sugarMin || n > VitalsValidator.sugarMax) {
                                         return context.tr('blood_sugar_range_error', fallback: 'Please enter Blood Sugar between 30-600 mg/dL');
                                       }
                                     }
@@ -7309,12 +7297,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
                                       ),
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'^\d*\.?\d*'),
-                                    ),
-                                    LengthLimitingTextInputFormatter(5),
-                                  ],
+                                  inputFormatters: VitalsValidator.weightFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 65.5',
                                     suffixIcon: const Icon(
@@ -7326,8 +7309,8 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   validator: (val) {
                                     if (val != null && val.trim().isNotEmpty) {
                                       final n = double.tryParse(val.trim());
-                                      if (n == null || n < 1.0 || n > 300.0) {
-                                        return context.tr('weight_range_error', fallback: 'Please enter Weight between 1 to 300 kg');
+                                      if (n == null || n < VitalsValidator.weightMin || n > VitalsValidator.weightMax) {
+                                        return context.tr('weight_range_error', fallback: 'Please enter Weight between 0.5 to 500 kg');
                                       }
                                     }
                                     return null;
@@ -7350,12 +7333,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
                                       ),
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.allow(
-                                      RegExp(r'^\d*\.?\d*'),
-                                    ),
-                                    LengthLimitingTextInputFormatter(5),
-                                  ],
+                                  inputFormatters: VitalsValidator.heightFormatters,
                                   decoration: AppTheme.standardInputDecoration(
                                     hintText: 'e.g. 170',
                                     suffixIcon: const Icon(
@@ -7367,8 +7345,8 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                                   validator: (val) {
                                     if (val != null && val.trim().isNotEmpty) {
                                       final n = double.tryParse(val.trim());
-                                      if (n == null || n < 30.0 || n > 250.0) {
-                                        return context.tr('height_range_error', fallback: 'Please enter Height between 30 to 250 cm');
+                                      if (n == null || n < VitalsValidator.heightMin || n > VitalsValidator.heightMax) {
+                                        return context.tr('height_range_error', fallback: 'Please enter Height between 30 to 300 cm');
                                       }
                                     }
                                     return null;
@@ -7538,9 +7516,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         controller: _sysBpCtrl,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
+                        inputFormatters: VitalsValidator.sysFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 120',
                           suffixIcon: const Icon(
@@ -7549,14 +7525,11 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty)
-                            return 'Mandatory';
-                          final n = int.tryParse(val.trim());
-                          if (n == null || n < 90 || n > 300)
-                            return '90-300 mmHg';
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateSystolic(
+                          val,
+                          required: true,
+                          requiredMessage: 'Mandatory',
+                        ),
                       ),
                     ],
                   ),
@@ -7571,9 +7544,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         controller: _diaBpCtrl,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
+                        inputFormatters: VitalsValidator.diaFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 80',
                           suffixIcon: const Icon(
@@ -7582,14 +7553,12 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty)
-                            return 'Mandatory';
-                          final n = int.tryParse(val.trim());
-                          if (n == null || n < 50 || n > 180)
-                            return '50-180 mmHg';
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateDiastolic(
+                          val,
+                          systolicText: _sysBpCtrl.text,
+                          required: true,
+                          requiredMessage: 'Mandatory',
+                        ),
                       ),
                     ],
                   ),
@@ -7610,9 +7579,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         controller: _pulseCtrl,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
+                        inputFormatters: VitalsValidator.pulseFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 72',
                           suffixIcon: const Icon(
@@ -7621,14 +7588,11 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty)
-                            return 'Mandatory';
-                          final n = int.tryParse(val.trim());
-                          if (n == null || n < 30 || n > 250)
-                            return '30-250 bpm';
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validatePulse(
+                          val,
+                          required: true,
+                          requiredMessage: 'Mandatory',
+                        ),
                       ),
                     ],
                   ),
@@ -7645,11 +7609,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d*'),
-                          ),
-                        ],
+                        inputFormatters: VitalsValidator.tempFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 98.6',
                           suffixIcon: const Icon(
@@ -7658,14 +7618,11 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty)
-                            return 'Mandatory';
-                          final n = double.tryParse(val.trim());
-                          if (n == null || n < 90 || n > 115)
-                            return '90-115 °F';
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateTemperature(
+                          val,
+                          required: true,
+                          requiredMessage: 'Mandatory',
+                        ),
                       ),
                     ],
                   ),
@@ -7686,9 +7643,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         controller: _spo2Ctrl,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
+                        inputFormatters: VitalsValidator.spo2Formatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 98',
                           suffixIcon: const Icon(
@@ -7697,14 +7652,11 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty)
-                            return 'Mandatory';
-                          final n = int.tryParse(val.trim());
-                          if (n == null || n < 50 || n > 100)
-                            return '50-100%';
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateSpo2(
+                          val,
+                          required: true,
+                          requiredMessage: 'Mandatory',
+                        ),
                       ),
                     ],
                   ),
@@ -7718,10 +7670,10 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                       TextFormField(
                         controller: _sugarCtrl,
                         autovalidateMode: AutovalidateMode.onUserInteraction,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: VitalsValidator.sugarFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 110',
                           suffixIcon: const Icon(
@@ -7730,14 +7682,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val != null && val.trim().isNotEmpty) {
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 30 || n > 600)
-                              return '30-600 mg/dL';
-                          }
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateSugar(val),
                       ),
                     ],
                   ),
@@ -7760,11 +7705,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d*'),
-                          ),
-                        ],
+                        inputFormatters: VitalsValidator.weightFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 65.5',
                           suffixIcon: const Icon(
@@ -7773,13 +7714,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val != null && val.trim().isNotEmpty) {
-                            final n = double.tryParse(val.trim());
-                            if (n == null || n <= 0) return 'Must be > 0 kg';
-                          }
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateWeight(val),
                       ),
                     ],
                   ),
@@ -7796,11 +7731,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d*'),
-                          ),
-                        ],
+                        inputFormatters: VitalsValidator.heightFormatters,
                         decoration: AppTheme.standardInputDecoration(
                           hintText: 'e.g. 170',
                           suffixIcon: const Icon(
@@ -7809,13 +7740,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                             size: 18,
                           ),
                         ),
-                        validator: (val) {
-                          if (val != null && val.trim().isNotEmpty) {
-                            final n = double.tryParse(val.trim());
-                            if (n == null || n <= 0) return 'Must be > 0 cm';
-                          }
-                          return null;
-                        },
+                        validator: (val) => VitalsValidator.validateHeight(val),
                       ),
                     ],
                   ),

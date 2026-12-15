@@ -11,6 +11,7 @@ import '../widgets/custom_dropdown_search.dart';
 import '../widgets/district_pincode_selector.dart';
 import '../utils/unsaved_changes_helper.dart';
 import '../utils/capitalize_formatter.dart';
+import '../utils/vitals_validator.dart';
 
 class NewPatientRegistrationView extends StatefulWidget {
   final VoidCallback onBack;
@@ -1851,23 +1852,8 @@ class _NewPatientRegistrationViewState
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'^\d*\.?\d{0,2}'),
-                        ),
-                        LengthLimitingTextInputFormatter(5),
-                      ],
-                      validator: (val) {
-                        final text = val?.trim() ?? '';
-                        if (text.isEmpty) return null;
-                        final num = double.tryParse(text);
-                        if (num == null) return 'Height must be a valid number';
-                        if (num <= 0) return 'Height must be greater than 0';
-                        if (num < 30 || num > 300) {
-                          return 'Height must be between 30 and 300 cm';
-                        }
-                        return null;
-                      },
+                      inputFormatters: VitalsValidator.heightFormatters,
+                      validator: (val) => VitalsValidator.validateHeight(val),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -1878,23 +1864,8 @@ class _NewPatientRegistrationViewState
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'^\d*\.?\d{0,2}'),
-                        ),
-                        LengthLimitingTextInputFormatter(5),
-                      ],
-                      validator: (val) {
-                        final text = val?.trim() ?? '';
-                        if (text.isEmpty) return null;
-                        final num = double.tryParse(text);
-                        if (num == null) return 'Weight must be a valid number';
-                        if (num <= 0) return 'Weight must be greater than 0';
-                        if (num < 0.5 || num > 500) {
-                          return 'Weight must be between 0.5 and 500 kg';
-                        }
-                        return null;
-                      },
+                      inputFormatters: VitalsValidator.weightFormatters,
+                      validator: (val) => VitalsValidator.validateWeight(val),
                     ),
                   ),
                 ],
@@ -1908,21 +1879,8 @@ class _NewPatientRegistrationViewState
                       controller: _bpSystolicController,
                       hint: 'Enter Systolic',
                       keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(3),
-                      ],
-                      validator: (val) {
-                        final text = val?.trim() ?? '';
-                        if (text.isEmpty) return null;
-                        final num = int.tryParse(text);
-                        if (num == null)
-                          return 'Systolic BP must be an integer';
-                        if (num == 0) return 'Systolic BP cannot be 0';
-                        if (num < 90 || num > 300)
-                          return 'Systolic BP must be between 90 and 300 mmHg';
-                        return null;
-                      },
+                      inputFormatters: VitalsValidator.sysFormatters,
+                      validator: (val) => VitalsValidator.validateSystolic(val),
                     ),
                   ),
                   const Padding(
@@ -1937,21 +1895,11 @@ class _NewPatientRegistrationViewState
                       controller: _bpDiastolicController,
                       hint: 'Enter Diastolic',
                       keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(3),
-                      ],
-                      validator: (val) {
-                        final text = val?.trim() ?? '';
-                        if (text.isEmpty) return null;
-                        final num = int.tryParse(text);
-                        if (num == null)
-                          return 'Diastolic BP must be an integer';
-                        if (num == 0) return 'Diastolic BP cannot be 0';
-                        if (num < 50 || num > 180)
-                          return 'Diastolic BP must be between 50 and 180 mmHg';
-                        return null;
-                      },
+                      inputFormatters: VitalsValidator.diaFormatters,
+                      validator: (val) => VitalsValidator.validateDiastolic(
+                        val,
+                        systolicText: _bpSystolicController.text,
+                      ),
                     ),
                   ),
                 ],
@@ -1967,24 +1915,11 @@ class _NewPatientRegistrationViewState
                         _buildTextField(
                           controller: _sugarController,
                           hint: 'Enter Sugar Level',
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9.]'),
-                            ),
-                            LengthLimitingTextInputFormatter(6),
-                          ],
-                          validator: (val) {
-                            final text = val?.trim() ?? '';
-                            if (text.isEmpty) return null;
-                            final num = double.tryParse(text);
-                            if (num == null)
-                              return 'Sugar Level must be a number';
-                            if (num == 0) return 'Sugar Level cannot be 0';
-                            if (num < 30 || num > 600)
-                              return 'Sugar Level must be between 30 and 600 mg/dL';
-                            return null;
-                          },
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: VitalsValidator.sugarFormatters,
+                          validator: (val) => VitalsValidator.validateSugar(val),
                         ),
                       ],
                     ),
@@ -1998,24 +1933,12 @@ class _NewPatientRegistrationViewState
                         _buildTextField(
                           controller: _tempController,
                           hint: 'Enter Temperature',
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9.]'),
-                            ),
-                            LengthLimitingTextInputFormatter(5),
-                          ],
-                          validator: (val) {
-                            final text = val?.trim() ?? '';
-                            if (text.isEmpty) return null;
-                            final num = double.tryParse(text);
-                            if (num == null)
-                              return 'Temperature must be a number';
-                            if (num == 0) return 'Temperature cannot be 0';
-                            if (num < 90 || num > 115)
-                              return 'Temperature must be between 90 and 115 °F';
-                            return null;
-                          },
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: VitalsValidator.tempFormatters,
+                          validator: (val) =>
+                              VitalsValidator.validateTemperature(val),
                         ),
                       ],
                     ),
@@ -2114,25 +2037,10 @@ class _NewPatientRegistrationViewState
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp(r'^\d*\.?\d{0,2}'),
-                                  ),
-                                  LengthLimitingTextInputFormatter(5),
-                                ],
-                                validator: (val) {
-                                  final text = val?.trim() ?? '';
-                                  if (text.isEmpty) return null;
-                                  final num = double.tryParse(text);
-                                  if (num == null)
-                                    return 'Height must be a valid number';
-                                  if (num <= 0)
-                                    return 'Height must be greater than 0';
-                                  if (num < 30 || num > 300) {
-                                    return 'Height must be between 30 and 300 cm';
-                                  }
-                                  return null;
-                                },
+                                inputFormatters:
+                                    VitalsValidator.heightFormatters,
+                                validator: (val) =>
+                                    VitalsValidator.validateHeight(val),
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -2144,25 +2052,10 @@ class _NewPatientRegistrationViewState
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp(r'^\d*\.?\d{0,2}'),
-                                  ),
-                                  LengthLimitingTextInputFormatter(5),
-                                ],
-                                validator: (val) {
-                                  final text = val?.trim() ?? '';
-                                  if (text.isEmpty) return null;
-                                  final num = double.tryParse(text);
-                                  if (num == null)
-                                    return 'Weight must be a valid number';
-                                  if (num <= 0)
-                                    return 'Weight must be greater than 0';
-                                  if (num < 0.5 || num > 500) {
-                                    return 'Weight must be between 0.5 and 500 kg';
-                                  }
-                                  return null;
-                                },
+                                inputFormatters:
+                                    VitalsValidator.weightFormatters,
+                                validator: (val) =>
+                                    VitalsValidator.validateWeight(val),
                               ),
                             ),
                           ],
@@ -2183,19 +2076,9 @@ class _NewPatientRegistrationViewState
                                 controller: _bpSystolicController,
                                 hint: 'Enter Systolic',
                                 keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(3),
-                                ],
-                                validator: (val) {
-                                  final text = val?.trim() ?? '';
-                                  if (text.isEmpty) return null;
-                                  final num = int.tryParse(text);
-                                  if (num == null) return 'Enter a number';
-                                  if (num == 0) return 'Cannot be 0';
-                                  if (num < 70 || num > 300) return '70 to 300';
-                                  return null;
-                                },
+                                inputFormatters: VitalsValidator.sysFormatters,
+                                validator: (val) =>
+                                    VitalsValidator.validateSystolic(val),
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -2204,19 +2087,13 @@ class _NewPatientRegistrationViewState
                                 controller: _bpDiastolicController,
                                 hint: 'Enter Diastolic',
                                 keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(3),
-                                ],
-                                validator: (val) {
-                                  final text = val?.trim() ?? '';
-                                  if (text.isEmpty) return null;
-                                  final num = int.tryParse(text);
-                                  if (num == null) return 'Enter a number';
-                                  if (num == 0) return 'Cannot be 0';
-                                  if (num < 40 || num > 180) return '40 to 180';
-                                  return null;
-                                },
+                                inputFormatters: VitalsValidator.diaFormatters,
+                                validator: (val) =>
+                                    VitalsValidator.validateDiastolic(
+                                      val,
+                                      systolicText:
+                                          _bpSystolicController.text,
+                                    ),
                               ),
                             ),
                           ],
@@ -2240,22 +2117,14 @@ class _NewPatientRegistrationViewState
                               child: _buildTextField(
                                 controller: _sugarController,
                                 hint: 'Enter Sugar Level',
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp(r'[0-9.]'),
-                                  ),
-                                  LengthLimitingTextInputFormatter(6),
-                                ],
-                                validator: (val) {
-                                  final text = val?.trim() ?? '';
-                                  if (text.isEmpty) return null;
-                                  final num = double.tryParse(text);
-                                  if (num == null) return 'Enter a number';
-                                  if (num == 0) return 'Cannot be 0';
-                                  if (num < 30 || num > 600) return '30 to 600';
-                                  return null;
-                                },
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters:
+                                    VitalsValidator.sugarFormatters,
+                                validator: (val) =>
+                                    VitalsValidator.validateSugar(val),
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -2263,23 +2132,13 @@ class _NewPatientRegistrationViewState
                               child: _buildTextField(
                                 controller: _tempController,
                                 hint: 'Enter Temperature',
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp(r'[0-9.]'),
-                                  ),
-                                  LengthLimitingTextInputFormatter(5),
-                                ],
-                                validator: (val) {
-                                  final text = val?.trim() ?? '';
-                                  if (text.isEmpty) return null;
-                                  final num = double.tryParse(text);
-                                  if (num == null) return 'Enter a number';
-                                  if (num == 0) return 'Cannot be 0';
-                                  if (num < 90 || num > 115)
-                                    return '90 to 115 °F';
-                                  return null;
-                                },
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters: VitalsValidator.tempFormatters,
+                                validator: (val) =>
+                                    VitalsValidator.validateTemperature(val),
                               ),
                             ),
                           ],
@@ -4021,11 +3880,11 @@ class _NewPatientRegistrationViewState
         throw 'BP Systolic must be between 90 and 300 mmHg';
     }
     if (diaText.isNotEmpty) {
-      final val = int.tryParse(diaText);
-      if (val == null) throw 'BP Diastolic must be an integer';
-      if (val == 0) throw 'BP Diastolic cannot be 0';
-      if (val < 50 || val > 180)
-        throw 'BP Diastolic must be between 50 and 180 mmHg';
+      final diaErr = VitalsValidator.validateDiastolic(
+        diaText,
+        systolicText: sysText,
+      );
+      if (diaErr != null) throw diaErr;
     }
     if (sugarText.isNotEmpty) {
       final val = double.tryParse(sugarText);

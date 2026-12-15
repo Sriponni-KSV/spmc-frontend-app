@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../widgets/discharge_summary_preview_dialog.dart';
+import 'barcode_encoder.dart';
 
 void printHospitalReceipt({
   required BuildContext context,
@@ -42,10 +44,9 @@ void printHospitalReceipt({
     final hasOt = otCaseDisplayId != null || otSurgeryType != null;
 
     final rawDate = invoice['created_at'];
-    final dateStr = rawDate != null
-        ? DateFormat(
-            'dd-MM-yyyy hh:mm a',
-          ).format(DateTime.parse(rawDate).toLocal())
+    final parsedDate = rawDate != null ? DateTime.tryParse(rawDate.toString()) : null;
+    final dateStr = parsedDate != null
+        ? DateFormat('dd-MM-yyyy hh:mm a').format(parsedDate.toLocal())
         : DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now());
 
     final totalAmount =
@@ -99,10 +100,9 @@ void printHospitalReceipt({
     final StringBuffer paymentsHtml = StringBuffer();
     for (final p in payments) {
       final pDateRaw = p['payment_date'];
-      final pDate = pDateRaw != null
-          ? DateFormat(
-              'dd-MM-yyyy hh:mm a',
-            ).format(DateTime.parse(pDateRaw).toLocal())
+      final parsedPDate = pDateRaw != null ? DateTime.tryParse(pDateRaw.toString()) : null;
+      final pDate = parsedPDate != null
+          ? DateFormat('dd-MM-yyyy hh:mm a').format(parsedPDate.toLocal())
           : 'N/A';
       final pAmt = double.tryParse((p['amount'] ?? 0).toString()) ?? 0.0;
       final pMode = p['payment_mode'] ?? 'Cash';
@@ -189,7 +189,7 @@ void printHospitalReceipt({
       <style>
         @page {
           size: A4 portrait;
-          margin: 15mm;
+          margin: 0;
         }
         body {
           font-family: 'Segoe UI', Arial, sans-serif;
@@ -349,7 +349,7 @@ void printHospitalReceipt({
         }
         @media print {
           body {
-            padding: 0;
+            padding: 12mm;
             background: none;
           }
           .receipt-card {
@@ -368,7 +368,7 @@ void printHospitalReceipt({
         <table class="header-table">
           <tr>
             <td style="width: 90px; vertical-align: middle;">
-              <img src="/assets/assets/image/full_logo.png" onerror="this.src='assets/image/full_logo.png'; this.onerror=function(){this.src='assets/image/sriPonniLogo.png';};" style="height: 60px; max-width: 85px; object-fit: contain;" alt="SPMC Logo" />
+              <img src="${html.window.location.origin}/assets/assets/image/full_logo.png" onerror="this.src='${html.window.location.origin}/assets/image/full_logo.png'; this.onerror=function(){this.src='${html.window.location.origin}/assets/image/sriPonniLogo.png';};" style="height: 60px; max-width: 85px; object-fit: contain;" alt="SPMC Logo" />
             </td>
             <td style="padding-left: 14px; vertical-align: middle;">
               <div class="hospital-title">SRI PONNI MEDICAL CENTRE</div>
@@ -469,7 +469,7 @@ void printHospitalReceipt({
     </html>
     ''';
 
-    _printHtmlInHiddenFrame(context, htmlContent);
+    _openHtmlPrintWindow(context, htmlContent);
   } catch (e) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -486,32 +486,24 @@ void _printHtmlInHiddenFrame(BuildContext context, String htmlContent) {
     existingIframe.remove();
   }
 
+  final printableHtml = htmlContent.contains('</body>')
+      ? htmlContent.replaceFirst(
+          '</body>',
+          '<script>window.addEventListener("load", function() { setTimeout(function() { try { window.focus(); window.print(); } catch (e) {} }, 150); });</script></body>',
+        )
+      : htmlContent;
+
   final iframe = html.IFrameElement()
     ..id = '__spmc_print_frame__'
     ..style.position = 'fixed'
-    ..style.right = '0'
-    ..style.bottom = '0'
-    ..style.width = '0'
-    ..style.height = '0'
+    ..style.left = '-9999px'
+    ..style.top = '0'
+    ..style.width = '800px'
+    ..style.height = '1000px'
     ..style.border = '0'
-    ..srcdoc = htmlContent;
-
-  bool printed = false;
-  void triggerPrint() {
-    if (printed) return;
-    printed = true;
-    try {
-      (iframe.contentWindow as dynamic)?.focus();
-      (iframe.contentWindow as dynamic)?.print();
-    } catch (_) {}
-  }
-
-  iframe.onLoad.first.then((_) {
-    Future.delayed(const Duration(milliseconds: 150), triggerPrint);
-  });
+    ..srcdoc = printableHtml;
 
   html.document.body?.append(iframe);
-  Future.delayed(const Duration(milliseconds: 600), triggerPrint);
 }
 
 /// In-page print preview entrypoint: opens the high-fidelity printable page preview dialog
@@ -677,6 +669,205 @@ void triggerDischargeSummaryHtmlPrint({
             <div style="font-size: 12px; font-weight: bold; color: #0f172a;">Dr. $doctor</div>
             <div style="font-size: 10px; color: #64748b;">Consultant Physician / Surgeon</div>
           </div>
+        </div>
+      </div>
+    </body>
+    </html>
+    ''';
+
+    _openHtmlPrintWindow(context, htmlContent);
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Print error: $e'),
+        backgroundColor: const Color(0xFFE53E3E),
+      ),
+    );
+  }
+}
+
+void _openHtmlPrintWindow(BuildContext context, String htmlContent) {
+  html.document.getElementById('__spmc_print_root__')?.remove();
+  html.document.getElementById('__spmc_print_style__')?.remove();
+
+  final bodyMatch = RegExp(r'<body[^>]*>([\s\S]*?)</body>', caseSensitive: false).firstMatch(htmlContent);
+  final styleMatches = RegExp(r'<style[^>]*>([\s\S]*?)</style>', caseSensitive: false).allMatches(htmlContent);
+  final extractedStyles = styleMatches.map((m) => m.group(1) ?? '').join('\n');
+  final bodyInner = (bodyMatch?.group(1) ?? htmlContent)
+      .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), '');
+
+  final styleEl = html.StyleElement()
+    ..id = '__spmc_print_style__'
+    ..text = '''
+      @media screen { #__spmc_print_root__ { display: none !important; } }
+      @media print {
+        html, body {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
+          height: auto !important;
+          overflow: visible !important;
+        }
+        body > *:not(#__spmc_print_root__) { display: none !important; }
+        #__spmc_print_root__ {
+          display: block !important;
+          width: 100% !important;
+          position: static !important;
+        }
+      }
+      $extractedStyles
+    ''';
+
+  final rootEl = html.DivElement()
+    ..id = '__spmc_print_root__'
+    ..setInnerHtml(bodyInner, treeSanitizer: html.NodeTreeSanitizer.trusted);
+
+  html.document.head?.append(styleEl);
+  html.document.body?.append(rootEl);
+
+  late final html.EventListener cleanupListener;
+  cleanupListener = (_) {
+    rootEl.remove();
+    styleEl.remove();
+    html.window.removeEventListener('afterprint', cleanupListener);
+  };
+  html.window.addEventListener('afterprint', cleanupListener);
+
+  Future.delayed(const Duration(milliseconds: 100), () {
+    html.window.print();
+  });
+}
+
+void printSampleBarcodeLabel({
+  required BuildContext context,
+  required Map<String, dynamic> sample,
+}) {
+  try {
+    const esc = HtmlEscape();
+    final barcode = (sample['sample_barcode'] ?? 'SMP-${sample['id']}').toString().trim();
+    final patientName = esc.convert((sample['patient_name'] ?? 'Patient').toString());
+    final patientDisplayId = esc.convert((sample['patient_display_id'] ?? '--').toString());
+    final age = sample['patient_age']?.toString() ?? '';
+    final gender = sample['patient_gender']?.toString() ?? '';
+    final ageGender = esc.convert([if (age.isNotEmpty) '${age}Y', gender].where((s) => s.isNotEmpty).join(' / '));
+    final testName = esc.convert((sample['test_name'] ?? 'Lab Test').toString());
+    final sampleType = esc.convert((sample['sample_type'] ?? 'Serum').toString());
+    final containerType = esc.convert((sample['container_type'] ?? 'Standard Tube').toString());
+    final source = esc.convert((sample['order_source'] ?? 'OPD').toString());
+    final ward = sample['ward_type']?.toString() ?? '';
+    final bed = sample['bed_number']?.toString() ?? '';
+    final locationSuffix = source == 'IPD' && (ward.isNotEmpty || bed.isNotEmpty)
+        ? ' • ${esc.convert(ward)} ${bed.isNotEmpty ? 'Bed ${esc.convert(bed)}' : ''}'.trim()
+        : '';
+    final priority = esc.convert((sample['priority'] ?? 'Normal').toString());
+    final printedAt = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+    final barcodeSvg = Code128Encoder.toSvg(barcode, width: 260, height: 54);
+
+    final htmlContent = '''
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <title>Lab Sample Label - ${esc.convert(barcode)}</title>
+      <style>
+        @page { size: auto; margin: 10mm; }
+        body {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          margin: 0;
+          padding: 16px;
+          background: #ffffff;
+          color: #0f172a;
+        }
+        .sticker {
+          width: 310px;
+          border: 1.5px solid #0f172a;
+          border-radius: 8px;
+          padding: 12px 14px;
+          box-sizing: border-box;
+        }
+        .hdr {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 1px solid #cbd5e1;
+          padding-bottom: 6px;
+          margin-bottom: 8px;
+        }
+        .hosp {
+          font-size: 10px;
+          font-weight: 800;
+          letter-spacing: 0.4px;
+          color: #0b4f6c;
+        }
+        .prio {
+          font-size: 9.5px;
+          font-weight: 700;
+          padding: 2px 6px;
+          border-radius: 4px;
+          border: 1px solid #94a3b8;
+        }
+        .pt-name {
+          font-size: 13px;
+          font-weight: 800;
+          margin-bottom: 2px;
+        }
+        .pt-meta {
+          font-size: 10.5px;
+          color: #475569;
+          margin-bottom: 6px;
+        }
+        .test-name {
+          font-size: 12px;
+          font-weight: 700;
+          color: #0f172a;
+          margin-bottom: 4px;
+        }
+        .spec-meta {
+          font-size: 10px;
+          color: #334155;
+          background: #f8fafc;
+          border: 1px solid #e2e8f0;
+          border-radius: 4px;
+          padding: 4px 6px;
+          margin-bottom: 8px;
+        }
+        .barcode-wrap {
+          text-align: center;
+          padding-top: 2px;
+        }
+        .barcode-text {
+          font-family: "Courier New", monospace;
+          font-size: 11.5px;
+          font-weight: 700;
+          letter-spacing: 1.2px;
+          margin-top: 2px;
+        }
+        .footer {
+          font-size: 9px;
+          color: #64748b;
+          margin-top: 6px;
+          display: flex;
+          justify-content: space-between;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="sticker">
+        <div class="hdr">
+          <div class="hosp">SRI PONNI MEDICAL CENTRE • LAB</div>
+          <div class="prio">$priority • $source</div>
+        </div>
+        <div class="pt-name">$patientName</div>
+        <div class="pt-meta">ID: $patientDisplayId${ageGender.isNotEmpty ? ' • $ageGender' : ''}$locationSuffix</div>
+        <div class="test-name">$testName</div>
+        <div class="spec-meta">$sampleType • $containerType</div>
+        <div class="barcode-wrap">
+          $barcodeSvg
+          <div class="barcode-text">${esc.convert(barcode)}</div>
+        </div>
+        <div class="footer">
+          <span>Req #${sample['id'] ?? ''}</span>
+          <span>Printed: $printedAt</span>
         </div>
       </div>
     </body>

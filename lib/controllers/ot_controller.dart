@@ -10,10 +10,11 @@ import '../config/api_config.dart';
 class OtController {
   String get baseUrl => ApiEndpoints.baseUrl;
 
-  /// Fetch all OT Cases from the database
-  Future<List<OtCase>> fetchOtCases() async {
+  /// Fetch OT Cases from the database (optionally filtered by patientId)
+  Future<List<OtCase>> fetchOtCases({int? patientId}) async {
     try {
-      final response = await ApiService.get('$baseUrl/ot/cases');
+      final query = patientId != null ? '?patient_id=$patientId' : '';
+      final response = await ApiService.get('$baseUrl/ot/cases$query');
       if (response.statusCode != 200) {
         throw Exception('Failed to fetch OT cases');
       }
@@ -28,6 +29,20 @@ class OtController {
     } catch (e) {
       print('Error in fetchOtCases: $e');
       rethrow;
+    }
+  }
+
+  /// Fetch raw OT case maps for a patient (used by IPD recovery handover view)
+  Future<List<Map<String, dynamic>>> fetchPatientOtCasesRaw(int patientId) async {
+    try {
+      final response = await ApiService.get('$baseUrl/ot/cases?patient_id=$patientId');
+      if (response.statusCode != 200) return [];
+      final body = jsonDecode(response.body);
+      if (body['success'] != true) return [];
+      final List data = body['data'] ?? [];
+      return data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
     }
   }
 
@@ -81,7 +96,7 @@ class OtController {
         'diagnosis': diagnosis,
         'surgery_type': surgeryType,
         'priority': priority,
-        'surgery_date_time': surgeryDateTime.toIso8601String(),
+        'surgery_date_time': surgeryDateTime.toUtc().toIso8601String(),
         'surgeon': leadSurgeon ?? surgeon,
         'lead_surgeon': leadSurgeon ?? surgeon,
         'assistant_surgeon': assistantSurgeon,
@@ -90,8 +105,8 @@ class OtController {
         'circulating_nurse': circulatingNurse,
         'ot_room': otRoom,
         'theatre_id': theatreId,
-        'scheduled_start_time': (scheduledStartTime ?? surgeryDateTime).toIso8601String(),
-        'scheduled_end_time': scheduledEndTime != null ? scheduledEndTime.toIso8601String() : null,
+        'scheduled_start_time': (scheduledStartTime ?? surgeryDateTime).toUtc().toIso8601String(),
+        'scheduled_end_time': scheduledEndTime != null ? scheduledEndTime.toUtc().toIso8601String() : null,
         'estimated_duration_minutes': estimatedDurationMinutes ?? 90,
         'who_checklist': whoChecklist ?? {},
         'pac_status': pacStatus ?? 'Pending',
@@ -170,8 +185,8 @@ class OtController {
     try {
       final response = await ApiService.post('$baseUrl/ot/check-conflicts', {
         'ot_room': otRoom,
-        'start_time': startTime.toIso8601String(),
-        'end_time': endTime.toIso8601String(),
+        'start_time': startTime.toUtc().toIso8601String(),
+        'end_time': endTime.toUtc().toIso8601String(),
         'lead_surgeon': leadSurgeon,
         'anaesthetist': anaesthetist,
         'exclude_case_id': excludeCaseId,
