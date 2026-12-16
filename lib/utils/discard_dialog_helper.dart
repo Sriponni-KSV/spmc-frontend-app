@@ -132,6 +132,8 @@ class DiscardDialogHelper {
   /// Handles cancel, close, or back button press on popup dialogs.
   /// If [isDirty] is true, prompts with [showDiscardWarningDialog].
   /// If user confirms or if [isDirty] is false, pops the dialog and returns true.
+  static bool _isHandlingDismiss = false;
+
   /// Otherwise returns false.
   static Future<bool> handleCancelOrDismiss(
     BuildContext context, {
@@ -140,21 +142,36 @@ class DiscardDialogHelper {
     String? message,
     dynamic popResult,
   }) async {
+    if (_isHandlingDismiss || !context.mounted) return false;
+    final nav = Navigator.maybeOf(context);
+    if (nav == null) return false;
+
     if (!isDirty) {
-      Navigator.of(context).pop(popResult);
+      if (nav.canPop()) {
+        nav.pop(popResult);
+      }
       return true;
     }
-    final shouldDiscard = await showDiscardWarningDialog(
-      context,
-      title: title,
-      message: message,
-    );
-    if (shouldDiscard && context.mounted) {
-      clear();
-      Navigator.of(context).pop(popResult);
-      return true;
+
+    _isHandlingDismiss = true;
+    try {
+      final shouldDiscard = await showDiscardWarningDialog(
+        context,
+        title: title,
+        message: message,
+      );
+      if (shouldDiscard && context.mounted) {
+        clear();
+        final currentNav = Navigator.maybeOf(context);
+        if (currentNav != null && currentNav.canPop()) {
+          currentNav.pop(popResult);
+        }
+        return true;
+      }
+      return false;
+    } finally {
+      _isHandlingDismiss = false;
     }
-    return false;
   }
 
   /// Intercepts back-gesture, Escape, and backdrop pop attempts.

@@ -765,9 +765,12 @@ class AppRouter {
         ),
         GoRoute(
           path: AppRoutes.nurseAppointments,
-          pageBuilder: (context, state) => const NoTransitionPage(
-            key: ValueKey('nurse_dashboard'),
-            child: NurseDashboardScreen(initialIndex: 2),
+          pageBuilder: (context, state) => NoTransitionPage(
+            key: const ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(
+              initialIndex: 2,
+              initialAppointmentDate: state.uri.queryParameters['date'],
+            ),
           ),
         ),
         GoRoute(

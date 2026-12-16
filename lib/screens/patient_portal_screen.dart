@@ -219,20 +219,23 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           children: [
             if (!isMobile) _buildSidebar(context, isMobile: false),
             Expanded(
-              child: Column(
-                children: [
-                  _buildHeader(context, isMobile),
-                  Expanded(
-                    child: _isLoading
-                        ? const Center(child: CircularProgressIndicator())
-                        : _errorMessage != null
-                        ? _buildErrorState()
-                        : RefreshIndicator(
-                            onRefresh: _loadPortalData,
-                            child: _buildMainContent(isMobile),
-                          ),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  children: [
+                    if (constraints.maxHeight > 90)
+                      _buildHeader(context, isMobile),
+                    Expanded(
+                      child: _isLoading
+                          ? const Center(child: CircularProgressIndicator())
+                          : _errorMessage != null
+                          ? _buildErrorState()
+                          : RefreshIndicator(
+                              onRefresh: _loadPortalData,
+                              child: _buildMainContent(isMobile),
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -2028,6 +2031,284 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     return !dt.isBefore(todayDate);
   }
 
+  Future<void> _showRequestAppointmentDialog() async {
+    List<Map<String, dynamic>> doctors = [];
+    try {
+      doctors = await _controller.fetchDoctors();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (doctors.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No active doctors available.')),
+      );
+      return;
+    }
+
+    int selectedDoctorId = int.parse(doctors.first['doctor_id'].toString());
+    DateTime selectedDate = DateTime.now().add(const Duration(days: 1));
+    String? selectedTimeSlot;
+    List<String> availableSlots = [];
+    bool loadingSlots = true;
+    final reasonCtrl = TextEditingController();
+    bool submitting = false;
+
+    Future<void> loadSlots(StateSetter setDlgState, int docId, DateTime d) async {
+      setDlgState(() => loadingSlots = true);
+      try {
+        final res = await _controller.fetchDoctorSlots(
+          docId,
+          DateFormat('yyyy-MM-dd').format(d),
+        );
+        final list =
+            (res['available_slots'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [];
+        setDlgState(() {
+          availableSlots = list;
+          selectedTimeSlot = list.isNotEmpty ? list.first : null;
+          loadingSlots = false;
+        });
+      } catch (_) {
+        setDlgState(() {
+          availableSlots = [];
+          selectedTimeSlot = null;
+          loadingSlots = false;
+        });
+      }
+    }
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          if (loadingSlots && availableSlots.isEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (loadingSlots) {
+                loadSlots(setDlgState, selectedDoctorId, selectedDate);
+              }
+            });
+          }
+          final dateStr = DateFormat('yyyy-MM-dd').format(selectedDate);
+
+          return AlertDialog(
+            title: const Text('Request Appointment'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CustomDropdownSearch(
+                      label: 'Select Doctor',
+                      hint: 'Search & select doctor',
+                      value: selectedDoctorId.toString(),
+                      dropdownMap: {
+                        for (final d in doctors)
+                          d['doctor_id'].toString():
+                              '${d['doctor_name']} • ${d['department'] ?? 'General'}',
+                      },
+                      height: 52,
+                      borderColor: Colors.grey.shade300,
+                      focusedBorderColor: Colors.blue.shade700,
+                      fillColor: Colors.grey.shade50,
+                      popupBgColor: Colors.white,
+                      onChanged: (v) {
+                        final parsed = int.tryParse(v ?? '');
+                        if (parsed != null) {
+                          setDlgState(() => selectedDoctorId = parsed);
+                          loadSlots(setDlgState, parsed, selectedDate);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Date: $dateStr',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: selectedDate,
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 60),
+                              ),
+                            );
+                            if (picked != null) {
+                              setDlgState(() => selectedDate = picked);
+                              await loadSlots(
+                                setDlgState,
+                                selectedDoctorId,
+                                picked,
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today, size: 16),
+                          label: const Text('Pick Date'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Preferred Time Slot:',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    if (loadingSlots)
+                      const LinearProgressIndicator()
+                    else if (availableSlots.isEmpty)
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'No pre-listed slots. Pick a preferred time:',
+                              style: TextStyle(fontSize: 12, color: Colors.orange),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              final t = await showTimePicker(
+                                context: ctx,
+                                initialTime: const TimeOfDay(hour: 10, minute: 0),
+                              );
+                              if (t != null) {
+                                final hh = t.hour.toString().padLeft(2, '0');
+                                final mm = t.minute.toString().padLeft(2, '0');
+                                setDlgState(() => selectedTimeSlot = '$hh:$mm');
+                              }
+                            },
+                            child: Text(selectedTimeSlot ?? 'Choose Time'),
+                          ),
+                        ],
+                      )
+                    else
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: availableSlots.take(16).map((slot) {
+                          return ChoiceChip(
+                            label: Text(slot),
+                            selected: selectedTimeSlot == slot,
+                            onSelected: (_) =>
+                                setDlgState(() => selectedTimeSlot = slot),
+                          );
+                        }).toList(),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Reason for visit (optional)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      maxLines: 2,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: submitting || selectedTimeSlot == null
+                    ? null
+                    : () async {
+                        setDlgState(() => submitting = true);
+                        try {
+                          await _controller.requestAppointment(
+                            doctorId: selectedDoctorId,
+                            appointmentDate: dateStr,
+                            appointmentTime: selectedTimeSlot!,
+                            reasonForVisit: reasonCtrl.text,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          await _loadPortalData();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Appointment request submitted (Pending Nurse Review).',
+                                ),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDlgState(() => submitting = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  e.toString().replaceAll('Exception: ', ''),
+                                ),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: const Text('Submit Request'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _selectAlternativeSlot(
+    int appointmentId,
+    String date,
+    String time,
+  ) async {
+    try {
+      await _controller.selectSuggestedSlot(
+        appointmentId: appointmentId,
+        date: date,
+        time: time,
+      );
+      await _loadPortalData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Slot ($date at $time) submitted for final Nurse confirmation.',
+            ),
+            backgroundColor: Colors.indigo,
+          ),
+        );
+      }
+    } catch (e) {
+      await _loadPortalData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   Widget _buildAppointmentsTab(bool isMobile) {
     final upcomingCount = _appointments.where(_isUpcomingAppointment).length;
     final completedCount = _appointments
@@ -2087,6 +2368,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'My Appointments',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              ElevatedButton.icon(
+                onPressed: _showRequestAppointmentDialog,
+                icon: const Icon(Icons.add_circle_outline, size: 16),
+                label: const Text('Request Appointment'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           _buildFilterToolbar(
             isMobile: isMobile,
             searchHint: 'Search doctor or diagnosis...',
@@ -2566,13 +2862,95 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               child: Text(
                 'Rewards Consultation – Free'
                 '${rewardsType.isEmpty ? '' : ' • $rewardsType'}'
-                ' • $rewardsCoins coins redeemed'
+                ' • $rewardsCoins coins ${rewardsStatus.toUpperCase() == 'RESERVED' ? 'reserved' : 'redeemed'}'
                 '${rewardsStatus.isEmpty ? '' : ' • $rewardsStatus'}'
                 ' • Fee: ₹0',
                 style: TextStyle(
                   color: Colors.green.shade800,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+            ),
+          ],
+          if ((a['status'] ?? '').toString() == 'Pending Nurse Review') ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.amber.shade200),
+              ),
+              child: Text(
+                'Pending Nurse Review — Your requested slot is awaiting nurse confirmation.',
+                style: TextStyle(
+                  color: Colors.amber.shade900,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12.5,
+                ),
+              ),
+            ),
+          ],
+          if ((a['status'] ?? '').toString() == 'Awaiting Patient Selection') ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.indigo.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.indigo.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Awaiting Patient Selection',
+                    style: TextStyle(
+                      color: Colors.indigo.shade900,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Your requested slot was unavailable. Please select one of the suggested alternative slots:',
+                    style: TextStyle(
+                      color: Colors.indigo.shade800,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if ((a['suggested_slots'] as List? ?? []).isEmpty)
+                    const Text(
+                      'No alternative slots available. Please contact the clinic.',
+                      style: TextStyle(fontSize: 12, color: Colors.red),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: (a['suggested_slots'] as List).map((s) {
+                        final slotMap = Map<String, dynamic>.from(s as Map);
+                        final sDate = '${slotMap['date'] ?? ''}';
+                        final sTime = '${slotMap['time'] ?? ''}';
+                        return ElevatedButton.icon(
+                          onPressed: () => _selectAlternativeSlot(
+                            int.parse(a['id'].toString()),
+                            sDate,
+                            sTime,
+                          ),
+                          icon: const Icon(Icons.event_available, size: 15),
+                          label: Text('$sDate • $sTime'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.indigo.shade600,
+                            foregroundColor: Colors.white,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                ],
               ),
             ),
           ],
@@ -3644,6 +4022,21 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'My Appointments',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              ElevatedButton.icon(
+                onPressed: _showRequestAppointmentDialog,
+                icon: const Icon(Icons.add_circle_outline, size: 16),
+                label: const Text('Request Appointment'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           _buildFilterToolbar(
             isMobile: isMobile,
             searchHint: 'Search test or doctor...',
@@ -5948,9 +6341,9 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Confirm Reward Booking'),
+        title: const Text('Submit Reward Consultation Request'),
         content: Text(
-          'Confirm this appointment and redeem $requiredCoins reward coins?',
+          'Submit this appointment request for Nurse review and reserve $requiredCoins reward coins? Coins will only be deducted after Nurse confirmation.',
         ),
         actions: [
           TextButton(
@@ -5959,7 +6352,7 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Confirm & Book'),
+            child: const Text('Submit Request'),
           ),
         ],
       ),
@@ -5990,8 +6383,8 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
         SnackBar(
           content: Text(
             result['already_booked'] == true
-                ? 'Your consultation booking is confirmed. Your reward balance is up to date.'
-                : 'Consultation booked for ${appointment['appointment_date'] ?? DateFormat('dd MMM yyyy').format(appointmentDate)}. $requiredCoins coins redeemed.',
+                ? 'Your consultation request is already submitted. Your reward balance is up to date.'
+                : 'Consultation request submitted for ${appointment['appointment_date'] ?? DateFormat('dd MMM yyyy').format(appointmentDate)} (Pending Nurse Review). $requiredCoins coins reserved.',
           ),
         ),
       );
@@ -6172,7 +6565,7 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                   label: Text(
                     availableCoins < requiredCoins
                         ? 'Need $requiredCoins coins • Available $availableCoins'
-                        : 'Book consultation • $requiredCoins coins',
+                        : 'Request consultation • $requiredCoins coins',
                   ),
                 ),
               ),

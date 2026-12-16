@@ -20,7 +20,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy(); // Clean URL paths without hashes (#)
   try {
-    await dotenv.load(fileName: ".env");
+    await dotenv.load(fileName: kIsWeb ? "assets/.env" : ".env");
   } catch (_) {
     try {
       await dotenv.load(fileName: "assets/.env");

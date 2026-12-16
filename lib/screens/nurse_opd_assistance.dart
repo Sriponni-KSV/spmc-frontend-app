@@ -10,6 +10,7 @@ import '../controllers/appointment_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../controllers/admin_controller.dart';
 import '../utils/date_formatter.dart';
+import '../widgets/appointment_details_dialog.dart';
 import '../widgets/custom_dropdown_search.dart';
 import '../utils/discard_dialog_helper.dart';
 import '../utils/vitals_validator.dart';
@@ -35,6 +36,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
   late TabController _tabController;
 
   List<AppointmentModel> _appointments = [];
+  List<AppointmentModel> _pendingRequests = [];
   List<Map<String, dynamic>> _consultations = [];
   bool _isLoading = true;
   String? _error;
@@ -47,6 +49,7 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
     {'label': 'Triaged / Waiting', 'status': 'Checked-in'},
     {'label': 'In Consultation', 'status': 'In Consultation'},
     {'label': 'Completed', 'status': 'Completed'},
+    {'label': 'Requests', 'status': 'Pending Nurse Review'},
   ];
 
   @override
@@ -74,11 +77,21 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
       final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
       // Fetch today's appointments for the active-queue tabs
       final data = await _ctrl.fetchAdminAppointments(date: today);
+      // Fetch all appointments for Pending Nurse Review / Awaiting Patient Selection requests
+      final allApps = await _ctrl.fetchAdminAppointments();
       // Fetch ALL consultations (no date filter) so Completed tab shows history
       final consultationsData = await _ctrl.fetchConsultations();
       if (mounted)
         setState(() {
           _appointments = data.where(_isWalkIn).toList();
+          _pendingRequests = allApps
+              .where(
+                (a) =>
+                    a.status == 'Pending Nurse Review' ||
+                    a.status == 'Awaiting Patient Selection',
+              )
+              .toList()
+            ..sort(_newestFirst);
           _consultations = consultationsData;
           _isLoading = false;
         });
@@ -114,6 +127,16 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
 
   List<AppointmentModel> _forTab(int idx) {
     final status = _tabs[idx]['status']!;
+
+    if (idx == 4) {
+      final q = _search.toLowerCase().trim();
+      return _pendingRequests.where((a) {
+        if (q.isEmpty) return true;
+        return a.patientName.toLowerCase().contains(q) ||
+            a.doctorName.toLowerCase().contains(q) ||
+            (a.patientDisplayId ?? '').toLowerCase().contains(q);
+      }).toList();
+    }
 
     // Completed tab: build list from consultations (all dates, not date-filtered)
     if (idx == 3) {
@@ -572,7 +595,9 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        isCompleted
+                        (isCompleted ||
+                                app.status == 'Pending Nurse Review' ||
+                                app.status == 'Awaiting Patient Selection')
                             ? '${app.appointmentDate}  ${app.appointmentTime}'
                             : app.appointmentTime,
                         style: TextStyle(
@@ -658,7 +683,31 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
               runSpacing: 8,
               alignment: WrapAlignment.end,
               children: [
-                if (isConfirmed) ...[
+                if (app.status == 'Pending Nurse Review' ||
+                    app.status == 'Awaiting Patient Selection') ...[
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (_) => AppointmentDetailsDialog(
+                          appointment: app,
+                          editVitalsOnly: false,
+                          onRefresh: _load,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.visibility_outlined, size: 15),
+                    label: const Text('View'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _rejectPendingRequest(app),
+                    icon: const Icon(Icons.cancel_outlined, size: 15, color: Colors.red),
+                    label: const Text(
+                      'Cancel',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  ),
+                ] else if (isConfirmed) ...[
                   ElevatedButton.icon(
                     onPressed: () => _showCancelAppointmentDialog(app),
                     icon: const Icon(Icons.cancel_outlined, size: 15),
@@ -792,6 +841,416 @@ class _NurseOPDAssistanceScreenState extends State<NurseOPDAssistanceScreen>
           SnackBar(
             content: Text('${app.patientName} ${context.tr('patient_marked_waiting', fallback: 'marked as Waiting ✓')}'),
             backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Future<void> _checkRequestAvailability(AppointmentModel app) async {
+    try {
+      final res = await _ctrl.checkDoctorAvailability(
+        doctorId: app.doctorId,
+        doctorName: app.doctorName,
+        date: app.appointmentDate,
+        time: app.appointmentTime,
+        excludeAppointmentId: app.id,
+      );
+      if (!mounted) return;
+      final reqSlot = res['requested_slot'] as Map<String, dynamic>?;
+      final isAvail = reqSlot?['available'] == true;
+      final reason = (reqSlot?['reason'] ?? res['reason'] ?? '').toString();
+      final availSlots =
+          (res['available_slots'] as List?)?.map((e) => e.toString()).toList() ??
+          [];
+
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Doctor Availability — Dr. ${app.doctorName}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Requested: ${app.appointmentDate} at ${app.appointmentTime}'),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isAvail ? Colors.green.shade50 : Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isAvail ? 'Available' : 'Unavailable',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isAvail
+                            ? Colors.green.shade800
+                            : Colors.red.shade800,
+                      ),
+                    ),
+                    if (!isAvail && reason.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        reason,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.red.shade700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (!isAvail) ...[
+                const SizedBox(height: 12),
+                Text(
+                  availSlots.isNotEmpty
+                      ? 'Alternative available slots on ${app.appointmentDate}:'
+                      : 'No slots left on ${app.appointmentDate}. Click "Suggest Slots" to pick another date.',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+                if (availSlots.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: availSlots
+                        .take(16)
+                        .map(
+                          (s) => Chip(
+                            label: Text(s, style: const TextStyle(fontSize: 11)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+              ],
+            ],
+          ),
+          actions: [
+            if (isAvail && app.status == 'Pending Nurse Review')
+              ElevatedButton.icon(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await _confirmPendingRequest(app);
+                },
+                icon: const Icon(Icons.check_circle_outline, size: 15),
+                label: const Text('Confirm Slot'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green.shade600,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            if (!isAvail)
+              ElevatedButton.icon(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await _showSuggestAlternativesDialog(app);
+                },
+                icon: const Icon(Icons.schedule_send, size: 15),
+                label: const Text('Suggest Slots'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.indigo.shade600,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmPendingRequest(AppointmentModel app) async {
+    try {
+      await _ctrl.nurseReviewAppointment(
+        appointmentId: app.id!,
+        action: 'confirm',
+      );
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Confirmed ${app.patientName}\'s appointment.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showSuggestAlternativesDialog(AppointmentModel app) async {
+    DateTime pickedDate = DateTime.tryParse(app.appointmentDate) ?? DateTime.now().add(const Duration(days: 1));
+    List<String> daySlots = [];
+    bool loadingSlots = false;
+    final List<Map<String, String>> selectedAlternatives = List<Map<String, String>>.from(
+      app.suggestedSlots.map(
+        (s) => {'date': '${s['date'] ?? ''}', 'time': '${s['time'] ?? ''}'},
+      ),
+    );
+
+    bool initialized = false;
+
+    Future<void> loadSlotsForDate(
+      BuildContext dlgCtx,
+      StateSetter setDlgState,
+      DateTime d,
+    ) async {
+      if (!dlgCtx.mounted) return;
+      setDlgState(() => loadingSlots = true);
+      try {
+        final dStr = DateFormat('yyyy-MM-dd').format(d);
+        final res = await _ctrl.checkDoctorAvailability(
+          doctorId: app.doctorId,
+          doctorName: app.doctorName,
+          date: dStr,
+        );
+        if (!dlgCtx.mounted) return;
+        setDlgState(() {
+          daySlots =
+              (res['available_slots'] as List?)
+                  ?.map((e) => e.toString())
+                  .toList() ??
+              [];
+          loadingSlots = false;
+        });
+      } catch (_) {
+        if (!dlgCtx.mounted) return;
+        setDlgState(() {
+          daySlots = [];
+          loadingSlots = false;
+        });
+      }
+    }
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          if (!initialized) {
+            initialized = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              loadSlotsForDate(ctx, setDlgState, pickedDate);
+            });
+          }
+          final pickedDateStr = DateFormat('yyyy-MM-dd').format(pickedDate);
+
+          return AlertDialog(
+            title: Text('Suggest Alternative Slots — Dr. ${app.doctorName}'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Date: $pickedDateStr',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: ctx,
+                              initialDate: pickedDate,
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime.now().add(const Duration(days: 60)),
+                            );
+                            if (d != null) {
+                              setDlgState(() => pickedDate = d);
+                              await loadSlotsForDate(ctx, setDlgState, d);
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today, size: 16),
+                          label: const Text('Change Date'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (loadingSlots)
+                      const LinearProgressIndicator()
+                    else if (daySlots.isEmpty)
+                      const Text(
+                        'No available slots on this date.',
+                        style: TextStyle(color: Colors.grey),
+                      )
+                    else
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: daySlots.map((slot) {
+                          final alreadyAdded = selectedAlternatives.any(
+                            (s) => s['date'] == pickedDateStr && s['time'] == slot,
+                          );
+                          return FilterChip(
+                            label: Text(slot),
+                            selected: alreadyAdded,
+                            onSelected: (sel) {
+                              setDlgState(() {
+                                if (sel) {
+                                  selectedAlternatives.add({
+                                    'date': pickedDateStr,
+                                    'time': slot,
+                                  });
+                                } else {
+                                  selectedAlternatives.removeWhere(
+                                    (s) =>
+                                        s['date'] == pickedDateStr &&
+                                        s['time'] == slot,
+                                  );
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    if (selectedAlternatives.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Selected Alternatives to Send:',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: selectedAlternatives
+                            .map(
+                              (s) => Chip(
+                                label: Text('${s['date']} ${s['time']}'),
+                                onDeleted: () => setDlgState(
+                                  () => selectedAlternatives.remove(s),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: selectedAlternatives.isEmpty
+                    ? null
+                    : () async {
+                        try {
+                          await _ctrl.nurseReviewAppointment(
+                            appointmentId: app.id!,
+                            action: 'suggest_alternatives',
+                            suggestedSlots: selectedAlternatives,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          await _load();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Alternative slots sent to patient.'),
+                                backgroundColor: Colors.indigo,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(e.toString().replaceAll('Exception: ', '')),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: const Text('Send to Patient'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _rejectPendingRequest(AppointmentModel app) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reject Appointment Request'),
+        content: TextField(
+          controller: reasonCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Reason',
+            hintText: 'Optional reason for rejection',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _ctrl.nurseReviewAppointment(
+        appointmentId: app.id!,
+        action: 'reject',
+        reason: reasonCtrl.text.trim().isEmpty
+            ? 'Rejected by Nurse'
+            : reasonCtrl.text.trim(),
+      );
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Appointment request rejected and any reserved coins released.'),
+            backgroundColor: Colors.orange,
           ),
         );
       }

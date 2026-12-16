@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../controllers/notification_controller.dart';
+import '../core/routes/route_constants.dart';
+import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/modal_history_helper.dart';
 
@@ -460,8 +464,6 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
       ),
     );
 
-    if (widget.onNotificationTap == null) return cardContent;
-
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () {
@@ -473,10 +475,45 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
             widget.onNotificationsUpdated?.call(updated);
           });
         }
-        widget.onNotificationTap!(n);
+        if (widget.onNotificationTap != null) {
+          widget.onNotificationTap!(n);
+          return;
+        }
+        _navigateByNotification(n);
       },
       child: cardContent,
     );
+  }
+
+  void _navigateByNotification(Map<String, dynamic> n) {
+    if (!mounted) return;
+    final type = (n['type'] ?? '').toString().toUpperCase();
+    final title = (n['title'] ?? '').toString().toLowerCase();
+    final message = (n['message'] ?? '').toString().toLowerCase();
+    final isAppointment =
+        type.startsWith('APPOINTMENT') ||
+        title.contains('appointment') ||
+        title.contains('consultation') ||
+        title.contains('alternative slot') ||
+        message.contains('appointment') ||
+        message.contains('consultation');
+    if (!isAppointment) return;
+
+    final role =
+        (Provider.of<AuthProvider>(context, listen: false).user?.role ?? '')
+            .trim()
+            .toLowerCase();
+    if (role == 'nurse') {
+      context.go(AppRoutes.nurseAppointments);
+    } else if (role == 'doctor') {
+      context.go(AppRoutes.doctorAppointments);
+    } else if (role == 'admin' || role == 'super admin') {
+      context.go(AppRoutes.adminAppointments);
+    } else if (role == 'patient') {
+      context.go(AppRoutes.patientAppointments);
+    } else if (role == 'receptionist' || role == 'front desk') {
+      context.go(AppRoutes.receptionAppointments);
+    }
   }
 }
 
