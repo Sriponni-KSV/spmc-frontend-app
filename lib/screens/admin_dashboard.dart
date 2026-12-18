@@ -37,6 +37,7 @@ import '../controllers/nurse_shift_controller.dart';
 import 'icu_management_view.dart';
 import 'inventory_management_view.dart';
 import 'billing_management_view.dart';
+import 'insurance_management_screen.dart';
 import '../controllers/home_visit_controller.dart';
 import '../services/home_visit_service.dart';
 import '../models/home_visit_model.dart';
@@ -1332,6 +1333,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         if (user?.role == 'Admin' || user?.role == 'Super Admin') {
           return PayrollManagementView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 27:
+        if (user?.role == 'Admin' ||
+            user?.role == 'Super Admin' ||
+            user?.role == 'Supervisor') {
+          return const InsuranceManagementScreen();
         }
         return const AccessDeniedWidget();
 
@@ -3360,6 +3368,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         _safeGoRoute(AppRoutes.adminPayroll);
         break;
+      case 27:
+        _safeGoRoute(AppRoutes.adminInsurance);
+        break;
       default:
         _safeGoRoute(AppRoutes.adminDashboard);
         break;
@@ -4608,6 +4619,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Staff Management / Attendance Management';
       case 26:
         return 'Staff Management / Payroll Management';
+      case 27:
+        return 'Billing / Insurance & TPA';
       default:
         return 'Admin Dashboard';
     }

@@ -715,6 +715,13 @@ class AppRouter {
             child: AdminDashboardScreen(initialIndex: 26),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.adminInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('admin_dashboard'),
+            child: AdminDashboardScreen(initialIndex: 27),
+          ),
+        ),
 
         // --- Nurse Protected Routes ---
         GoRoute(
@@ -857,6 +864,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
             child: NurseDashboardScreen(initialIndex: 11),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.nurseInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(initialIndex: 12),
           ),
         ),
         GoRoute(
@@ -1134,6 +1148,13 @@ class AppRouter {
             child: DashboardScreen(initialIndex: 9),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.doctorInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('doctor_dashboard'),
+            child: DashboardScreen(initialIndex: 10),
+          ),
+        ),
 
         // --- Reception Protected Routes ---
         GoRoute(
@@ -1245,6 +1266,13 @@ class AppRouter {
             child: FrontDeskDashboardScreen(initialIndex: 7),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.frontDeskInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('reception_dashboard'),
+            child: FrontDeskDashboardScreen(initialIndex: 8),
+          ),
+        ),
 
         // --- Patient Portal Protected Routes ---
         GoRoute(
@@ -1280,6 +1308,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('patient_portal'),
             child: PatientPortalScreen(initialIndex: 4),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientWallet,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 6),
           ),
         ),
       ],

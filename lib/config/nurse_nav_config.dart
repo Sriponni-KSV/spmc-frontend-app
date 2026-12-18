@@ -30,6 +30,9 @@ class NurseNavConfig {
   /// Dashboard Overview (Visible)
   static const bool showDashboard = true;
 
+  /// Insurance & TPA Management (Hidden for now)
+  static const bool showInsuranceTpa = false;
+
   /// Patients Directory (Visible)
   static const bool showPatients = true;
 
@@ -115,6 +118,12 @@ class NurseNavConfig {
         icon: Icons.qr_code_scanner_outlined,
         label: 'Lab Samples',
         isVisible: showLabSampleBarcodes,
+      ),
+      const NurseNavItem(
+        index: 12,
+        icon: Icons.verified_user_outlined,
+        label: 'Insurance & TPA',
+        isVisible: showInsuranceTpa,
       ),
       const NurseNavItem(
         index: 9,

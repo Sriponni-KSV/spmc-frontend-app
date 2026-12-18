@@ -75,6 +75,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
 
   void _changePage(int index) {
     if (!mounted) return;
+    setState(() => _selectedIndex = index);
     switch (index) {
       case 0:
         context.go(AppRoutes.patientDashboard);
@@ -92,7 +93,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
         context.go(AppRoutes.patientProfile);
         break;
       case 6:
-        setState(() => _selectedIndex = 6);
+        context.go(AppRoutes.patientWallet);
         break;
       default:
         context.go(AppRoutes.patientDashboard);
@@ -718,7 +719,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
                 if (patientIdText.isNotEmpty)
                   Text(
-                    'SPMC Patient Portal â€¢ ID: $patientIdText',
+                    'SPMC Patient Portal • ID: $patientIdText',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppTheme.getTextSecondaryColor(context),
@@ -928,7 +929,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                           [
                                             if (age.isNotEmpty) '$age yrs',
                                             if (gender.isNotEmpty) gender,
-                                          ].join(' â€¢ '),
+                                          ].join(' • '),
                                         ),
                                       if (bloodGroup.isNotEmpty)
                                         _heroPill('Blood: $bloodGroup'),
@@ -972,7 +973,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                           [
                                             if (age.isNotEmpty) '$age yrs',
                                             if (gender.isNotEmpty) gender,
-                                          ].join(' â€¢ '),
+                                          ].join(' • '),
                                         ),
                                       if (bloodGroup.isNotEmpty)
                                         _heroPill('Blood: $bloodGroup'),
@@ -1122,7 +1123,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               final latestRxCard = _buildOverviewSectionCard(
                 title: 'Latest prescription',
                 subtitle: latestRx != null
-                    ? 'Dr. ${latestRx['doctor_name'] ?? 'Doctor'} â€¢ ${latestRx['source'] ?? 'OPD'}'
+                    ? 'Dr. ${latestRx['doctor_name'] ?? 'Doctor'} • ${latestRx['source'] ?? 'OPD'}'
                     : null,
                 actionLabel: 'View all',
                 onAction: () => _changePage(2),
@@ -1241,7 +1242,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            '$ward â€¢ Bed $bed',
+            '$ward • Bed $bed',
             style: const TextStyle(
               color: Color(0xFF0F172A),
               fontSize: 14,
@@ -1680,7 +1681,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '$dept â€¢ $dateStr at $timeStr',
+                  '$dept • $dateStr at $timeStr',
                   style: TextStyle(
                     color: AppTheme.getTextSecondaryColor(context),
                     fontSize: 12.5,
@@ -1729,7 +1730,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Dr. $doc â€¢ $source',
+                  'Dr. $doc • $source',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14.5,
@@ -1742,7 +1743,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 5),
           Text(
-            '${_formatDate(rx['prescribed_date'])} â€¢ ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' â€¢ $diagnosis' : ''}',
+            '${_formatDate(rx['prescribed_date'])} • ${items.length} medicine(s)${diagnosis.isNotEmpty ? ' • $diagnosis' : ''}',
             style: TextStyle(
               color: AppTheme.getTextSecondaryColor(context),
               fontSize: 12.5,
@@ -1849,7 +1850,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' â€¢ Dr. $doc' : ''}',
+                      'Ordered ${_formatDate(r['created_at'])}${doc.isNotEmpty ? ' • Dr. $doc' : ''}',
                       style: TextStyle(
                         color: AppTheme.getTextSecondaryColor(context),
                         fontSize: 12,
@@ -2362,7 +2363,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              '$timeStr${token != null ? ' â€¢ Token #$token' : ''} â€¢ $apptTypeLabel',
+                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptTypeLabel',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -2414,7 +2415,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Dr. $doc â€¢ $dept',
+                              'Dr. $doc • $dept',
                               style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.bold,
@@ -2423,7 +2424,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              '$timeStr${token != null ? ' â€¢ Token #$token' : ''} â€¢ $apptTypeLabel',
+                              '$timeStr${token != null ? ' • Token #$token' : ''} • $apptTypeLabel',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: AppTheme.getTextSecondaryColor(context),
@@ -2548,7 +2549,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            '$dateStr â€¢ $timeStr${token != null ? ' â€¢ Token #$token' : ''}',
+            '$dateStr • $timeStr${token != null ? ' • Token #$token' : ''}',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.getTextSecondaryColor(context),
@@ -2609,7 +2610,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             children: [
               Expanded(child: _buildVitalSummaryBox('Temperature', tempText)),
               const SizedBox(width: 10),
-              Expanded(child: _buildVitalSummaryBox('SpOâ‚‚', spo2Text)),
+              Expanded(child: _buildVitalSummaryBox('SpO₂', spo2Text)),
             ],
           ),
           if (a['sugar_level'] != null) ...[
@@ -3207,7 +3208,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      dept.isNotEmpty ? 'Dr. $doc â€¢ $dept' : 'Dr. $doc',
+                      dept.isNotEmpty ? 'Dr. $doc • $dept' : 'Dr. $doc',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -3345,7 +3346,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${entry['name'] ?? 'Medicine'}${freq.isNotEmpty ? ' â€¢ $freq' : ''}',
+            '${entry['name'] ?? 'Medicine'}${freq.isNotEmpty ? ' • $freq' : ''}',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.getTextSecondaryColor(context),
@@ -3417,7 +3418,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '$source $pharmacyStatus â€¢ Dr. $doc',
+                  '$source $pharmacyStatus • Dr. $doc',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -3882,7 +3883,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           : const Color(0xFFD97706),
       title: req['test_name']?.toString() ?? 'Lab Test',
       subtitle:
-          '${req['order_source'] ?? 'OPD'}${doctor.isNotEmpty ? ' â€¢ Dr. $doctor' : ''} â€¢ ${_formatDate(req['created_at'])}',
+          '${req['order_source'] ?? 'OPD'}${doctor.isNotEmpty ? ' • Dr. $doctor' : ''} • ${_formatDate(req['created_at'])}',
       badgeLabel: status,
       isSelected: isSelected,
       isMobile: isMobile,
@@ -3907,7 +3908,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       iconColor: AppTheme.primaryColor,
       title: title,
       subtitle:
-          '${docDoctor.isNotEmpty ? 'Dr. $docDoctor â€¢ ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
+          '${docDoctor.isNotEmpty ? 'Dr. $docDoctor • ' : ''}${_formatDate(doc['created_at'] ?? doc['uploaded_at'])}',
       badgeLabel: docType,
       isSelected: isSelected,
       isMobile: isMobile,
@@ -3930,7 +3931,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
       iconColor: AppTheme.primaryColor,
       title: '$ward Discharge Summary',
       subtitle:
-          'IPD â€¢ Bed ${s['bed_number'] ?? '--'} â€¢ Dr. ${s['doctor_name'] ?? '--'} â€¢ ${_formatDate(s['discharge_date'])}',
+          'IPD • Bed ${s['bed_number'] ?? '--'} • Dr. ${s['doctor_name'] ?? '--'} • ${_formatDate(s['discharge_date'])}',
       badgeLabel: 'Verified',
       isSelected: isSelected,
       isMobile: isMobile,
@@ -4027,7 +4028,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              'IPD â€¢ Bed ${data['bed_number'] ?? '--'} â€¢ Dr. ${data['doctor_name'] ?? '--'} â€¢ ${_formatDate(data['discharge_date'])}',
+              'IPD • Bed ${data['bed_number'] ?? '--'} • Dr. ${data['doctor_name'] ?? '--'} • ${_formatDate(data['discharge_date'])}',
               style: TextStyle(
                 fontSize: 12,
                 color: AppTheme.getTextSecondaryColor(context),
@@ -4165,7 +4166,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              '${(data['doctor_name'] ?? '').toString().isNotEmpty ? 'Dr. ${data['doctor_name']} â€¢ ' : ''}${_formatDate(data['created_at'] ?? data['uploaded_at'])}',
+              '${(data['doctor_name'] ?? '').toString().isNotEmpty ? 'Dr. ${data['doctor_name']} • ' : ''}${_formatDate(data['created_at'] ?? data['uploaded_at'])}',
               style: TextStyle(
                 fontSize: 12,
                 color: AppTheme.getTextSecondaryColor(context),
@@ -4263,7 +4264,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            '${data['order_source'] ?? 'OPD'}${(data['doctor_name'] ?? '').toString().isNotEmpty ? ' â€¢ Dr. ${data['doctor_name']}' : ''} â€¢ ${_formatDate(data['created_at'])}',
+            '${data['order_source'] ?? 'OPD'}${(data['doctor_name'] ?? '').toString().isNotEmpty ? ' • Dr. ${data['doctor_name']}' : ''} • ${_formatDate(data['created_at'])}',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.getTextSecondaryColor(context),
@@ -4706,7 +4707,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'SRI PONNI MEDICAL CENTRE â€” LAB REPORT',
+                            'SRI PONNI MEDICAL CENTRE — LAB REPORT',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 13.5,
@@ -4805,7 +4806,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
                                       'Analyzer: $machineName',
                                     if (attachmentUrl.isNotEmpty)
                                       'File: ${_isExternalReportUrl(attachmentUrl) ? _extractLabFileName(attachmentUrl, req) : attachmentUrl}',
-                                  ].join(' â€¢ '),
+                                  ].join(' • '),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: AppTheme.getTextSecondaryColor(ctx),
@@ -5094,7 +5095,7 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
     final ageGenderText = [
       if (ageStr.isNotEmpty) '$ageStr years',
       if (genderStr.isNotEmpty) genderStr,
-    ].join(' â€¢ ');
+    ].join(' • ');
 
     final emergencyName = [
       _patient['emergency_contact_name'],
@@ -6211,22 +6212,19 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
             ?.map((e) => Map<String, dynamic>.from(e as Map))
             .toList() ??
         [];
-    final currencyFmt = NumberFormat.currency(symbol: 'â‚¹', decimalDigits: 2);
+    final currencyFmt = NumberFormat.currency(symbol: '₹', decimalDigits: 2);
 
     return Column(
       children: [
-        Container(
-          color: Colors.white,
-          child: TabBar(
-            controller: _tabCtrl,
-            labelColor: Colors.green.shade800,
-            unselectedLabelColor: Colors.grey.shade600,
-            indicatorColor: Colors.green.shade700,
-            tabs: const [
-              Tab(text: 'Rewards'),
-              Tab(text: 'Pharmacy Purchases'),
-            ],
-          ),
+        TabBar(
+          controller: _tabCtrl,
+          labelColor: Colors.green.shade800,
+          unselectedLabelColor: Colors.grey.shade600,
+          indicatorColor: Colors.green.shade700,
+          tabs: const [
+            Tab(text: 'Rewards'),
+            Tab(text: 'Pharmacy Purchases'),
+          ],
         ),
         Expanded(
           child: TabBarView(
@@ -6506,7 +6504,7 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab>
                               color: isEarn ? Colors.green : Colors.orange,
                             ),
                             title: Text(
-                              '$type â€¢ ${tx['coins']} Coins (${currencyFmt.format(double.tryParse((tx['rupee_value'] ?? 0).toString()) ?? 0)})',
+                              '$type • ${tx['coins']} Coins (${currencyFmt.format(double.tryParse((tx['rupee_value'] ?? 0).toString()) ?? 0)})',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w600,
                               ),
