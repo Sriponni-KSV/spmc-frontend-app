@@ -387,6 +387,23 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
     final String title = n['title']?.toString() ?? 'Hospital Notification';
     final String message = n['message']?.toString() ?? '';
     final String formattedDate = _formatDate(n['created_at']?.toString());
+    final String rawType = (n['type'] ?? '').toString().toUpperCase();
+    final meta = n['metadata'] is Map ? n['metadata'] as Map : const {};
+    final String category = (meta['category'] ?? '').toString().isNotEmpty
+        ? meta['category'].toString()
+        : (rawType.startsWith('LAB_')
+            ? 'Laboratory'
+            : (rawType.startsWith('APPOINTMENT') ||
+                    rawType.startsWith('CONSULTATION') ||
+                    rawType == 'DOCTOR_CALLED' ||
+                    rawType == 'PRESCRIPTION_GENERATED'
+                ? 'Consultation'
+                : (rawType == 'WALLET_REWARD' ? 'Rewards' : 'General')));
+    final Color catColor = category == 'Laboratory'
+        ? Colors.purple.shade700
+        : (category == 'Consultation'
+            ? Colors.blue.shade700
+            : (category == 'Rewards' ? Colors.green.shade700 : Colors.grey.shade700));
 
     final cardContent = Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -441,9 +458,34 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                   ),
                 ],
                 const SizedBox(height: 5),
-                Text(
-                  formattedDate,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: catColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        category,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: catColor,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      formattedDate,
+                      style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                    ),
+                  ],
                 ),
               ],
             ),

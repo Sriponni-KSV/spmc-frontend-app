@@ -757,6 +757,14 @@ class _PatientPortalScreenState extends State<PatientPortalScreen> {
               final type = (n['type'] ?? '').toString().toUpperCase();
               if (type == 'WALLET_REWARD') {
                 _changePage(6);
+              } else if (type == 'PRESCRIPTION_GENERATED') {
+                _changePage(2);
+              } else if (type.startsWith('LAB_')) {
+                _changePage(3);
+              } else if (type.startsWith('APPOINTMENT') ||
+                  type.startsWith('CONSULTATION') ||
+                  type == 'DOCTOR_CALLED') {
+                _changePage(1);
               }
             },
           ),
