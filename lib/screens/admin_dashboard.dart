@@ -4,6 +4,7 @@ import 'nurse_shift_master_screen.dart';
 import 'regional_address_master_screen.dart';
 import 'attendance_management_view.dart';
 import 'payroll_management_view.dart';
+import 'pharmacy_rewards_unified_view.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1332,6 +1333,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         if (user?.role == 'Admin' || user?.role == 'Super Admin') {
           return PayrollManagementView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 27:
+        if (user?.role == 'Admin' || user?.role == 'Super Admin') {
+          return PharmacyRewardsUnifiedView(isMobile: isMobile);
         }
         return const AccessDeniedWidget();
 
@@ -3360,6 +3366,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         _safeGoRoute(AppRoutes.adminPayroll);
         break;
+      case 27:
+        _safeGoRoute(AppRoutes.adminMembershipRewards);
+        break;
       default:
         _safeGoRoute(AppRoutes.adminDashboard);
         break;
@@ -4608,6 +4617,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Staff Management / Attendance Management';
       case 26:
         return 'Staff Management / Payroll Management';
+      case 27:
+        return 'Membership & Rewards';
       default:
         return 'Admin Dashboard';
     }

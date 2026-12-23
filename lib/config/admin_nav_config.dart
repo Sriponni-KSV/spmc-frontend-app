@@ -640,6 +640,12 @@ class AdminNavConfig {
           icon: Icons.apartment_rounded,
           label: 'Department Master',
         ),
+      if (user?.role == 'Admin' || isSuperAdmin)
+        const AdminNavEntry(
+          index: 27,
+          icon: Icons.card_giftcard_rounded,
+          label: 'Membership & Rewards',
+        ),
       if (catalogChildren.isNotEmpty)
         AdminNavEntry(
           groupKey: 'catalog',

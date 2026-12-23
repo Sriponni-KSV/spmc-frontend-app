@@ -18,6 +18,8 @@ import '../models/home_visit_model.dart';
 import '../services/home_visit_service.dart';
 import 'home_visit_invoice_dialog.dart';
 import '../widgets/billing_receipt_dialog.dart';
+import '../widgets/hospital_coin_redemption_box.dart';
+import '../widgets/membership_discount_banner.dart';
 import '../widgets/pharmacy_loyalty_widgets.dart';
 import '../utils/receipt_printer.dart';
 import '../utils/app_notification.dart';
@@ -522,6 +524,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
   PatientModel? _qbSelectedPatient;
   List<Map<String, dynamic>> _qbSelectedItems = [];
   double _qbDiscount = 0.0;
+  double _qbMembershipDiscount = 0.0;
+  bool _qbAllowCoinStacking = true;
+  bool _qbApplyCoins = false;
+  int _qbCoinsToRedeem = 0;
+  double _qbCoinDiscount = 0.0;
   String _qbPaymentMode = 'Cash';
   final TextEditingController _qbDiscountController = TextEditingController(
     text: '0',
@@ -538,7 +545,8 @@ class _BillingManagementViewState extends State<BillingManagementView>
     for (var item in _qbSelectedItems) {
       subtotal += (item['unit_price'] as double) * (item['quantity'] as int);
     }
-    double netAmount = subtotal - _qbDiscount;
+    double netAmount =
+        subtotal - _qbDiscount - _qbMembershipDiscount - _qbCoinDiscount;
     if (netAmount < 0) netAmount = 0;
 
     return SingleChildScrollView(
@@ -707,6 +715,70 @@ class _BillingManagementViewState extends State<BillingManagementView>
                       ],
                     ),
                     const SizedBox(height: 12),
+                    MembershipDiscountBanner(
+                      patientId: _qbSelectedPatient?.id,
+                      department: _qbVisitType,
+                      subtotal: subtotal,
+                      items: _qbSelectedItems,
+                      onDiscountCalculated: ({
+                        required bool eligible,
+                        required double discountAmount,
+                        required double discountPct,
+                        required bool allowStackingWithCoins,
+                      }) {
+                        setState(() {
+                          _qbMembershipDiscount = discountAmount;
+                          _qbAllowCoinStacking = allowStackingWithCoins;
+                          if (!allowStackingWithCoins) {
+                            _qbApplyCoins = false;
+                            _qbCoinsToRedeem = 0;
+                            _qbCoinDiscount = 0.0;
+                          }
+                          final updatedNet =
+                              (subtotal -
+                                      _qbDiscount -
+                                      discountAmount -
+                                      _qbCoinDiscount)
+                                  .clamp(0.0, double.infinity);
+                          _qbPaidController.text = updatedNet.toStringAsFixed(
+                            2,
+                          );
+                        });
+                      },
+                    ),
+                    if (_qbAllowCoinStacking)
+                      HospitalCoinRedemptionBox(
+                        patientId: _qbSelectedPatient?.id,
+                        department: _qbVisitType,
+                        billAmount:
+                            (subtotal - _qbDiscount - _qbMembershipDiscount)
+                                .clamp(0.0, subtotal),
+                        items: _qbSelectedItems,
+                        applyCoins: _qbApplyCoins,
+                        coinsToRedeem: _qbCoinsToRedeem,
+                        onChanged: ({
+                          required bool apply,
+                          required int coins,
+                          required double discountRupees,
+                          required int coinsPerRupee,
+                        }) {
+                          setState(() {
+                            _qbApplyCoins = apply;
+                            _qbCoinsToRedeem = coins;
+                            _qbCoinDiscount = discountRupees;
+                            final updatedNet =
+                                (subtotal -
+                                        _qbDiscount -
+                                        _qbMembershipDiscount -
+                                        discountRupees)
+                                    .clamp(0.0, double.infinity);
+                            _qbPaidController.text = updatedNet.toStringAsFixed(
+                              2,
+                            );
+                          });
+                        },
+                      ),
+                    const SizedBox(height: 12),
                     _buildSummaryRow(
                       'Net Amount',
                       netAmount,
@@ -839,7 +911,10 @@ class _BillingManagementViewState extends State<BillingManagementView>
         consultationId: _qbConsultationId,
         labRequestIds: _qbLabRequestIds,
         items: _qbSelectedItems,
-        discount: _qbDiscount,
+        discount: _qbDiscount + _qbCoinDiscount,
+        coinsToRedeem: _qbApplyCoins && _qbCoinsToRedeem > 0
+            ? _qbCoinsToRedeem
+            : null,
         initialPayment: collected > 0
             ? {
                 'amount': collected,
@@ -865,6 +940,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
           _qbDoctorName = null;
           _qbSelectedItems = [];
           _qbDiscount = 0.0;
+          _qbMembershipDiscount = 0.0;
+          _qbAllowCoinStacking = true;
+          _qbApplyCoins = false;
+          _qbCoinsToRedeem = 0;
+          _qbCoinDiscount = 0.0;
           _qbDiscountController.text = '0';
           _qbPaidController.text = '0';
           _qbRefController.text = '';
@@ -2785,6 +2865,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
     int availableCoins = 0;
     int coinsPerRupee = 10;
     int cashbackCoinsToRedeem = 0;
+    double membershipDiscount = 0.0;
 
     showDialog(
       context: context,
@@ -2840,7 +2921,10 @@ class _BillingManagementViewState extends State<BillingManagementView>
                   (bi['quantity'] as int) * (bi['unit_price'] as double);
             }
             final double eligibleCashbackBill =
-                (subtotal - discount - loyaltySelection.totalLoyaltyDiscount)
+                (subtotal -
+                        discount -
+                        membershipDiscount -
+                        loyaltySelection.totalLoyaltyDiscount)
                     .clamp(0.0, subtotal);
             final int coinsAllowedByBill =
                 (eligibleCashbackBill * coinsPerRupee).floor();
@@ -2855,6 +2939,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                 : 0.0;
             final double totalDiscount =
                 discount +
+                membershipDiscount +
                 loyaltySelection.totalLoyaltyDiscount +
                 cashbackDiscount;
             double net = (subtotal - totalDiscount).clamp(0.0, double.infinity);
@@ -3241,6 +3326,38 @@ class _BillingManagementViewState extends State<BillingManagementView>
                         ],
                       ),
                       const Divider(height: 24),
+                      MembershipDiscountBanner(
+                        patientId: patientId,
+                        department: 'Pharmacy',
+                        subtotal: subtotal,
+                        items: billItems,
+                        onDiscountCalculated: ({
+                          required bool eligible,
+                          required double discountAmount,
+                          required double discountPct,
+                          required bool allowStackingWithCoins,
+                        }) {
+                          setDlgState(() {
+                            membershipDiscount = discountAmount;
+                            if (!allowStackingWithCoins) {
+                              applyCashback = false;
+                              cashbackCoinsToRedeem = 0;
+                            }
+                            final double updatedNet =
+                                (subtotal -
+                                        discount -
+                                        discountAmount -
+                                        loyaltySelection.totalLoyaltyDiscount -
+                                        (applyCashback
+                                            ? cashbackCoinsToRedeem /
+                                                  coinsPerRupee
+                                            : 0.0))
+                                    .clamp(0.0, double.infinity);
+                            paidCtrl.text = updatedNet.toStringAsFixed(2);
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 8),
 
                       // Payment Mode & Collection
                       const Text(
@@ -3294,7 +3411,6 @@ class _BillingManagementViewState extends State<BillingManagementView>
                           value: applyCashback,
                           onChanged:
                               cashbackRewardsEnabled &&
-                                  hasActiveMembership &&
                                   availableCashbackRupees > 0 &&
                                   maxCashbackCoins > 0
                               ? (value) {
@@ -3367,37 +3483,6 @@ class _BillingManagementViewState extends State<BillingManagementView>
                           },
                         ),
                       ],
-                      const SizedBox(height: 12),
-                      PharmacyLoyaltyBillingPanel(
-                        initialMobile: pres['patient_phone']?.toString(),
-                        items: billItems,
-                        manualDiscount: discount,
-                        onSelectionChanged: (sel) {
-                          setDlgState(() {
-                            loyaltySelection = sel;
-                            final eligibleBill =
-                                (subtotal - discount - sel.totalLoyaltyDiscount)
-                                    .clamp(0.0, subtotal);
-                            final maxCoins = math.min(
-                              availableCoins,
-                              (eligibleBill * coinsPerRupee).floor(),
-                            );
-                            final cashback = applyCashback
-                                ? cashbackCoinsToRedeem
-                                          .clamp(0, maxCoins)
-                                          .toInt() /
-                                      coinsPerRupee
-                                : 0.0;
-                            final updatedNet =
-                                (subtotal -
-                                        discount -
-                                        sel.totalLoyaltyDiscount -
-                                        cashback)
-                                    .clamp(0.0, double.infinity);
-                            paidCtrl.text = updatedNet.toStringAsFixed(2);
-                          });
-                        },
-                      ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
@@ -4104,83 +4189,34 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                 SizedBox(
                                   width: double.infinity,
                                   child: !isBilled
-                                      ? (isTestCompleted
-                                            ? ElevatedButton.icon(
-                                                style: ElevatedButton.styleFrom(
-                                                  backgroundColor:
-                                                      AppTheme.primaryColor,
-                                                  foregroundColor: Colors.white,
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 16,
-                                                        vertical: 11,
-                                                      ),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
-                                                  ),
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.receipt_long,
-                                                  size: 16,
-                                                ),
-                                                label: const Text(
-                                                  'Generate Lab Bill',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 13,
-                                                  ),
-                                                ),
-                                                onPressed: () =>
-                                                    _showGenerateLabBillDialog(
-                                                      req,
-                                                    ),
-                                              )
-                                            : Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 14,
-                                                      vertical: 10,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(
-                                                    0xFFF8FAFC,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                  border: Border.all(
-                                                    color: const Color(
-                                                      0xFFE2E8F0,
-                                                    ),
-                                                  ),
-                                                ),
-                                                child: const Row(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  children: [
-                                                    Icon(
-                                                      Icons
-                                                          .hourglass_top_rounded,
-                                                      size: 15,
-                                                      color: Color(0xFFB45309),
-                                                    ),
-                                                    SizedBox(width: 6),
-                                                    Text(
-                                                      'Awaiting Test Completion',
-                                                      style: TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        fontSize: 12.5,
-                                                        color: Color(
-                                                          0xFF64748B,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ))
+                                      ? ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppTheme.primaryColor,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 11,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.receipt_long,
+                                            size: 16,
+                                          ),
+                                          label: const Text(
+                                            'Generate Lab Bill',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          onPressed: () =>
+                                              _showGenerateLabBillDialog(req),
+                                        )
                                       : ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: isPaid
@@ -4238,75 +4274,35 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   mainAxisAlignment: MainAxisAlignment.end,
                                   children: [
                                     if (!isBilled)
-                                      (isTestCompleted
-                                          ? ElevatedButton.icon(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor:
-                                                    AppTheme.primaryColor,
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 18,
-                                                      vertical: 10,
-                                                    ),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                              ),
-                                              icon: const Icon(
-                                                Icons.receipt_long,
-                                                size: 16,
-                                              ),
-                                              label: const Text(
-                                                'Generate Lab Bill',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                              onPressed: () =>
-                                                  _showGenerateLabBillDialog(
-                                                    req,
-                                                  ),
-                                            )
-                                          : Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 14,
-                                                    vertical: 8,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFF8FAFC),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: const Color(
-                                                    0xFFE2E8F0,
-                                                  ),
-                                                ),
-                                              ),
-                                              child: const Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    Icons.hourglass_top_rounded,
-                                                    size: 15,
-                                                    color: Color(0xFFB45309),
-                                                  ),
-                                                  SizedBox(width: 6),
-                                                  Text(
-                                                    'Awaiting Test Completion',
-                                                    style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      fontSize: 12,
-                                                      color: Color(0xFF64748B),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ))
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              AppTheme.primaryColor,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                            vertical: 10,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.receipt_long,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Generate Lab Bill',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        onPressed: () =>
+                                            _showGenerateLabBillDialog(req),
+                                      )
                                     else
                                       ElevatedButton.icon(
                                         style: ElevatedButton.styleFrom(
@@ -4405,6 +4401,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
     String payMode = 'Cash';
     final TextEditingController discountCtrl = TextEditingController(text: '0');
     final TextEditingController paidCtrl = TextEditingController();
+    bool applyCoins = false;
+    int coinsToRedeem = 0;
+    double coinDiscount = 0.0;
+    double memDiscount = 0.0;
+    bool allowCoinStacking = true;
     bool isSubmitting = false;
 
     showDialog(
@@ -4670,6 +4671,67 @@ class _BillingManagementViewState extends State<BillingManagementView>
                         ],
                       ),
                       const Divider(height: 24),
+                      MembershipDiscountBanner(
+                        patientId: patientId,
+                        department: 'Lab',
+                        subtotal: subtotal,
+                        items: billItems,
+                        onDiscountCalculated: ({
+                          required bool eligible,
+                          required double discountAmount,
+                          required double discountPct,
+                          required bool allowStackingWithCoins,
+                        }) {
+                          setDlgState(() {
+                            memDiscount = discountAmount;
+                            allowCoinStacking = allowStackingWithCoins;
+                            if (!allowStackingWithCoins) {
+                              applyCoins = false;
+                              coinsToRedeem = 0;
+                              coinDiscount = 0.0;
+                            }
+                            final updatedNet =
+                                (subtotal -
+                                        discount -
+                                        discountAmount -
+                                        coinDiscount)
+                                    .clamp(0.0, double.infinity);
+                            paidCtrl.text = updatedNet.toStringAsFixed(2);
+                          });
+                        },
+                      ),
+                      if (allowCoinStacking)
+                        HospitalCoinRedemptionBox(
+                          patientId: patientId,
+                          department: 'Lab',
+                          billAmount: (subtotal - discount - memDiscount).clamp(
+                            0.0,
+                            subtotal,
+                          ),
+                          items: billItems,
+                          applyCoins: applyCoins,
+                          coinsToRedeem: coinsToRedeem,
+                          onChanged: ({
+                            required bool apply,
+                            required int coins,
+                            required double discountRupees,
+                            required int coinsPerRupee,
+                          }) {
+                            setDlgState(() {
+                              applyCoins = apply;
+                              coinsToRedeem = coins;
+                              coinDiscount = discountRupees;
+                              final updatedNet =
+                                  (subtotal -
+                                          discount -
+                                          memDiscount -
+                                          discountRupees)
+                                      .clamp(0.0, double.infinity);
+                              paidCtrl.text = updatedNet.toStringAsFixed(2);
+                            });
+                          },
+                        ),
+                      const SizedBox(height: 10),
 
                       // Payment Mode & Collection
                       const Text(
@@ -4783,7 +4845,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                           doctorName: req['doctor_name']
                                               ?.toString(),
                                           items: billItems,
-                                          discount: discount,
+                                          discount: discount + coinDiscount,
+                                          coinsToRedeem:
+                                              applyCoins && coinsToRedeem > 0
+                                              ? coinsToRedeem
+                                              : null,
                                           initialPayment: collected > 0
                                               ? {
                                                   'amount': collected,
@@ -4893,7 +4959,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     ],
                                     doctorName: req['doctor_name']?.toString(),
                                     items: billItems,
-                                    discount: discount,
+                                    discount: discount + coinDiscount,
+                                    coinsToRedeem:
+                                        applyCoins && coinsToRedeem > 0
+                                        ? coinsToRedeem
+                                        : null,
                                     initialPayment: collected > 0
                                         ? {
                                             'amount': collected,
@@ -4964,6 +5034,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
     int availableCoins = 0;
     int coinsPerRupee = 10;
     int cashbackCoinsToRedeem = 0;
+    double walkInMemDiscount = 0.0;
 
     showDialog(
       context: context,
@@ -5027,7 +5098,10 @@ class _BillingManagementViewState extends State<BillingManagementView>
 
             final discount = double.tryParse(discountCtrl.text.trim()) ?? 0.0;
             final double eligibleCashbackBill =
-                (subtotal - discount - loyaltySelection.totalLoyaltyDiscount)
+                (subtotal -
+                        discount -
+                        walkInMemDiscount -
+                        loyaltySelection.totalLoyaltyDiscount)
                     .clamp(0.0, subtotal);
             final int coinsAllowedByBill =
                 (eligibleCashbackBill * coinsPerRupee).floor();
@@ -5042,6 +5116,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                 : 0.0;
             final totalDiscount =
                 discount +
+                walkInMemDiscount +
                 loyaltySelection.totalLoyaltyDiscount +
                 cashbackDiscount;
             final net = (subtotal - totalDiscount).clamp(0.0, double.infinity);
@@ -5346,40 +5421,25 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     _buildLabel('Payment Mode'),
-                                    DropdownButtonFormField<String>(
+                                    CustomDropdownSearch(
+                                      label: '',
+                                      hint: 'Select Payment Mode',
                                       value: payMode,
-                                      decoration: InputDecoration(
-                                        fillColor: const Color(0xFFF1F5F9),
-                                        filled: true,
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 8,
-                                            ),
-                                      ),
-                                      items:
-                                          [
-                                                'Cash',
-                                                'UPI / QR',
-                                                'Card',
-                                                'Bank Transfer',
-                                              ]
-                                              .map(
-                                                (m) => DropdownMenuItem(
-                                                  value: m,
-                                                  child: Text(m),
-                                                ),
-                                              )
-                                              .toList(),
+                                      dropdownItems: const [
+                                        'Cash',
+                                        'UPI / QR',
+                                        'Card',
+                                        'Bank Transfer',
+                                      ],
+                                      height: 46,
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      borderColor: Colors.transparent,
+                                      focusedBorderColor: AppTheme.primaryColor,
+                                      popupBgColor: Colors.white,
                                       onChanged: (val) {
-                                        if (val != null)
+                                        if (val != null) {
                                           setDlgState(() => payMode = val);
+                                        }
                                       },
                                     ),
                                   ],
@@ -5417,6 +5477,39 @@ class _BillingManagementViewState extends State<BillingManagementView>
                           ),
                           const SizedBox(height: 12),
                           if (selectedPatient != null) ...[
+                            MembershipDiscountBanner(
+                              patientId: selectedPatient!.id,
+                              department: 'Pharmacy',
+                              subtotal: subtotal,
+                              items: items,
+                              onDiscountCalculated: ({
+                                required bool eligible,
+                                required double discountAmount,
+                                required double discountPct,
+                                required bool allowStackingWithCoins,
+                              }) {
+                                setDlgState(() {
+                                  walkInMemDiscount = discountAmount;
+                                  if (!allowStackingWithCoins) {
+                                    applyCashback = false;
+                                    cashbackCoinsToRedeem = 0;
+                                  }
+                                  final updatedNet =
+                                      (subtotal -
+                                              discount -
+                                              discountAmount -
+                                              loyaltySelection
+                                                  .totalLoyaltyDiscount -
+                                              (applyCashback
+                                                  ? cashbackCoinsToRedeem /
+                                                        coinsPerRupee
+                                                  : 0.0))
+                                          .clamp(0.0, double.infinity);
+                                  paidCtrl.text = updatedNet.toStringAsFixed(2);
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 8),
                             Container(
                               margin: const EdgeInsets.only(bottom: 12),
                               padding: const EdgeInsets.all(12),
@@ -5442,7 +5535,6 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                 value: applyCashback,
                                 onChanged:
                                     cashbackRewardsEnabled &&
-                                        hasActiveMembership &&
                                         availableCashbackRupees > 0 &&
                                         maxCashbackCoins > 0
                                     ? (val) {
@@ -5526,38 +5618,6 @@ class _BillingManagementViewState extends State<BillingManagementView>
                               ),
                             ],
                           ],
-                          PharmacyLoyaltyBillingPanel(
-                            initialMobile: selectedPatient?.phone,
-                            items: items,
-                            manualDiscount: discount,
-                            onSelectionChanged: (sel) {
-                              setDlgState(() {
-                                loyaltySelection = sel;
-                                final eligibleBill =
-                                    (subtotal -
-                                            discount -
-                                            sel.totalLoyaltyDiscount)
-                                        .clamp(0.0, subtotal);
-                                final maxCoins = math.min(
-                                  availableCoins,
-                                  (eligibleBill * coinsPerRupee).floor(),
-                                );
-                                final cashback = applyCashback
-                                    ? cashbackCoinsToRedeem
-                                              .clamp(0, maxCoins)
-                                              .toInt() /
-                                          coinsPerRupee
-                                    : 0.0;
-                                final updatedNet =
-                                    (subtotal -
-                                            discount -
-                                            sel.totalLoyaltyDiscount -
-                                            cashback)
-                                        .clamp(0.0, double.infinity);
-                                paidCtrl.text = updatedNet.toStringAsFixed(2);
-                              });
-                            },
-                          ),
                         ],
                       ],
                     ),
@@ -5796,6 +5856,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
     final TextEditingController paidCtrl = TextEditingController();
     String payMode = 'Cash';
     bool isSubmitting = false;
+    bool applyCoins = false;
+    int coinsToRedeem = 0;
+    double coinDiscount = 0.0;
+    double memDiscount = 0.0;
+    bool allowCoinStacking = true;
 
     showDialog(
       context: context,
@@ -5809,7 +5874,8 @@ class _BillingManagementViewState extends State<BillingManagementView>
                   (it['unit_price'] as double) * (it['quantity'] as int);
             }
             final discount = double.tryParse(discountCtrl.text.trim()) ?? 0.0;
-            final net = (subtotal - discount).clamp(0.0, double.infinity);
+            final net = (subtotal - discount - memDiscount - coinDiscount)
+                .clamp(0.0, double.infinity);
             if (paidCtrl.text.isEmpty) paidCtrl.text = net.toStringAsFixed(0);
 
             final bool isMobileDialog = MediaQuery.of(ctx).size.width < 620;
@@ -5994,40 +6060,25 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     _buildLabel('Payment Mode'),
-                                    DropdownButtonFormField<String>(
+                                    CustomDropdownSearch(
+                                      label: '',
+                                      hint: 'Select Payment Mode',
                                       value: payMode,
-                                      decoration: InputDecoration(
-                                        fillColor: const Color(0xFFF1F5F9),
-                                        filled: true,
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 8,
-                                            ),
-                                      ),
-                                      items:
-                                          [
-                                                'Cash',
-                                                'UPI / QR',
-                                                'Card',
-                                                'Bank Transfer',
-                                              ]
-                                              .map(
-                                                (m) => DropdownMenuItem(
-                                                  value: m,
-                                                  child: Text(m),
-                                                ),
-                                              )
-                                              .toList(),
+                                      dropdownItems: const [
+                                        'Cash',
+                                        'UPI / QR',
+                                        'Card',
+                                        'Bank Transfer',
+                                      ],
+                                      height: 46,
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      borderColor: Colors.transparent,
+                                      focusedBorderColor: AppTheme.primaryColor,
+                                      popupBgColor: Colors.white,
                                       onChanged: (val) {
-                                        if (val != null)
+                                        if (val != null) {
                                           setDlgState(() => payMode = val);
+                                        }
                                       },
                                     ),
                                   ],
@@ -6063,6 +6114,64 @@ class _BillingManagementViewState extends State<BillingManagementView>
                               ),
                             ],
                           ),
+                          MembershipDiscountBanner(
+                            patientId: selectedPatient?.id,
+                            department: 'Lab',
+                            subtotal: subtotal,
+                            items: items,
+                            onDiscountCalculated: ({
+                              required bool eligible,
+                              required double discountAmount,
+                              required double discountPct,
+                              required bool allowStackingWithCoins,
+                            }) {
+                              setDlgState(() {
+                                memDiscount = discountAmount;
+                                allowCoinStacking = allowStackingWithCoins;
+                                if (!allowStackingWithCoins) {
+                                  applyCoins = false;
+                                  coinsToRedeem = 0;
+                                  coinDiscount = 0.0;
+                                }
+                                final updatedNet =
+                                    (subtotal -
+                                            discount -
+                                            discountAmount -
+                                            coinDiscount)
+                                        .clamp(0.0, double.infinity);
+                                paidCtrl.text = updatedNet.toStringAsFixed(2);
+                              });
+                            },
+                          ),
+                          if (allowCoinStacking)
+                            HospitalCoinRedemptionBox(
+                              patientId: selectedPatient?.id,
+                              department: 'Lab',
+                              billAmount: (subtotal - discount - memDiscount)
+                                  .clamp(0.0, subtotal),
+                              items: items,
+                              applyCoins: applyCoins,
+                              coinsToRedeem: coinsToRedeem,
+                              onChanged: ({
+                                required bool apply,
+                                required int coins,
+                                required double discountRupees,
+                                required int coinsPerRupee,
+                              }) {
+                                setDlgState(() {
+                                  applyCoins = apply;
+                                  coinsToRedeem = coins;
+                                  coinDiscount = discountRupees;
+                                  final updatedNet =
+                                      (subtotal -
+                                              discount -
+                                              memDiscount -
+                                              discountRupees)
+                                          .clamp(0.0, double.infinity);
+                                  paidCtrl.text = updatedNet.toStringAsFixed(2);
+                                });
+                              },
+                            ),
                         ],
                       ],
                     ),
@@ -6114,7 +6223,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                             patientId: selectedPatient!.id!,
                                             admissionType: 'Lab',
                                             items: items,
-                                            discount: discount,
+                                            discount: discount + coinDiscount,
+                                            coinsToRedeem:
+                                                applyCoins && coinsToRedeem > 0
+                                                ? coinsToRedeem
+                                                : null,
                                             initialPayment: collected > 0
                                                 ? {
                                                     'amount': collected,
@@ -6227,7 +6340,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                           patientId: selectedPatient!.id!,
                                           admissionType: 'Lab',
                                           items: items,
-                                          discount: discount,
+                                          discount: discount + coinDiscount,
+                                          coinsToRedeem:
+                                              applyCoins && coinsToRedeem > 0
+                                              ? coinsToRedeem
+                                              : null,
                                           initialPayment: collected > 0
                                               ? {
                                                   'amount': collected,

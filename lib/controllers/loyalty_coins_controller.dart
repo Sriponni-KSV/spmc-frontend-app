@@ -33,17 +33,89 @@ class LoyaltyCoinsController {
     required int patientId,
     required int coinsToRedeem,
     required double billAmount,
+    String? department,
+    String? admissionType,
+    List<Map<String, dynamic>>? items,
   }) async {
     final resp = await ApiService.post('$_base/redeem/preview', {
       'patient_id': patientId,
       'coins_to_redeem': coinsToRedeem,
       'bill_amount': billAmount,
+      if (department != null) 'department': department,
+      if (admissionType != null) 'admission_type': admissionType,
+      if (items != null) 'items': items,
     });
     final body = jsonDecode(resp.body);
     if (resp.statusCode < 200 ||
         resp.statusCode >= 300 ||
         body['success'] != true) {
       throw Exception(body['message'] ?? 'Failed to preview redemption');
+    }
+    return Map<String, dynamic>.from(body['data'] ?? {});
+  }
+
+  Future<Map<String, dynamic>> fetchHospitalRedemptionInfo(
+    int patientId,
+  ) async {
+    final resp = await ApiService.get(
+      '$_base/hospital-redemption/info/$patientId',
+    );
+    final body = jsonDecode(resp.body);
+    if (resp.statusCode < 200 ||
+        resp.statusCode >= 300 ||
+        body['success'] != true) {
+      throw Exception(
+        body['message'] ?? 'Failed to fetch hospital redemption info',
+      );
+    }
+    return Map<String, dynamic>.from(body['data'] ?? {});
+  }
+
+  Future<Map<String, dynamic>> fetchDepartmentReports() async {
+    final resp = await ApiService.get('$_base/reports/departments');
+    final body = jsonDecode(resp.body);
+    if (resp.statusCode < 200 ||
+        resp.statusCode >= 300 ||
+        body['success'] != true) {
+      throw Exception(
+        body['message'] ?? 'Failed to fetch department reports',
+      );
+    }
+    return Map<String, dynamic>.from(body['data'] ?? {});
+  }
+
+  Future<Map<String, dynamic>> previewMembershipDiscount({
+    required int patientId,
+    required String department,
+    required double subtotal,
+    List<Map<String, dynamic>>? items,
+  }) async {
+    final resp = await ApiService.post('$_base/membership-discount/preview', {
+      'patient_id': patientId,
+      'department': department,
+      'subtotal': subtotal,
+      if (items != null) 'items': items,
+    });
+    final body = jsonDecode(resp.body);
+    if (resp.statusCode < 200 ||
+        resp.statusCode >= 300 ||
+        body['success'] != true) {
+      throw Exception(
+        body['message'] ?? 'Failed to preview membership discount',
+      );
+    }
+    return Map<String, dynamic>.from(body['data'] ?? {});
+  }
+
+  Future<Map<String, dynamic>> fetchMembershipDiscountReport() async {
+    final resp = await ApiService.get('$_base/membership-discount/report');
+    final body = jsonDecode(resp.body);
+    if (resp.statusCode < 200 ||
+        resp.statusCode >= 300 ||
+        body['success'] != true) {
+      throw Exception(
+        body['message'] ?? 'Failed to fetch membership discount report',
+      );
     }
     return Map<String, dynamic>.from(body['data'] ?? {});
   }

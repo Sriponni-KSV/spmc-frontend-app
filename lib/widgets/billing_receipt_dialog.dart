@@ -5,6 +5,7 @@ import '../utils/receipt_printer.dart';
 import '../utils/modal_history_helper.dart';
 import '../controllers/billing_controller.dart';
 import '../controllers/loyalty_coins_controller.dart';
+import 'hospital_coin_redemption_box.dart';
 
 /// Professional, reusable dialog for displaying an official itemized hospital receipt
 /// with hospital branding & logo, detailed clinical demographics, itemized particulars,
@@ -56,6 +57,8 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
   final TextEditingController _discountPercentCtrl = TextEditingController(text: '0');
   bool _isSubmittingPayment = false;
   bool _applyCashback = false;
+  int _coinsToRedeem = 0;
+  double _coinDiscountRupees = 0.0;
   int _availableCoins = 0;
   double _availableCashbackRupees = 0.0;
   int _coinsPerRupee = 10;
@@ -143,8 +146,8 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
     final double paid = double.tryParse(inv['paid_amount']?.toString() ?? '0') ?? 0.0;
     final double discAmt = total * (pct / 100.0);
     final double remainingBeforeCb = (total - discAmt - paid).clamp(0.0, double.infinity);
-    final double cashbackDisc = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
-    final int coinsToRedeem = _applyCashback ? (cashbackDisc * _coinsPerRupee).floor() : 0;
+    final double cashbackDisc = _applyCashback ? _coinDiscountRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+    final int coinsToRedeem = _applyCashback ? _coinsToRedeem : 0;
 
     if (amt <= 0 && !(_applyCashback && cashbackDisc >= remainingBeforeCb && remainingBeforeCb > 0)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -755,6 +758,35 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                       const SizedBox(height: 4),
                       _buildSummaryRow('Discount Allowed', discount, color: AppTheme.dangerColor, prefix: '- '),
                     ],
+                    if ((double.tryParse((inv['membership_discount_amount'] ?? 0).toString()) ?? 0) > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Membership Discount (${inv['membership_discount_pct'] ?? 0}%)',
+                            style: const TextStyle(fontSize: 12.5, color: Color(0xFF0F766E)),
+                          ),
+                          Text(
+                            '- ₹${(double.tryParse((inv['membership_discount_amount'] ?? 0).toString()) ?? 0).toStringAsFixed(2)}',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if ((int.tryParse((inv['loyalty_coins_to_redeem'] ?? 0).toString()) ?? 0) > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Reward Coins Redeemed', style: TextStyle(fontSize: 12.5, color: Color(0xFF0F766E))),
+                          Text(
+                            '${inv['loyalty_coins_to_redeem']} Coins',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
+                          ),
+                        ],
+                      ),
+                    ],
                     const Divider(height: 12, thickness: 1, color: Color(0xFFCBD5E1)),
                     _buildSummaryRow('Net Payable Amount', netAmount, isBold: true, color: AppTheme.primaryColor),
                     const SizedBox(height: 4),
@@ -901,64 +933,42 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    if ((inv['admission_type'] ?? '') == 'Pharmacy') ...[
+                    if ((int.tryParse((inv['loyalty_coins_to_redeem'] ?? 0).toString()) ?? 0) == 0) ...[
                       Builder(
                         builder: (_) {
                           final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
                           final double discAmt = totalAmount * (pct / 100.0);
                           final double remainingBeforeCb = (totalAmount - discAmt - paidAmount).clamp(0.0, double.infinity);
-                          final double cashbackDisc = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
-                          final int coinsToRedeem = _applyCashback ? (cashbackDisc * _coinsPerRupee).floor() : 0;
-                          final double finalCollect = (remainingBeforeCb - cashbackDisc).clamp(0.0, double.infinity);
-
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: _availableCashbackRupees > 0 ? Colors.green.shade50 : Colors.grey.shade100,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: _availableCashbackRupees > 0 ? Colors.green.shade200 : Colors.grey.shade300,
-                              ),
-                            ),
-                            child: CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              activeColor: Colors.green.shade700,
-                              value: _applyCashback,
-                              onChanged: _availableCashbackRupees > 0
-                                  ? (val) {
-                                      setState(() {
-                                        _applyCashback = val ?? false;
-                                        final double nextCb = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
-                                        final double nextCollect = (remainingBeforeCb - nextCb).clamp(0.0, double.infinity);
-                                        _collectAmtCtrl.text = nextCollect.toStringAsFixed(0);
-                                      });
-                                    }
-                                  : null,
-                              title: Text(
-                                'Apply Cashback (Available: $_availableCoins Coins = ₹${_availableCashbackRupees.toStringAsFixed(2)})',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: _availableCashbackRupees > 0 ? Colors.green.shade900 : Colors.grey.shade700,
-                                ),
-                              ),
-                              subtitle: Text(
-                                _availableCashbackRupees <= 0
-                                    ? 'No reward coins available for this patient (10 Coins = ₹1).'
-                                    : (_applyCashback
-                                        ? 'Cashback Discount: -₹${cashbackDisc.toStringAsFixed(2)} ($coinsToRedeem Coins) • Amount to Collect: ₹${finalCollect.toStringAsFixed(2)}'
-                                        : 'Skip cashback to collect full balance (₹${remainingBeforeCb.toStringAsFixed(2)})'),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: _availableCashbackRupees > 0 ? Colors.green.shade800 : Colors.grey.shade600,
-                                ),
-                              ),
-                            ),
+                          final ptId = int.tryParse((inv['patient_id'] ?? '').toString());
+                          final itemsList = (inv['items'] as List? ?? [])
+                              .map((e) => Map<String, dynamic>.from(e as Map))
+                              .toList();
+                          return HospitalCoinRedemptionBox(
+                            patientId: ptId,
+                            department: (inv['admission_type'] ?? 'OP').toString(),
+                            billAmount: remainingBeforeCb,
+                            items: itemsList,
+                            applyCoins: _applyCashback,
+                            coinsToRedeem: _coinsToRedeem,
+                            onChanged: ({
+                              required bool apply,
+                              required int coins,
+                              required double discountRupees,
+                              required int coinsPerRupee,
+                            }) {
+                              setState(() {
+                                _applyCashback = apply;
+                                _coinsToRedeem = coins;
+                                _coinDiscountRupees = discountRupees;
+                                _coinsPerRupee = coinsPerRupee;
+                                final double nextCollect = (remainingBeforeCb - discountRupees).clamp(0.0, double.infinity);
+                                _collectAmtCtrl.text = nextCollect.toStringAsFixed(2);
+                              });
+                            },
                           );
                         },
                       ),
+                      const SizedBox(height: 10),
                     ],
                     _buildLabel('Payment Mode'),
                     Wrap(

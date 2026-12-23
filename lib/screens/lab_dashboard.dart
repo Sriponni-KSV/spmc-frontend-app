@@ -177,6 +177,14 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     }
   }
 
+  bool _isLabPaymentCleared(Map<String, dynamic> req) {
+    if (req['admission_id'] != null && req['invoice_id'] == null) {
+      return true;
+    }
+    return (req['payment_status'] ?? '').toString().trim().toLowerCase() ==
+        'paid';
+  }
+
   Future<void> _updateStatus(int id, String status) async {
     final user = Provider.of<AuthProvider>(context, listen: false).user;
     try {
@@ -1178,6 +1186,55 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
 
                               Widget buildActionBtn({bool compact = false}) {
                                 final status = req['status'];
+                                final isPaid = _isLabPaymentCleared(req);
+                                if (!isPaid &&
+                                    (status == 'Pending' ||
+                                        status == 'Sample Collected')) {
+                                  return OutlinedButton(
+                                    onPressed: () {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Payment required: Please complete the Lab bill payment before performing this test.',
+                                          ),
+                                          backgroundColor: Colors.orange,
+                                        ),
+                                      );
+                                    },
+                                    style: OutlinedButton.styleFrom(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: compact ? 10 : 12,
+                                        vertical: 0,
+                                      ),
+                                      minimumSize: Size(
+                                        compact ? 0 : 88,
+                                        compact ? 32 : 34,
+                                      ),
+                                      maximumSize: Size(
+                                        150,
+                                        compact ? 32 : 34,
+                                      ),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      side: const BorderSide(
+                                        color: Color(0xFFF59E0B),
+                                      ),
+                                      foregroundColor: const Color(0xFFB45309),
+                                    ),
+                                    child: const Text(
+                                      'Payment Pending',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  );
+                                }
                                 final label = status == 'Pending'
                                     ? 'Collect Sample'
                                     : status == 'Sample Collected'
@@ -2222,6 +2279,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
       ),
     );
 
+    final bool isPaidForTest = _isLabPaymentCleared(req);
     final primaryActionButton = isPendingVerification
         ? Wrap(
             spacing: 8,
@@ -2256,12 +2314,50 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
               ),
             ],
           )
-        : !isSampleCollected
+        : !isPaidForTest
+            ? OutlinedButton.icon(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Payment required: Please complete the Lab bill payment before performing this test.',
+                      ),
+                      backgroundColor: Colors.orange,
+                    ),
+                  );
+                },
+                icon: const Icon(
+                  Icons.payments_outlined,
+                  size: 16,
+                  color: Color(0xFFB45309),
+                ),
+                label: const Text(
+                  'Payment Pending',
+                  style: TextStyle(
+                    color: Color(0xFFB45309),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Color(0xFFF59E0B)),
+                  backgroundColor: const Color(0xFFFFFBEB),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 0,
+                  ),
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              )
+            : !isSampleCollected
             ? ElevatedButton.icon(
                 onPressed: () => _updateStatus(req['id'], 'Sample Collected'),
                 icon: const Icon(Icons.biotech, size: 16, color: Colors.white),
                 label: const Text(
-                  'Record Sample Collection',
+                  'Collect Sample',
                   style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
                 ),
                 style: ElevatedButton.styleFrom(
