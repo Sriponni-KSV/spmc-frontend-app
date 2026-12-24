@@ -20,6 +20,7 @@ import 'ipd_management.dart';
 import 'ot_management.dart';
 import 'home_visit_list_view.dart';
 import 'home_visit_execution_screen.dart';
+import 'home_visit_voice_first_screen.dart';
 import '../widgets/access_denied_widget.dart';
 import '../controllers/appointment_controller.dart';
 import '../models/appointment_model.dart';
@@ -38,6 +39,7 @@ import '../providers/language_provider.dart';
 import '../services/api_service.dart';
 import '../config/api_config.dart';
 import '../widgets/nurse_sample_tracking_widget.dart';
+import 'insurance_management_screen.dart';
 
 class NurseDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -106,7 +108,10 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedIndex = widget.initialIndex;
+    final role = Provider.of<AuthProvider>(context, listen: false).user?.role;
+    _selectedIndex = (role == 'Home Care Nurse' && widget.initialIndex == 0)
+        ? 9
+        : widget.initialIndex;
     _selectedHomeVisitId = widget.selectedHomeVisitId;
     _isReadOnlyHomeVisit = widget.isReadOnlyHomeVisit;
     _isRegisteringPatient = widget.isRegisteringPatient;
@@ -134,7 +139,10 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
           }
         }
         _isRestoringHistory = false;
-        _selectedIndex = widget.initialIndex;
+        final role = Provider.of<AuthProvider>(context, listen: false).user?.role;
+        _selectedIndex = (role == 'Home Care Nurse' && widget.initialIndex == 0)
+            ? 9
+            : widget.initialIndex;
         _selectedHomeVisitId = widget.selectedHomeVisitId;
         _isReadOnlyHomeVisit = widget.isReadOnlyHomeVisit;
         _isRegisteringPatient = widget.isRegisteringPatient;
@@ -203,9 +211,17 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
   }
 
   Future<void> _fetchData() async {
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    if (user?.role == 'Home Care Nurse') {
+      await Future.wait([
+        if (user?.hasPermission('view_patients') ?? false) _fetchPatients(),
+        _fetchNotifications(),
+      ]);
+      return;
+    }
     await Future.wait([
       _fetchPatients(),
-      _fetchAppointments(),
+      if (user?.hasPermission('book_appointment') ?? true) _fetchAppointments(),
       _fetchShiftStatus(),
       _fetchHandovers(),
       _fetchDashboardStats(),
@@ -387,7 +403,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        context.tr('unsaved_clinical_data', fallback: 'Unsaved Clinical Session Data'),
+                        ctx.tr('unsaved_clinical_data', fallback: 'Unsaved Clinical Session Data'),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
@@ -401,7 +417,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  context.tr('active_home_visit_body', fallback: 'An active Home Visit Care session is currently in progress. If you navigate away now, any unsaved inputs or form entries will be lost.\n\nDo you want to leave this clinical visit?'),
+                  ctx.tr('active_home_visit_body', fallback: 'An active Home Visit Care session is currently in progress. If you navigate away now, any unsaved inputs or form entries will be lost.\n\nDo you want to leave this clinical visit?'),
                   style: TextStyle(
                     fontSize: 13.5,
                     color: AppTheme.getTextSecondaryColor(ctx),
@@ -420,13 +436,13 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                           ModalHistoryHelper.skipNextHistoryBack();
                           Navigator.of(ctx).pop(true);
                         },
-                        child: Text(context.tr('leave_page', fallback: 'Leave Page')),
+                        child: Text(ctx.tr('leave_page', fallback: 'Leave Page')),
                       ),
                       const SizedBox(height: 10),
                       OutlinedButton(
                         style: AppTheme.cancelButton,
                         onPressed: () => Navigator.of(ctx).pop(false),
-                        child: Text(context.tr('stay_on_page', fallback: 'Stay on Page')),
+                        child: Text(ctx.tr('stay_on_page', fallback: 'Stay on Page')),
                       ),
                     ],
                   )
@@ -437,7 +453,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                       OutlinedButton(
                         style: AppTheme.cancelButton,
                         onPressed: () => Navigator.of(ctx).pop(false),
-                        child: Text(context.tr('stay_on_page', fallback: 'Stay on Page')),
+                        child: Text(ctx.tr('stay_on_page', fallback: 'Stay on Page')),
                       ),
                       const SizedBox(width: 12),
                       ElevatedButton(
@@ -446,7 +462,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                           ModalHistoryHelper.skipNextHistoryBack();
                           Navigator.of(ctx).pop(true);
                         },
-                        child: Text(context.tr('leave_page', fallback: 'Leave Page')),
+                        child: Text(ctx.tr('leave_page', fallback: 'Leave Page')),
                       ),
                     ],
                   ),
@@ -557,6 +573,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         break;
       case 11:
         context.go(AppRoutes.nurseSampleTracking);
+        break;
+      case 12:
+        context.go(AppRoutes.nurseInsurance);
         break;
       default:
         context.go(AppRoutes.nurseDashboard);
@@ -782,6 +801,20 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
 
   Widget _buildHomeVisitContent() {
     if (_selectedHomeVisitId != null) {
+      if (!_isReadOnlyHomeVisit) {
+        return HomeVisitVoiceFirstScreen(
+          key: ValueKey('nurse_voice_first_${_selectedHomeVisitId}'),
+          visitId: _selectedHomeVisitId!,
+          isReadOnlyView: false,
+          onBack: () {
+            setState(() {
+              _selectedHomeVisitId = null;
+              _isReadOnlyHomeVisit = false;
+            });
+            context.go(AppRoutes.nurseHomeVisits);
+          },
+        );
+      }
       return HomeVisitExecutionScreen(
         key: ValueKey('nurse_home_visit_${_selectedHomeVisitId}_$_isReadOnlyHomeVisit'),
         visitId: _selectedHomeVisitId!,
@@ -928,6 +961,8 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         return const AccessDeniedWidget();
       case 11:
         return NurseSampleTrackingWidget(isMobile: isMobile);
+      case 12:
+        return const InsuranceManagementScreen();
       default:
         return _buildDashboardView(isMobile);
     }
@@ -1152,12 +1187,17 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                             children: NurseNavConfig.getVisibleNavItems(user)
                                 .map(
                                   (item) {
+                                    final isTa = Provider.of<LanguageProvider>(context).isTamil;
                                     String translatedLabel = item.label;
                                     final lower = item.label.toLowerCase();
                                     if (lower.contains('home visit')) {
-                                      translatedLabel = Provider.of<LanguageProvider>(context).isTamil
-                                          ? 'வீட்டுப் பராமரிப்பு வருகை'
-                                          : item.label;
+                                      translatedLabel = isTa
+                                          ? 'வீட்டுப் பராமரிப்பு'
+                                          : 'Home Visit Care';
+                                    } else if (lower.contains('patient')) {
+                                      translatedLabel = isTa ? 'நோயாளிகள்' : 'Patients';
+                                    } else if (lower.contains('profile')) {
+                                      translatedLabel = isTa ? 'சுயவிவரம்' : 'Profile';
                                     }
 
                                     return _buildSidebarItem(

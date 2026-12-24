@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -20,12 +21,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy(); // Clean URL paths without hashes (#)
   try {
-    await dotenv.load(fileName: ".env");
-  } catch (_) {
-    try {
-      await dotenv.load(fileName: "assets/.env");
-    } catch (_) {}
-  }
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final assets = manifest.listAssets();
+    if (assets.contains('.env')) {
+      await dotenv.load(fileName: '.env');
+    } else if (assets.contains('assets/.env')) {
+      await dotenv.load(fileName: 'assets/.env');
+    }
+  } catch (_) {}
 
   debugPrint('[SPMC] Active API Endpoint: ${ApiEndpoints.baseUrl}');
 

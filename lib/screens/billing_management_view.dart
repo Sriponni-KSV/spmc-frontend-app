@@ -286,6 +286,12 @@ class _BillingManagementViewState extends State<BillingManagementView>
 
   Future<void> _loadPatients() async {
     if (!mounted) return;
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    if (user != null &&
+        user.role != 'Super Admin' &&
+        !user.hasPermission('view_patients')) {
+      return;
+    }
     try {
       final list = await _patientCtrl.fetchPatients();
       if (mounted) setState(() => _patients = list);

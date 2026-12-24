@@ -174,6 +174,47 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> nurseMobileLogin({
+    required String mobile,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _errorCode = null;
+    notifyListeners();
+
+    try {
+      final user = await _authController.nurseMobileLogin(mobile: mobile);
+
+      if (user != null) {
+        _user = user;
+        await TokenService.saveUser(jsonEncode(user.toJson()));
+        startPermissionWatcher();
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      } else {
+        _errorMessage = 'Home Care Nurse login failed.';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+    } on NetworkException catch (e) {
+      _errorMessage = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      final err = e.toString().replaceFirst('Exception: ', '');
+      _errorCode = err;
+      _errorMessage = err.isNotEmpty
+          ? err
+          : 'Unable to sign in with mobile number.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   void clearError() {
     if (_errorMessage != null || _errorCode != null) {
       _errorMessage = null;

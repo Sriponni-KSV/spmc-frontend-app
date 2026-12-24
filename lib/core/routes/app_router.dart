@@ -118,6 +118,7 @@ class AppRouter {
           'Doctor',
           'Anaesthetist',
           'Nurse',
+          'Home Care Nurse',
           'Head Nurse',
           'Front Desk',
           'Receptionist',
@@ -149,7 +150,9 @@ class AppRouter {
         // 3. Authenticated Users attempting to access public routes or generic /dashboard: Redirect directly to role dashboard
         if (goingToPublic || state.matchedLocation == AppRoutes.dashboard) {
           final role = authProvider.user!.role;
-          if (role == 'Nurse' || role == 'Head Nurse') {
+          if (role == 'Home Care Nurse') {
+            return AppRoutes.nurseHomeVisits;
+          } else if (role == 'Nurse' || role == 'Head Nurse') {
             return AppRoutes.nurseDashboard;
           } else if (role == 'Admin' ||
               role == 'Supervisor' ||
@@ -230,9 +233,15 @@ class AppRouter {
             return AppRoutes.adminPatients;
           }
         } else if (path.startsWith('/nurse')) {
-          final isNurse = userRole == 'Nurse' || userRole == 'Head Nurse';
+          final isNurse = userRole == 'Nurse' ||
+              userRole == 'Home Care Nurse' ||
+              userRole == 'Head Nurse';
           if (!isNurse) {
             return AppRoutes.dashboard;
+          }
+          // Home Care Nurse has no Dashboard page — redirect straight to Home Visit Care
+          if (userRole == 'Home Care Nurse' && path == AppRoutes.nurseDashboard) {
+            return AppRoutes.nurseHomeVisits;
           }
           if ((path == AppRoutes.nursePatients ||
                   path == AppRoutes.nurseViewPatient) &&
@@ -715,6 +724,13 @@ class AppRouter {
             child: AdminDashboardScreen(initialIndex: 26),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.adminInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('admin_dashboard'),
+            child: AdminDashboardScreen(initialIndex: 27),
+          ),
+        ),
 
         // --- Nurse Protected Routes ---
         GoRoute(
@@ -857,6 +873,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
             child: NurseDashboardScreen(initialIndex: 11),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.nurseInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(initialIndex: 12),
           ),
         ),
         GoRoute(
@@ -1134,6 +1157,13 @@ class AppRouter {
             child: DashboardScreen(initialIndex: 9),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.doctorInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('doctor_dashboard'),
+            child: DashboardScreen(initialIndex: 10),
+          ),
+        ),
 
         // --- Reception Protected Routes ---
         GoRoute(
@@ -1245,6 +1275,13 @@ class AppRouter {
             child: FrontDeskDashboardScreen(initialIndex: 7),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.frontDeskInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('reception_dashboard'),
+            child: FrontDeskDashboardScreen(initialIndex: 8),
+          ),
+        ),
 
         // --- Patient Portal Protected Routes ---
         GoRoute(
@@ -1280,6 +1317,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('patient_portal'),
             child: PatientPortalScreen(initialIndex: 4),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.patientWallet,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('patient_portal'),
+            child: PatientPortalScreen(initialIndex: 6),
           ),
         ),
       ],
