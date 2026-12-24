@@ -64,26 +64,68 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   // ICD-10 Autocomplete & Diagnosis State
   final List<Icd10Item> _selectedIcd10List = [];
   final TextEditingController _icd10SearchController = TextEditingController();
-  final TextEditingController _customDiagnosisNotesController = TextEditingController();
+  final TextEditingController _customDiagnosisNotesController =
+      TextEditingController();
 
   final List<Icd10Item> _quickCommonIcd10 = const [
-    Icd10Item(code: 'I10', description: 'Essential (primary) hypertension', category: 'Circulatory System'),
-    Icd10Item(code: 'E11.9', description: 'Type 2 diabetes mellitus without complications', category: 'Endocrine & Metabolic'),
-    Icd10Item(code: 'J06.9', description: 'Acute upper respiratory infection, unspecified', category: 'Respiratory System'),
-    Icd10Item(code: 'K21.9', description: 'Gastro-esophageal reflux disease without esophagitis', category: 'Digestive System'),
-    Icd10Item(code: 'M54.5', description: 'Low back pain', category: 'Musculoskeletal System'),
-    Icd10Item(code: 'R50.9', description: 'Fever, unspecified', category: 'Symptoms & Clinical Findings'),
-    Icd10Item(code: 'G43.909', description: 'Migraine, unspecified', category: 'Nervous System'),
-    Icd10Item(code: 'N39.0', description: 'Urinary tract infection, site not specified', category: 'Genitourinary System'),
-    Icd10Item(code: 'J45.909', description: 'Unspecified asthma, uncomplicated', category: 'Respiratory System'),
-    Icd10Item(code: 'A09', description: 'Infectious gastroenteritis and colitis, unspecified', category: 'Infectious Diseases'),
+    Icd10Item(
+      code: 'I10',
+      description: 'Essential (primary) hypertension',
+      category: 'Circulatory System',
+    ),
+    Icd10Item(
+      code: 'E11.9',
+      description: 'Type 2 diabetes mellitus without complications',
+      category: 'Endocrine & Metabolic',
+    ),
+    Icd10Item(
+      code: 'J06.9',
+      description: 'Acute upper respiratory infection, unspecified',
+      category: 'Respiratory System',
+    ),
+    Icd10Item(
+      code: 'K21.9',
+      description: 'Gastro-esophageal reflux disease without esophagitis',
+      category: 'Digestive System',
+    ),
+    Icd10Item(
+      code: 'M54.5',
+      description: 'Low back pain',
+      category: 'Musculoskeletal System',
+    ),
+    Icd10Item(
+      code: 'R50.9',
+      description: 'Fever, unspecified',
+      category: 'Symptoms & Clinical Findings',
+    ),
+    Icd10Item(
+      code: 'G43.909',
+      description: 'Migraine, unspecified',
+      category: 'Nervous System',
+    ),
+    Icd10Item(
+      code: 'N39.0',
+      description: 'Urinary tract infection, site not specified',
+      category: 'Genitourinary System',
+    ),
+    Icd10Item(
+      code: 'J45.909',
+      description: 'Unspecified asthma, uncomplicated',
+      category: 'Respiratory System',
+    ),
+    Icd10Item(
+      code: 'A09',
+      description: 'Infectious gastroenteritis and colitis, unspecified',
+      category: 'Infectious Diseases',
+    ),
   ];
 
   void _syncDiagnosisController() {
     final icdTexts = _selectedIcd10List.map((item) => item.formatted).toList();
     final customNotes = _customDiagnosisNotesController.text.trim();
     if (icdTexts.isNotEmpty && customNotes.isNotEmpty) {
-      _diagnosisController.text = '${icdTexts.join("\n")}\n\nNotes: $customNotes';
+      _diagnosisController.text =
+          '${icdTexts.join("\n")}\n\nNotes: $customNotes';
     } else if (icdTexts.isNotEmpty) {
       _diagnosisController.text = icdTexts.join("\n");
     } else {
@@ -102,7 +144,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       if (code != null) {
         final found = Icd10Database.items.firstWhere(
           (it) => it.code.toUpperCase() == code.toUpperCase(),
-          orElse: () => Icd10Item(code: code, description: '', category: 'Custom'),
+          orElse: () =>
+              Icd10Item(code: code, description: '', category: 'Custom'),
         );
         if (!_selectedIcd10List.any((it) => it.code == found.code)) {
           _selectedIcd10List.add(found);
@@ -184,7 +227,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     }
   }
-  
+
   Future<void> _pickFile() async {
     try {
       final FilePickerResult? result = await FilePicker.platform.pickFiles(
@@ -220,7 +263,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('File exceeds 5MB limit. Please choose a smaller file.'),
+                  content: Text(
+                    'File exceeds 5MB limit. Please choose a smaller file.',
+                  ),
                   backgroundColor: AppTheme.dangerColor,
                 ),
               );
@@ -448,7 +493,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         },
         'vitals': {
           'blood_pressure_systolic': _currentAppointment.bloodPressureSystolic,
-          'blood_pressure_diastolic': _currentAppointment.bloodPressureDiastolic,
+          'blood_pressure_diastolic':
+              _currentAppointment.bloodPressureDiastolic,
           'sugar_level': _currentAppointment.sugarLevel,
           'temperature': _currentAppointment.temperature,
           'pulse': _currentAppointment.pulse,
@@ -503,7 +549,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
       if (draft == null) {
         final prefs = await SharedPreferences.getInstance();
-        final draftStr = prefs.getString('consultation_draft_${widget.appointment.id}');
+        final draftStr = prefs.getString(
+          'consultation_draft_${widget.appointment.id}',
+        );
         if (draftStr != null && draftStr.isNotEmpty) {
           final decoded = jsonDecode(draftStr);
           if (decoded is Map<String, dynamic>) {
@@ -515,98 +563,102 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       if (draft == null || !mounted) return;
       final savedDraft = draft;
       setState(() {
-            _symptomsController.text = savedDraft['symptoms'] ?? '';
-            _leadingQuestionsController.text = savedDraft['leading_questions'] ?? '';
-            _historyController.text = savedDraft['history'] ?? '';
-            _diagnosisController.text = savedDraft['diagnosis'] ?? '';
-            _initIcd10FromDiagnosisText();
-            _notesController.text = savedDraft['notes'] ?? '';
-            _examinationController.text = savedDraft['examination'] ?? '';
-            _familyHistoryController.text = savedDraft['family_history'] ?? '';
-            _socialHistoryController.text = savedDraft['social'] ?? '';
-            _commentController.text = savedDraft['comment'] ?? '';
-            _procedureController.text = savedDraft['procedure'] ?? '';
-            _allergyController.text = savedDraft['allergy'] ?? '';
-            _planController.text = savedDraft['plan'] ?? '';
+        _symptomsController.text = savedDraft['symptoms'] ?? '';
+        _leadingQuestionsController.text =
+            savedDraft['leading_questions'] ?? '';
+        _historyController.text = savedDraft['history'] ?? '';
+        _diagnosisController.text = savedDraft['diagnosis'] ?? '';
+        _initIcd10FromDiagnosisText();
+        _notesController.text = savedDraft['notes'] ?? '';
+        _examinationController.text = savedDraft['examination'] ?? '';
+        _familyHistoryController.text = savedDraft['family_history'] ?? '';
+        _socialHistoryController.text = savedDraft['social'] ?? '';
+        _commentController.text = savedDraft['comment'] ?? '';
+        _procedureController.text = savedDraft['procedure'] ?? '';
+        _allergyController.text = savedDraft['allergy'] ?? '';
+        _planController.text = savedDraft['plan'] ?? '';
 
-            final meds = savedDraft['medications'];
-            if (meds is List) {
-              _medications.clear();
-              for (var m in meds) {
-                if (m is Map) {
-                  _medications.add({
-                    'name': m['name']?.toString() ?? '',
-                    'dosage': m['dosage']?.toString() ?? '',
-                    'frequency': m['frequency']?.toString() ?? '',
-                    'duration': m['duration']?.toString() ?? '',
-                  });
-                }
-              }
+        final meds = savedDraft['medications'];
+        if (meds is List) {
+          _medications.clear();
+          for (var m in meds) {
+            if (m is Map) {
+              _medications.add({
+                'name': m['name']?.toString() ?? '',
+                'dosage': m['dosage']?.toString() ?? '',
+                'frequency': m['frequency']?.toString() ?? '',
+                'duration': m['duration']?.toString() ?? '',
+              });
             }
+          }
+        }
 
-            final labs = savedDraft['lab_tests'];
-            if (labs is List) {
-              for (var l in labs) {
-                final str = l.toString().trim();
-                if (str.isEmpty) continue;
-                if (_standardLabs.containsKey(str)) {
-                  _standardLabs[str] = true;
-                } else if (!_customLabs.any((c) => c.trim().toLowerCase() == str.toLowerCase())) {
-                  _customLabs.add(str);
-                }
-              }
+        final labs = savedDraft['lab_tests'];
+        if (labs is List) {
+          for (var l in labs) {
+            final str = l.toString().trim();
+            if (str.isEmpty) continue;
+            if (_standardLabs.containsKey(str)) {
+              _standardLabs[str] = true;
+            } else if (!_customLabs.any(
+              (c) => c.trim().toLowerCase() == str.toLowerCase(),
+            )) {
+              _customLabs.add(str);
             }
+          }
+        }
 
-            final docs = savedDraft['documents'];
-            if (docs is List) {
-              _documents.clear();
-              for (var d in docs) {
-                if (d is Map) {
-                  _documents.add({
-                    'title': d['title']?.toString() ?? '',
-                    'file_name': d['file_name']?.toString() ?? '',
-                    'file_url': d['file_url']?.toString() ?? '',
-                    'file_size': d['file_size']?.toString() ?? '',
-                    'date': d['date']?.toString() ?? '',
-                  });
-                }
-              }
+        final docs = savedDraft['documents'];
+        if (docs is List) {
+          _documents.clear();
+          for (var d in docs) {
+            if (d is Map) {
+              _documents.add({
+                'title': d['title']?.toString() ?? '',
+                'file_name': d['file_name']?.toString() ?? '',
+                'file_url': d['file_url']?.toString() ?? '',
+                'file_size': d['file_size']?.toString() ?? '',
+                'date': d['date']?.toString() ?? '',
+              });
             }
+          }
+        }
 
-            final ref = savedDraft['referral'];
-            if (ref is Map) {
-              _referredDoctorController.text =
-                  ref['referred_doctor']?.toString() ?? '';
-              _referredDeptController.text =
-                  ref['referred_department']?.toString() ?? '';
-              _referralNotesController.text =
-                  ref['referral_notes']?.toString() ?? '';
-            }
+        final ref = savedDraft['referral'];
+        if (ref is Map) {
+          _referredDoctorController.text =
+              ref['referred_doctor']?.toString() ?? '';
+          _referredDeptController.text =
+              ref['referred_department']?.toString() ?? '';
+          _referralNotesController.text =
+              ref['referral_notes']?.toString() ?? '';
+        }
 
-            final vitalsMap = savedDraft['vitals'];
-            if (vitalsMap is Map) {
-              _currentAppointment = _currentAppointment.copyWith(
-                bloodPressureSystolic: vitalsMap['blood_pressure_systolic'] != null
-                    ? int.tryParse(vitalsMap['blood_pressure_systolic'].toString())
-                    : _currentAppointment.bloodPressureSystolic,
-                bloodPressureDiastolic: vitalsMap['blood_pressure_diastolic'] != null
-                    ? int.tryParse(vitalsMap['blood_pressure_diastolic'].toString())
-                    : _currentAppointment.bloodPressureDiastolic,
-                sugarLevel: vitalsMap['sugar_level'] != null
-                    ? double.tryParse(vitalsMap['sugar_level'].toString())
-                    : _currentAppointment.sugarLevel,
-                temperature: vitalsMap['temperature'] != null
-                    ? double.tryParse(vitalsMap['temperature'].toString())
-                    : _currentAppointment.temperature,
-                pulse: vitalsMap['pulse'] != null
-                    ? int.tryParse(vitalsMap['pulse'].toString())
-                    : _currentAppointment.pulse,
-                spo2: vitalsMap['spo2'] != null
-                    ? int.tryParse(vitalsMap['spo2'].toString())
-                    : _currentAppointment.spo2,
-              );
-            }
-          });
+        final vitalsMap = savedDraft['vitals'];
+        if (vitalsMap is Map) {
+          _currentAppointment = _currentAppointment.copyWith(
+            bloodPressureSystolic: vitalsMap['blood_pressure_systolic'] != null
+                ? int.tryParse(vitalsMap['blood_pressure_systolic'].toString())
+                : _currentAppointment.bloodPressureSystolic,
+            bloodPressureDiastolic:
+                vitalsMap['blood_pressure_diastolic'] != null
+                ? int.tryParse(vitalsMap['blood_pressure_diastolic'].toString())
+                : _currentAppointment.bloodPressureDiastolic,
+            sugarLevel: vitalsMap['sugar_level'] != null
+                ? double.tryParse(vitalsMap['sugar_level'].toString())
+                : _currentAppointment.sugarLevel,
+            temperature: vitalsMap['temperature'] != null
+                ? double.tryParse(vitalsMap['temperature'].toString())
+                : _currentAppointment.temperature,
+            pulse: vitalsMap['pulse'] != null
+                ? int.tryParse(vitalsMap['pulse'].toString())
+                : _currentAppointment.pulse,
+            spo2: vitalsMap['spo2'] != null
+                ? int.tryParse(vitalsMap['spo2'].toString())
+                : _currentAppointment.spo2,
+          );
+        }
+      });
     } catch (e) {
       debugPrint('Error loading consultation draft: $e');
     }
@@ -652,7 +704,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Cannot start consultation before the appointment date'),
+              content: Text(
+                'Cannot start consultation before the appointment date',
+              ),
               backgroundColor: AppTheme.dangerColor,
             ),
           );
@@ -663,9 +717,12 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     }
     UnsavedChangesHelper.setUnsavedChanges(true);
     _currentAppointment = widget.appointment;
-    if (widget.initialConsultation != null && widget.initialConsultation!['id'] != null) {
+    if (widget.initialConsultation != null &&
+        widget.initialConsultation!['id'] != null) {
       final rawId = widget.initialConsultation!['id'];
-      _existingConsultationId = rawId is int ? rawId : int.tryParse(rawId.toString());
+      _existingConsultationId = rawId is int
+          ? rawId
+          : int.tryParse(rawId.toString());
     }
     _initSpeech();
     _fetchLatestVitals();
@@ -684,7 +741,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   @override
   void dispose() {
     _saveLastVisitedTab(_currentStep);
-    try { ScaffoldMessenger.of(context).clearSnackBars(); } catch (_) {}
+    try {
+      ScaffoldMessenger.of(context).clearSnackBars();
+    } catch (_) {}
     UnsavedChangesHelper.setUnsavedChanges(false);
     _stopSpeech(disposing: true);
     _customDiagnosisNotesController.removeListener(_syncDiagnosisController);
@@ -738,8 +797,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         if (words.isNotEmpty &&
             mounted &&
             _activeListeningController == targetController) {
-          final newText =
-              _speechBaseText.isEmpty ? words : '$_speechBaseText $words';
+          final newText = _speechBaseText.isEmpty
+              ? words
+              : '$_speechBaseText $words';
           targetController.value = TextEditingValue(
             text: newText,
             selection: TextSelection.collapsed(offset: newText.length),
@@ -822,8 +882,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         if (words.isNotEmpty &&
             mounted &&
             _activeListeningController == controller) {
-          final newText =
-              _speechBaseText.isEmpty ? words : '$_speechBaseText $words';
+          final newText = _speechBaseText.isEmpty
+              ? words
+              : '$_speechBaseText $words';
           controller.value = TextEditingValue(
             text: newText,
             selection: TextSelection.collapsed(offset: newText.length),
@@ -887,7 +948,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     final curAllergy = _allergyController.text.trim();
     final profAllergy = _patientAllergiesFromProfile?.trim() ?? '';
     if (curAllergy.isNotEmpty && profAllergy.isNotEmpty) {
-      if (curAllergy.toLowerCase() == profAllergy.toLowerCase()) return curAllergy;
+      if (curAllergy.toLowerCase() == profAllergy.toLowerCase())
+        return curAllergy;
       return '$curAllergy, $profAllergy';
     }
     if (curAllergy.isNotEmpty) return curAllergy;
@@ -896,11 +958,14 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
   Future<void> _fetchPatientProfile() async {
     try {
-      final patient = await _patientController.fetchPatientById(widget.appointment.patientId);
+      final patient = await _patientController.fetchPatientById(
+        widget.appointment.patientId,
+      );
       if (patient != null && mounted) {
         setState(() {
           _patientAllergiesFromProfile = patient.allergies;
-          if (_allergyController.text.trim().isEmpty && patient.allergies.trim().isNotEmpty) {
+          if (_allergyController.text.trim().isEmpty &&
+              patient.allergies.trim().isNotEmpty) {
             _allergyController.text = patient.allergies.trim();
           }
         });
@@ -948,8 +1013,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       onCopyPrescription: (copiedMeds) {
         setState(() {
           for (final med in copiedMeds) {
-            final exists = _medications.any((m) =>
-                (m['name'] ?? '').toLowerCase() == (med['name'] ?? '').toLowerCase());
+            final exists = _medications.any(
+              (m) =>
+                  (m['name'] ?? '').toLowerCase() ==
+                  (med['name'] ?? '').toLowerCase(),
+            );
             if (!exists) {
               _medications.add(Map<String, String>.from(med));
             }
@@ -957,7 +1025,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${copiedMeds.length} medications copied to current prescription.'),
+            content: Text(
+              '${copiedMeds.length} medications copied to current prescription.',
+            ),
             backgroundColor: AppTheme.secondaryColor,
             duration: const Duration(seconds: 2),
           ),
@@ -1002,8 +1072,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         }
       }
       for (final med in t.medications) {
-        final exists = _medications.any((m) =>
-            (m['name'] ?? '').toLowerCase() == (med['name'] ?? '').toLowerCase());
+        final exists = _medications.any(
+          (m) =>
+              (m['name'] ?? '').toLowerCase() ==
+              (med['name'] ?? '').toLowerCase(),
+        );
         if (!exists) {
           _medications.add(Map<String, String>.from(med));
         }
@@ -1016,12 +1089,20 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       final temp = t.effectiveTemperature;
       final pulse = t.effectivePulse;
       final spo2 = t.effectiveSpo2;
-      final hasVitals = sys != null || dia != null || sugar != null || temp != null || pulse != null || spo2 != null;
+      final hasVitals =
+          sys != null ||
+          dia != null ||
+          sugar != null ||
+          temp != null ||
+          pulse != null ||
+          spo2 != null;
 
       if (hasVitals) {
         _currentAppointment = _currentAppointment.copyWith(
-          bloodPressureSystolic: sys ?? _currentAppointment.bloodPressureSystolic,
-          bloodPressureDiastolic: dia ?? _currentAppointment.bloodPressureDiastolic,
+          bloodPressureSystolic:
+              sys ?? _currentAppointment.bloodPressureSystolic,
+          bloodPressureDiastolic:
+              dia ?? _currentAppointment.bloodPressureDiastolic,
           sugarLevel: sugar ?? _currentAppointment.sugarLevel,
           temperature: temp ?? _currentAppointment.temperature,
           pulse: pulse ?? _currentAppointment.pulse,
@@ -1036,26 +1117,34 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     final temp = t.effectiveTemperature;
     final pulse = t.effectivePulse;
     final spo2 = t.effectiveSpo2;
-    final hasVitals = sys != null || dia != null || sugar != null || temp != null || pulse != null || spo2 != null;
+    final hasVitals =
+        sys != null ||
+        dia != null ||
+        sugar != null ||
+        temp != null ||
+        pulse != null ||
+        spo2 != null;
 
     if (hasVitals && widget.appointment.id != null) {
       final vitalsData = <String, dynamic>{
         if (_currentAppointment.bloodPressureSystolic != null)
           'blood_pressure_systolic': _currentAppointment.bloodPressureSystolic,
         if (_currentAppointment.bloodPressureDiastolic != null)
-          'blood_pressure_diastolic': _currentAppointment.bloodPressureDiastolic,
+          'blood_pressure_diastolic':
+              _currentAppointment.bloodPressureDiastolic,
         if (_currentAppointment.sugarLevel != null)
           'sugar_level': _currentAppointment.sugarLevel,
         if (_currentAppointment.temperature != null)
           'temperature': _currentAppointment.temperature,
         if (_currentAppointment.pulse != null)
           'pulse': _currentAppointment.pulse,
-        if (_currentAppointment.spo2 != null)
-          'spo2': _currentAppointment.spo2,
+        if (_currentAppointment.spo2 != null) 'spo2': _currentAppointment.spo2,
       };
-      _appointmentController.updateVitals(widget.appointment.id!, vitalsData).catchError((err) {
-        debugPrint('Non-critical vitals sync notice: $err');
-      });
+      _appointmentController
+          .updateVitals(widget.appointment.id!, vitalsData)
+          .catchError((err) {
+            debugPrint('Non-critical vitals sync notice: $err');
+          });
     }
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1079,10 +1168,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
-          final specialties = ['All', ...{..._availableTemplates.map((t) => t.specialty)}];
+          final specialties = [
+            'All',
+            ...{..._availableTemplates.map((t) => t.specialty)},
+          ];
           final filtered = _availableTemplates.where((t) {
-            final matchesSpecialty = selectedSpecialty == 'All' || t.specialty == selectedSpecialty;
-            final matchesSearch = searchQuery.isEmpty ||
+            final matchesSpecialty =
+                selectedSpecialty == 'All' || t.specialty == selectedSpecialty;
+            final matchesSearch =
+                searchQuery.isEmpty ||
                 t.title.toLowerCase().contains(searchQuery.toLowerCase()) ||
                 t.diagnosis.toLowerCase().contains(searchQuery.toLowerCase()) ||
                 t.specialty.toLowerCase().contains(searchQuery.toLowerCase());
@@ -1091,7 +1185,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
           return Dialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 880, maxHeight: 720),
               child: Padding(
@@ -1107,7 +1203,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             color: AppTheme.primaryColor.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(Icons.auto_awesome, color: AppTheme.primaryColor, size: 22),
+                          child: const Icon(
+                            Icons.auto_awesome,
+                            color: AppTheme.primaryColor,
+                            size: 22,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         const Expanded(
@@ -1125,7 +1225,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                               SizedBox(height: 2),
                               Text(
                                 'Select pre-configured clinical protocols or custom doctor templates to auto-populate the consultation',
-                                style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondaryColor,
+                                ),
                               ),
                             ],
                           ),
@@ -1144,24 +1247,35 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       children: [
                         Expanded(
                           child: TextField(
-                            onChanged: (val) => setDialogState(() => searchQuery = val),
+                            onChanged: (val) =>
+                                setDialogState(() => searchQuery = val),
                             decoration: InputDecoration(
-                              hintText: 'Search templates by disease, diagnosis, or keyword...',
+                              hintText:
+                                  'Search templates by disease, diagnosis, or keyword...',
                               prefixIcon: const Icon(Icons.search, size: 20),
                               filled: true,
                               fillColor: const Color(0xFFF1F5F9),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFCBD5E1),
+                                ),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFCBD5E1),
+                                ),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                borderSide: const BorderSide(
+                                  color: AppTheme.primaryColor,
+                                ),
                               ),
                             ),
                           ),
@@ -1173,12 +1287,24 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             Navigator.of(ctx).pop();
                             _showSaveCustomTemplateDialog();
                           },
-                          icon: const Icon(Icons.add, size: 16, color: Colors.white),
-                          label: const Text('Save Current as Template', style: TextStyle(color: Colors.white)),
+                          icon: const Icon(
+                            Icons.add,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                          label: const Text(
+                            'Save Current as Template',
+                            style: TextStyle(color: Colors.white),
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.primaryColor,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
                         ),
                       ],
@@ -1194,11 +1320,17 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             child: ChoiceChip(
                               label: Text(spec),
                               selected: isSelected,
-                              onSelected: (_) => setDialogState(() => selectedSpecialty = spec),
+                              onSelected: (_) => setDialogState(
+                                () => selectedSpecialty = spec,
+                              ),
                               selectedColor: AppTheme.primaryColor,
                               labelStyle: TextStyle(
-                                color: isSelected ? Colors.white : AppTheme.textPrimaryColor,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppTheme.textPrimaryColor,
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
                                 fontSize: 12,
                               ),
                             ),
@@ -1212,12 +1344,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           ? const Center(
                               child: Text(
                                 'No matching specialty templates found.',
-                                style: TextStyle(color: AppTheme.textSecondaryColor),
+                                style: TextStyle(
+                                  color: AppTheme.textSecondaryColor,
+                                ),
                               ),
                             )
                           : ListView.separated(
                               itemCount: filtered.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 12),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
                               itemBuilder: (c, idx) {
                                 final t = filtered[idx];
                                 return _buildTemplateCard(
@@ -1229,7 +1364,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   },
                                   onDelete: t.isCustom
                                       ? () async {
-                                          await ConsultationTemplateService.deleteCustomTemplate(t.id);
+                                          await ConsultationTemplateService.deleteCustomTemplate(
+                                            t.id,
+                                          );
                                           await _loadTemplates();
                                           setDialogState(() {});
                                         }
@@ -1290,7 +1427,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               if (t.isCustom) ...[
                 const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF3E8FF),
                     borderRadius: BorderRadius.circular(6),
@@ -1309,7 +1449,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               const Spacer(),
               if (onDelete != null)
                 IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.dangerColor),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 18,
+                    color: AppTheme.dangerColor,
+                  ),
                   onPressed: onDelete,
                   tooltip: 'Delete custom template',
                   padding: EdgeInsets.zero,
@@ -1321,13 +1465,22 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   minimumSize: const Size(80, 36),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
                 child: const Text(
                   'Apply Template',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
@@ -1335,17 +1488,28 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           const SizedBox(height: 8),
           Text(
             t.title,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1E293B),
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             'Diagnosis: ${t.diagnosis}${t.icd10Code != null ? " [${t.icd10Code}]" : ""}',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryColor),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.primaryColor,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             'Complaints: ${t.complaint}',
-            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppTheme.textSecondaryColor,
+            ),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1361,7 +1525,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.monitor_heart_outlined, size: 13, color: AppTheme.primaryColor),
+                  const Icon(
+                    Icons.monitor_heart_outlined,
+                    size: 13,
+                    color: AppTheme.primaryColor,
+                  ),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
@@ -1390,7 +1558,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   backgroundColor: const Color(0xFFF1F5F9),
                   label: Text(
                     '${m['name']} (${m['dosage']})',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF334155),
+                    ),
                   ),
                 );
               }).toList(),
@@ -1414,7 +1585,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           children: [
             Icon(Icons.bookmark_add_outlined, color: AppTheme.primaryColor),
             SizedBox(width: 8),
-            Text('Save as Specialty Template', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            Text(
+              'Save as Specialty Template',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
         content: Column(
@@ -1423,7 +1597,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           children: [
             const Text(
               'Save current clinical consultation fields, vitals, investigations, and medications as a reusable specialty template.',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.textSecondaryColor,
+              ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -1433,7 +1610,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 hintText: 'e.g. Acute Migraine Protocol',
                 filled: true,
                 fillColor: const Color(0xFFF1F5F9),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -1444,7 +1623,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 hintText: 'e.g. Cardiology, Neurology, General Medicine',
                 filled: true,
                 fillColor: const Color(0xFFF1F5F9),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
           ],
@@ -1455,7 +1636,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               ModalHistoryHelper.skipNextHistoryBack();
               Navigator.of(ctx).pop();
             },
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondaryColor)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppTheme.textSecondaryColor),
+            ),
           ),
           ElevatedButton(
             style: AppTheme.primaryButton,
@@ -1465,7 +1649,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               final template = ConsultationTemplate(
                 id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
                 title: title,
-                specialty: specialtyCtrl.text.trim().isEmpty ? 'General Medicine' : specialtyCtrl.text.trim(),
+                specialty: specialtyCtrl.text.trim().isEmpty
+                    ? 'General Medicine'
+                    : specialtyCtrl.text.trim(),
                 complaint: _symptomsController.text.trim(),
                 examination: _examinationController.text.trim(),
                 diagnosis: _diagnosisController.text.trim(),
@@ -1473,8 +1659,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 treatmentPlan: _planController.text.trim(),
                 investigations: getFinalOrderedLabs(),
                 medications: List<Map<String, String>>.from(_medications),
-                bloodPressureSystolic: _currentAppointment.bloodPressureSystolic,
-                bloodPressureDiastolic: _currentAppointment.bloodPressureDiastolic,
+                bloodPressureSystolic:
+                    _currentAppointment.bloodPressureSystolic,
+                bloodPressureDiastolic:
+                    _currentAppointment.bloodPressureDiastolic,
                 sugarLevel: _currentAppointment.sugarLevel,
                 temperature: _currentAppointment.temperature,
                 pulse: _currentAppointment.pulse,
@@ -1488,7 +1676,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 Navigator.of(ctx).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Custom template "$title" saved successfully!'),
+                    content: Text(
+                      'Custom template "$title" saved successfully!',
+                    ),
                     backgroundColor: AppTheme.secondaryColor,
                   ),
                 );
@@ -1513,7 +1703,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           currentUser = Provider.of<AuthProvider>(context, listen: false).user;
         } catch (_) {}
 
-        final currentDocName = (currentUser?.fullname ?? widget.appointment.doctorName).trim().toLowerCase();
+        final currentDocName =
+            (currentUser?.fullname ?? widget.appointment.doctorName)
+                .trim()
+                .toLowerCase();
         final currentDocId = currentUser?.id;
         final apptDocId = widget.appointment.doctorId;
         final apptDocName = widget.appointment.doctorName.trim().toLowerCase();
@@ -1524,8 +1717,12 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             if (d.status.toLowerCase() != 'active' || d.isDeleted) return false;
             if (currentDocId != null && d.id == currentDocId) return false;
             if (apptDocId != null && d.id == apptDocId) return false;
-            if (currentDocName.isNotEmpty && d.fullname.trim().toLowerCase() == currentDocName) return false;
-            if (apptDocName.isNotEmpty && d.fullname.trim().toLowerCase() == apptDocName) return false;
+            if (currentDocName.isNotEmpty &&
+                d.fullname.trim().toLowerCase() == currentDocName)
+              return false;
+            if (apptDocName.isNotEmpty &&
+                d.fullname.trim().toLowerCase() == apptDocName)
+              return false;
             return true;
           }).toList();
           _doctorsList = _getReferralDoctorDeptItems();
@@ -1537,11 +1734,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               _referredDoctorController.clear();
               _referredDeptController.clear();
             } else {
-              final matched = _rawDoctors.where((d) => d.fullname.trim().toLowerCase() == docName).toList();
+              final matched = _rawDoctors
+                  .where((d) => d.fullname.trim().toLowerCase() == docName)
+                  .toList();
               if (matched.isNotEmpty) {
                 final d = matched.first;
                 _referredDoctorController.text = d.fullname;
-                if (_referredDeptController.text.isEmpty && d.specialization != null && d.specialization!.isNotEmpty) {
+                if (_referredDeptController.text.isEmpty &&
+                    d.specialization != null &&
+                    d.specialization!.isNotEmpty) {
                   _referredDeptController.text = d.specialization!;
                 }
               }
@@ -1573,7 +1774,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   String? _getSelectedReferralDisplay() {
     if (_referredDoctorController.text.trim().isEmpty) return null;
     final docName = _referredDoctorController.text.trim();
-    final matched = _rawDoctors.where((d) => d.fullname.trim().toLowerCase() == docName.toLowerCase()).toList();
+    final matched = _rawDoctors
+        .where((d) => d.fullname.trim().toLowerCase() == docName.toLowerCase())
+        .toList();
     if (matched.isNotEmpty) {
       final d = matched.first;
       if (d.specialization != null && d.specialization!.trim().isNotEmpty) {
@@ -1598,7 +1801,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: AppTheme.dangerColor, size: 24),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppTheme.dangerColor,
+              size: 24,
+            ),
             SizedBox(width: 8),
             Text(
               'Delete Document',
@@ -1612,7 +1819,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         ),
         content: Text(
           'Are you sure you want to delete "$docTitle"? This document will be removed from the consultation.',
-          style: const TextStyle(fontSize: 14, color: AppTheme.textPrimaryColor),
+          style: const TextStyle(
+            fontSize: 14,
+            color: AppTheme.textPrimaryColor,
+          ),
         ),
         actions: [
           TextButton(
@@ -1620,13 +1830,18 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               ModalHistoryHelper.skipNextHistoryBack();
               Navigator.of(ctx).pop(false);
             },
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondaryColor)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppTheme.textSecondaryColor),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.dangerColor,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () {
               ModalHistoryHelper.skipNextHistoryBack();
@@ -1662,7 +1877,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: AppTheme.dangerColor, size: 24),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppTheme.dangerColor,
+              size: 24,
+            ),
             SizedBox(width: 8),
             Text(
               'Delete File',
@@ -1676,7 +1895,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         ),
         content: Text(
           'Are you sure you want to remove "$fileName"?',
-          style: const TextStyle(fontSize: 14, color: AppTheme.textPrimaryColor),
+          style: const TextStyle(
+            fontSize: 14,
+            color: AppTheme.textPrimaryColor,
+          ),
         ),
         actions: [
           TextButton(
@@ -1684,13 +1906,18 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               ModalHistoryHelper.skipNextHistoryBack();
               Navigator.of(ctx).pop(false);
             },
-            child: const Text('Cancel', style: TextStyle(color: AppTheme.textSecondaryColor)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppTheme.textSecondaryColor),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.dangerColor,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () {
               ModalHistoryHelper.skipNextHistoryBack();
@@ -1820,7 +2047,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           if (str.isEmpty) continue;
           if (_standardLabs.containsKey(str)) {
             _standardLabs[str] = true;
-          } else if (!_customLabs.any((c) => c.trim().toLowerCase() == str.toLowerCase())) {
+          } else if (!_customLabs.any(
+            (c) => c.trim().toLowerCase() == str.toLowerCase(),
+          )) {
             _customLabs.add(str);
           }
         }
@@ -1833,7 +2062,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               if (str.isEmpty) continue;
               if (_standardLabs.containsKey(str)) {
                 _standardLabs[str] = true;
-              } else if (!_customLabs.any((c) => c.trim().toLowerCase() == str.toLowerCase())) {
+              } else if (!_customLabs.any(
+                (c) => c.trim().toLowerCase() == str.toLowerCase(),
+              )) {
                 _customLabs.add(str);
               }
             }
@@ -1889,11 +2120,17 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: Colors.teal.shade50,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(10),
+              ),
             ),
             child: Row(
               children: [
-                Icon(Icons.hotel_rounded, size: 18, color: Colors.teal.shade700),
+                Icon(
+                  Icons.hotel_rounded,
+                  size: 18,
+                  color: Colors.teal.shade700,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'Patient Currently Admitted to IPD',
@@ -1916,7 +2153,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   runSpacing: 6,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.teal.shade100,
                         borderRadius: BorderRadius.circular(6),
@@ -1931,7 +2171,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.blue.shade50,
                         borderRadius: BorderRadius.circular(6),
@@ -1946,7 +2189,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.green.shade50,
                         borderRadius: BorderRadius.circular(6),
@@ -2094,7 +2340,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             if (_currentAppointment.status == 'Admission Requested' ||
                 _currentAppointment.status == 'Admitted')
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.amber.shade50,
                   borderRadius: BorderRadius.circular(8),
@@ -2294,15 +2543,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     final sugarCtrl = TextEditingController(
       text: _currentAppointment.sugarLevel != null
           ? (_currentAppointment.sugarLevel! % 1 == 0
-              ? _currentAppointment.sugarLevel!.toInt().toString()
-              : _currentAppointment.sugarLevel!.toString())
+                ? _currentAppointment.sugarLevel!.toInt().toString()
+                : _currentAppointment.sugarLevel!.toString())
           : '',
     );
     final tempCtrl = TextEditingController(
       text: _currentAppointment.temperature != null
           ? (_currentAppointment.temperature! % 1 == 0
-              ? _currentAppointment.temperature!.toInt().toString()
-              : _currentAppointment.temperature!.toString())
+                ? _currentAppointment.temperature!.toInt().toString()
+                : _currentAppointment.temperature!.toString())
           : '',
     );
     final pulseCtrl = TextEditingController(
@@ -2398,7 +2647,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                               child: TextFormField(
                                 controller: systolicCtrl,
                                 keyboardType: TextInputType.number,
-                                autovalidateMode: AutovalidateMode.onUserInteraction,
+                                autovalidateMode:
+                                    AutovalidateMode.onUserInteraction,
                                 inputFormatters: VitalsValidator.sysFormatters,
                                 decoration: InputDecoration(
                                   labelText: 'Systolic (e.g. 120)',
@@ -2408,25 +2658,38 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   fillColor: const Color(0xFFF1F5F9),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFE2E8F0),
+                                    ),
                                   ),
                                   enabledBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFE2E8F0),
+                                    ),
                                   ),
                                   focusedBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.primaryColor,
+                                    ),
                                   ),
                                   errorBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.dangerColor,
+                                    ),
                                   ),
                                   focusedErrorBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.dangerColor,
+                                    ),
                                   ),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
                                 ),
                                 validator: (v) {
                                   if ((v?.trim() ?? '').isEmpty &&
@@ -2442,7 +2705,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                               child: TextFormField(
                                 controller: diastolicCtrl,
                                 keyboardType: TextInputType.number,
-                                autovalidateMode: AutovalidateMode.onUserInteraction,
+                                autovalidateMode:
+                                    AutovalidateMode.onUserInteraction,
                                 inputFormatters: VitalsValidator.diaFormatters,
                                 decoration: InputDecoration(
                                   labelText: 'Diastolic (e.g. 80)',
@@ -2452,25 +2716,38 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   fillColor: const Color(0xFFF1F5F9),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFE2E8F0),
+                                    ),
                                   ),
                                   enabledBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFE2E8F0),
+                                    ),
                                   ),
                                   focusedBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.primaryColor,
+                                    ),
                                   ),
                                   errorBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.dangerColor,
+                                    ),
                                   ),
                                   focusedErrorBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.dangerColor,
+                                    ),
                                   ),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
                                 ),
                                 validator: (v) {
                                   if ((v?.trim() ?? '').isEmpty &&
@@ -2498,7 +2775,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         const SizedBox(height: 8),
                         TextFormField(
                           controller: sugarCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           inputFormatters: VitalsValidator.sugarFormatters,
                           decoration: InputDecoration(
@@ -2509,25 +2788,38 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             fillColor: const Color(0xFFF1F5F9),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFE2E8F0),
+                              ),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFE2E8F0),
+                              ),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.primaryColor),
+                              borderSide: const BorderSide(
+                                color: AppTheme.primaryColor,
+                              ),
                             ),
                             errorBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.dangerColor),
+                              borderSide: const BorderSide(
+                                color: AppTheme.dangerColor,
+                              ),
                             ),
                             focusedErrorBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.dangerColor),
+                              borderSide: const BorderSide(
+                                color: AppTheme.dangerColor,
+                              ),
                             ),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
                           ),
                           validator: (v) => VitalsValidator.validateSugar(v),
                         ),
@@ -2543,7 +2835,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         const SizedBox(height: 8),
                         TextFormField(
                           controller: tempCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           inputFormatters: VitalsValidator.tempFormatters,
                           decoration: InputDecoration(
@@ -2554,27 +2848,41 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             fillColor: const Color(0xFFF1F5F9),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFE2E8F0),
+                              ),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFE2E8F0),
+                              ),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.primaryColor),
+                              borderSide: const BorderSide(
+                                color: AppTheme.primaryColor,
+                              ),
                             ),
                             errorBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.dangerColor),
+                              borderSide: const BorderSide(
+                                color: AppTheme.dangerColor,
+                              ),
                             ),
                             focusedErrorBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppTheme.dangerColor),
+                              borderSide: const BorderSide(
+                                color: AppTheme.dangerColor,
+                              ),
                             ),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
                           ),
-                          validator: (v) => VitalsValidator.validateTemperature(v),
+                          validator: (v) =>
+                              VitalsValidator.validateTemperature(v),
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -2596,8 +2904,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   TextFormField(
                                     controller: pulseCtrl,
                                     keyboardType: TextInputType.number,
-                                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                                    inputFormatters: VitalsValidator.pulseFormatters,
+                                    autovalidateMode:
+                                        AutovalidateMode.onUserInteraction,
+                                    inputFormatters:
+                                        VitalsValidator.pulseFormatters,
                                     decoration: InputDecoration(
                                       labelText: 'Pulse (e.g. 72)',
                                       hintText: '40 - 200',
@@ -2606,27 +2916,42 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                       fillColor: const Color(0xFFF1F5F9),
                                       border: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                        borderSide: const BorderSide(
+                                          color: Color(0xFFE2E8F0),
+                                        ),
                                       ),
                                       enabledBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                        borderSide: const BorderSide(
+                                          color: Color(0xFFE2E8F0),
+                                        ),
                                       ),
                                       focusedBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                        borderSide: const BorderSide(
+                                          color: AppTheme.primaryColor,
+                                        ),
                                       ),
                                       errorBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                        borderSide: const BorderSide(
+                                          color: AppTheme.dangerColor,
+                                        ),
                                       ),
                                       focusedErrorBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                        borderSide: const BorderSide(
+                                          color: AppTheme.dangerColor,
+                                        ),
                                       ),
-                                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
                                     ),
-                                    validator: (v) => VitalsValidator.validatePulse(v),
+                                    validator: (v) =>
+                                        VitalsValidator.validatePulse(v),
                                   ),
                                 ],
                               ),
@@ -2648,8 +2973,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   TextFormField(
                                     controller: painScoreCtrl,
                                     keyboardType: TextInputType.number,
-                                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                                    inputFormatters: VitalsValidator.painFormatters,
+                                    autovalidateMode:
+                                        AutovalidateMode.onUserInteraction,
+                                    inputFormatters:
+                                        VitalsValidator.painFormatters,
                                     decoration: InputDecoration(
                                       labelText: 'Pain Score (0 - 10)',
                                       hintText: '0 - 10',
@@ -2658,27 +2985,42 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                       fillColor: const Color(0xFFF1F5F9),
                                       border: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                        borderSide: const BorderSide(
+                                          color: Color(0xFFE2E8F0),
+                                        ),
                                       ),
                                       enabledBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                                        borderSide: const BorderSide(
+                                          color: Color(0xFFE2E8F0),
+                                        ),
                                       ),
                                       focusedBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: AppTheme.primaryColor),
+                                        borderSide: const BorderSide(
+                                          color: AppTheme.primaryColor,
+                                        ),
                                       ),
                                       errorBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                        borderSide: const BorderSide(
+                                          color: AppTheme.dangerColor,
+                                        ),
                                       ),
                                       focusedErrorBorder: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(10),
-                                        borderSide: const BorderSide(color: AppTheme.dangerColor),
+                                        borderSide: const BorderSide(
+                                          color: AppTheme.dangerColor,
+                                        ),
                                       ),
-                                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
                                     ),
-                                    validator: (v) => VitalsValidator.validatePainScore(v),
+                                    validator: (v) =>
+                                        VitalsValidator.validatePainScore(v),
                                   ),
                                 ],
                               ),
@@ -2716,7 +3058,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                               painText.isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Please enter at least one vital parameter to save.'),
+                                content: Text(
+                                  'Please enter at least one vital parameter to save.',
+                                ),
                                 backgroundColor: Colors.orange,
                               ),
                             );
@@ -2727,12 +3071,24 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           final nav = Navigator.of(ctx);
                           final messenger = ScaffoldMessenger.of(context);
 
-                          final sysVal = sysText.isNotEmpty ? int.tryParse(sysText) : null;
-                          final diaVal = diaText.isNotEmpty ? int.tryParse(diaText) : null;
-                          final sugarVal = sugarText.isNotEmpty ? double.tryParse(sugarText) : null;
-                          final tempVal = tempText.isNotEmpty ? double.tryParse(tempText) : null;
-                          final pulseVal = pulseText.isNotEmpty ? int.tryParse(pulseText) : null;
-                          final painVal = painText.isNotEmpty ? int.tryParse(painText) : null;
+                          final sysVal = sysText.isNotEmpty
+                              ? int.tryParse(sysText)
+                              : null;
+                          final diaVal = diaText.isNotEmpty
+                              ? int.tryParse(diaText)
+                              : null;
+                          final sugarVal = sugarText.isNotEmpty
+                              ? double.tryParse(sugarText)
+                              : null;
+                          final tempVal = tempText.isNotEmpty
+                              ? double.tryParse(tempText)
+                              : null;
+                          final pulseVal = pulseText.isNotEmpty
+                              ? int.tryParse(pulseText)
+                              : null;
+                          final painVal = painText.isNotEmpty
+                              ? int.tryParse(painText)
+                              : null;
 
                           final vitalsData = <String, dynamic>{
                             'blood_pressure_systolic': sysVal,
@@ -2751,21 +3107,37 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
                             if (mounted) {
                               setState(() {
-                                _currentAppointment = _currentAppointment.copyWith(
-                                  bloodPressureSystolic: sysVal ?? _currentAppointment.bloodPressureSystolic,
-                                  bloodPressureDiastolic: diaVal ?? _currentAppointment.bloodPressureDiastolic,
-                                  sugarLevel: sugarVal ?? _currentAppointment.sugarLevel,
-                                  temperature: tempVal ?? _currentAppointment.temperature,
-                                  pulse: pulseVal ?? _currentAppointment.pulse,
-                                  painScore: painVal ?? _currentAppointment.painScore,
-                                );
+                                _currentAppointment = _currentAppointment
+                                    .copyWith(
+                                      bloodPressureSystolic:
+                                          sysVal ??
+                                          _currentAppointment
+                                              .bloodPressureSystolic,
+                                      bloodPressureDiastolic:
+                                          diaVal ??
+                                          _currentAppointment
+                                              .bloodPressureDiastolic,
+                                      sugarLevel:
+                                          sugarVal ??
+                                          _currentAppointment.sugarLevel,
+                                      temperature:
+                                          tempVal ??
+                                          _currentAppointment.temperature,
+                                      pulse:
+                                          pulseVal ?? _currentAppointment.pulse,
+                                      painScore:
+                                          painVal ??
+                                          _currentAppointment.painScore,
+                                    );
                               });
                             }
 
                             nav.pop();
                             messenger.showSnackBar(
                               const SnackBar(
-                                content: Text('Patient vitals saved successfully.'),
+                                content: Text(
+                                  'Patient vitals saved successfully.',
+                                ),
                                 backgroundColor: Colors.green,
                               ),
                             );
@@ -2853,7 +3225,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             );
             if (match.isNotEmpty && match['id'] != null) {
               final rawId = match['id'];
-              _existingConsultationId = rawId is int ? rawId : int.tryParse(rawId.toString());
+              _existingConsultationId = rawId is int
+                  ? rawId
+                  : int.tryParse(rawId.toString());
             }
           }
           // exclude current consultation if editing
@@ -2949,10 +3323,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         _dosageError = dError;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(dError),
-          backgroundColor: AppTheme.dangerColor,
-        ),
+        SnackBar(content: Text(dError), backgroundColor: AppTheme.dangerColor),
       );
       return;
     }
@@ -2987,20 +3358,28 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           barrierDismissible: false,
           builder: (ctx) => AlertDialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             title: Row(
               children: [
                 Icon(
                   isSevere ? Icons.dangerous_rounded : Icons.warning_rounded,
-                  color: isSevere ? AppTheme.dangerColor : const Color(0xFFD97706),
+                  color: isSevere
+                      ? AppTheme.dangerColor
+                      : const Color(0xFFD97706),
                   size: 28,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    isSevere ? 'CRITICAL PATIENT ALLERGY ALERT' : 'Allergy Warning',
+                    isSevere
+                        ? 'CRITICAL PATIENT ALLERGY ALERT'
+                        : 'Allergy Warning',
                     style: TextStyle(
-                      color: isSevere ? AppTheme.dangerColor : const Color(0xFFD97706),
+                      color: isSevere
+                          ? AppTheme.dangerColor
+                          : const Color(0xFFD97706),
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
@@ -3015,16 +3394,22 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isSevere ? const Color(0xFFFEE2E2) : const Color(0xFFFEF3C7),
+                    color: isSevere
+                        ? const Color(0xFFFEE2E2)
+                        : const Color(0xFFFEF3C7),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: isSevere ? const Color(0xFFFCA5A5) : const Color(0xFFFCD34D),
+                      color: isSevere
+                          ? const Color(0xFFFCA5A5)
+                          : const Color(0xFFFCD34D),
                     ),
                   ),
                   child: Text(
                     alert.warningMessage,
                     style: TextStyle(
-                      color: isSevere ? const Color(0xFF991B1B) : const Color(0xFF92400E),
+                      color: isSevere
+                          ? const Color(0xFF991B1B)
+                          : const Color(0xFF92400E),
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -3042,7 +3427,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 const SizedBox(height: 8),
                 const Text(
                   'Are you certain you wish to override this safety alert and prescribe this medication?',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondaryColor,
+                  ),
                 ),
               ],
             ),
@@ -3103,14 +3491,20 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           children: [
             Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
             SizedBox(width: 10),
-            Text('Exit Consultation?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            Text(
+              'Exit Consultation?',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
           ],
         ),
         content: const Text(
           'The consultation is not completed yet. Do you want to save as draft to resume later, or exit and discard your unsaved changes?',
           style: TextStyle(fontSize: 14),
         ),
-        actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        actionsPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 12,
+        ),
         actions: [
           OutlinedButton(
             onPressed: () {
@@ -3128,7 +3522,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             style: OutlinedButton.styleFrom(
               foregroundColor: AppTheme.dangerColor,
               side: const BorderSide(color: AppTheme.dangerColor),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             child: const Text('Discard & Exit'),
           ),
@@ -3236,22 +3632,56 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       children: [
                         OutlinedButton.icon(
                           onPressed: _showSpecialtyTemplateDialog,
-                          icon: const Icon(Icons.auto_awesome, size: 16, color: AppTheme.primaryColor),
-                          label: const Text('Specialty Templates', style: TextStyle(color: AppTheme.primaryColor, fontWeight: FontWeight.bold, fontSize: 12)),
+                          icon: const Icon(
+                            Icons.auto_awesome,
+                            size: 16,
+                            color: AppTheme.primaryColor,
+                          ),
+                          label: const Text(
+                            'Specialty Templates',
+                            style: TextStyle(
+                              color: AppTheme.primaryColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
                           style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: AppTheme.primaryColor),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            side: const BorderSide(
+                              color: AppTheme.primaryColor,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                         ElevatedButton.icon(
                           onPressed: _openPatientTimeline,
-                          icon: const Icon(Icons.history_rounded, size: 16, color: Colors.white),
-                          label: const Text('Patient Timeline', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                          icon: const Icon(
+                            Icons.history_rounded,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                          label: const Text(
+                            'Patient Timeline',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.secondaryColor,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ],
@@ -3291,7 +3721,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     const SizedBox(width: 16),
                     OutlinedButton.icon(
                       onPressed: _showSpecialtyTemplateDialog,
-                      icon: const Icon(Icons.auto_awesome, size: 16, color: AppTheme.primaryColor),
+                      icon: const Icon(
+                        Icons.auto_awesome,
+                        size: 16,
+                        color: AppTheme.primaryColor,
+                      ),
                       label: const Text(
                         'Specialty Templates',
                         style: TextStyle(
@@ -3301,16 +3735,28 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         ),
                       ),
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppTheme.primaryColor, width: 1.2),
+                        side: const BorderSide(
+                          color: AppTheme.primaryColor,
+                          width: 1.2,
+                        ),
                         backgroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     ElevatedButton.icon(
                       onPressed: _openPatientTimeline,
-                      icon: const Icon(Icons.history_rounded, size: 18, color: Colors.white),
+                      icon: const Icon(
+                        Icons.history_rounded,
+                        size: 18,
+                        color: Colors.white,
+                      ),
                       label: const Text(
                         'Patient Timeline',
                         style: TextStyle(
@@ -3321,8 +3767,13 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.secondaryColor,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                         elevation: 1,
                       ),
                     ),
@@ -3337,27 +3788,27 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         onWillPop: _onWillPop,
         child: Scaffold(
           backgroundColor: AppTheme.backgroundColor,
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                buildHeader(),
-                const SizedBox(height: 24),
-                _buildAdmitToIPDCard(),
-                _buildPatientInfoSummary(),
-                const SizedBox(height: 16),
-                _buildClinicalHistoryCard(),
-                const SizedBox(height: 24),
-                _buildConsultationForm(),
-              ],
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16.0),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  buildHeader(),
+                  const SizedBox(height: 24),
+                  _buildAdmitToIPDCard(),
+                  _buildPatientInfoSummary(),
+                  const SizedBox(height: 16),
+                  _buildClinicalHistoryCard(),
+                  const SizedBox(height: 24),
+                  _buildConsultationForm(),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
     }
 
     // Desktop split layout
@@ -3365,74 +3816,75 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       onWillPop: _onWillPop,
       child: Scaffold(
         backgroundColor: AppTheme.backgroundColor,
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              buildHeader(),
-              const SizedBox(height: 24),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isMobileView = constraints.maxWidth < 800;
-                    if (isMobileView) {
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        child: Column(
-                          children: [
-                            _buildAdmitToIPDCard(),
-                            const SizedBox(height: 16),
-                            _buildPatientInfoSummary(),
-                            const SizedBox(height: 16),
-                            _buildClinicalHistoryCard(),
-                            const SizedBox(height: 24),
-                            _buildConsultationForm(),
-                          ],
-                        ),
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Left Column: Admit to IPD + Vitals + History
-                        SizedBox(
-                          width: 320,
-                          child: SingleChildScrollView(
-                            child: Column(
-                              children: [
-                                _buildAdmitToIPDCard(),
-                                _buildPatientInfoSummary(),
-                                const SizedBox(height: 16),
-                                _buildClinicalHistoryCard(),
-                              ],
+        body: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildHeader(),
+                const SizedBox(height: 24),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isMobileView = constraints.maxWidth < 800;
+                      if (isMobileView) {
+                        return SingleChildScrollView(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          child: Column(
+                            children: [
+                              _buildAdmitToIPDCard(),
+                              const SizedBox(height: 16),
+                              _buildPatientInfoSummary(),
+                              const SizedBox(height: 16),
+                              _buildClinicalHistoryCard(),
+                              const SizedBox(height: 24),
+                              _buildConsultationForm(),
+                            ],
+                          ),
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Left Column: Admit to IPD + Vitals + History
+                          SizedBox(
+                            width: 320,
+                            child: SingleChildScrollView(
+                              child: Column(
+                                children: [
+                                  _buildAdmitToIPDCard(),
+                                  _buildPatientInfoSummary(),
+                                  const SizedBox(height: 16),
+                                  _buildClinicalHistoryCard(),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 24),
-                        // Right Column: Active Consult Form (Scrollable)
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: _buildConsultationForm(),
+                          const SizedBox(width: 24),
+                          // Right Column: Active Consult Form (Scrollable)
+                          Expanded(
+                            child: SingleChildScrollView(
+                              child: _buildConsultationForm(),
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
 
   Widget _buildPatientInfoSummary() {
-    final bool hasMissingVitals = _currentAppointment.bloodPressureSystolic == null &&
+    final bool hasMissingVitals =
+        _currentAppointment.bloodPressureSystolic == null &&
         _currentAppointment.bloodPressureDiastolic == null &&
         _currentAppointment.sugarLevel == null &&
         _currentAppointment.temperature == null;
@@ -3449,7 +3901,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         children: [
           Row(
             children: [
-              const Icon(Icons.monitor_heart, color: AppTheme.primaryColor, size: 20),
+              const Icon(
+                Icons.monitor_heart,
+                color: AppTheme.primaryColor,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               const Text(
                 'Nurse Vitals Intake',
@@ -3460,17 +3916,24 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 onTap: _showEnterVitalsDialog,
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.primaryColor.withOpacity(0.08),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppTheme.primaryColor.withOpacity(0.3)),
+                    border: Border.all(
+                      color: AppTheme.primaryColor.withOpacity(0.3),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        hasMissingVitals ? Icons.add_circle_outline : Icons.edit_outlined,
+                        hasMissingVitals
+                            ? Icons.add_circle_outline
+                            : Icons.edit_outlined,
                         size: 13,
                         color: AppTheme.primaryColor,
                       ),
@@ -3505,15 +3968,24 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             if (hasMissingVitals) ...[
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF3C7),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.35)),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withOpacity(0.35),
+                  ),
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.info_outline, size: 15, color: Color(0xFFD97706)),
+                    Icon(
+                      Icons.info_outline,
+                      size: 15,
+                      color: Color(0xFFD97706),
+                    ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -3559,13 +4031,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             const SizedBox(height: 12),
             _buildVitalRow(
               'Pain Score (0–10)',
-              _currentAppointment.painScore != null ? '${_currentAppointment.painScore}/10' : '0/10 (No Pain)',
+              _currentAppointment.painScore != null
+                  ? '${_currentAppointment.painScore}/10'
+                  : '0/10 (No Pain)',
               Icons.sentiment_dissatisfied_outlined,
               (_currentAppointment.painScore ?? 0) >= 7
                   ? AppTheme.dangerColor
                   : ((_currentAppointment.painScore ?? 0) >= 4
-                      ? const Color(0xFFD97706)
-                      : AppTheme.secondaryColor),
+                        ? const Color(0xFFD97706)
+                        : AppTheme.secondaryColor),
             ),
           ],
           const Divider(height: 24),
@@ -3578,13 +4052,16 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               ),
               if (_currentAppointment.triageCategory != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: _currentAppointment.triageCategory == 'Emergency'
                         ? AppTheme.dangerColor
                         : (_currentAppointment.triageCategory == 'Urgent'
-                            ? const Color(0xFFD97706)
-                            : AppTheme.secondaryColor),
+                              ? const Color(0xFFD97706)
+                              : AppTheme.secondaryColor),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -3606,7 +4083,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               fontSize: 13,
             ),
           ),
-          if (_currentAppointment.triageNotes != null && _currentAppointment.triageNotes!.isNotEmpty) ...[
+          if (_currentAppointment.triageNotes != null &&
+              _currentAppointment.triageNotes!.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
               'Triage Notes: ${_currentAppointment.triageNotes}',
@@ -3735,7 +4213,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               const Spacer(),
               if (!_isLoadingHistory && _previousConsultations.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.primaryColor.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
@@ -3804,7 +4285,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       ).format(DateTime.parse(hist['created_at']))
                     : 'Past Visit';
                 final diagnosis = hist['diagnosis']?.toString();
-                final hasDiagnosis = diagnosis != null && diagnosis.trim().isNotEmpty;
+                final hasDiagnosis =
+                    diagnosis != null && diagnosis.trim().isNotEmpty;
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
@@ -3815,9 +4297,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Theme(
-                    data: Theme.of(context).copyWith(
-                      dividerColor: Colors.transparent,
-                    ),
+                    data: Theme.of(
+                      context,
+                    ).copyWith(dividerColor: Colors.transparent),
                     child: ExpansionTile(
                       tilePadding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -3877,7 +4359,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             Icons.sick_outlined,
                           ),
                         if (hist['leading_questions'] != null &&
-                            hist['leading_questions'].toString().trim().isNotEmpty)
+                            hist['leading_questions']
+                                .toString()
+                                .trim()
+                                .isNotEmpty)
                           _buildHistoryDetailItem(
                             'LEADING QUESTIONS',
                             hist['leading_questions'].toString().trim(),
@@ -3904,11 +4389,17 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             hist['notes'].toString().trim(),
                             Icons.description_outlined,
                           ),
-                        if (ConsultationDocumentsView.hasDocuments(hist['documents'])) ...[
+                        if (ConsultationDocumentsView.hasDocuments(
+                          hist['documents'],
+                        )) ...[
                           const SizedBox(height: 8),
                           const Row(
                             children: [
-                              Icon(Icons.attachment_rounded, size: 14, color: AppTheme.primaryColor),
+                              Icon(
+                                Icons.attachment_rounded,
+                                size: 14,
+                                color: AppTheme.primaryColor,
+                              ),
                               SizedBox(width: 6),
                               Text(
                                 'ATTACHED DOCUMENTS',
@@ -3938,7 +4429,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             width: double.infinity,
             child: OutlinedButton.icon(
               onPressed: _openPatientTimeline,
-              icon: const Icon(Icons.timeline_rounded, size: 16, color: AppTheme.primaryColor),
+              icon: const Icon(
+                Icons.timeline_rounded,
+                size: 16,
+                color: AppTheme.primaryColor,
+              ),
               label: const Text(
                 'View Full Longitudinal Timeline',
                 style: TextStyle(
@@ -3948,10 +4443,14 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 ),
               ),
               style: OutlinedButton.styleFrom(
-                side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.4)),
+                side: BorderSide(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.4),
+                ),
                 backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.04),
                 padding: const EdgeInsets.symmetric(vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
           ),
@@ -3965,7 +4464,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       setState(() => _currentStep = 0);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter Subjective Symptoms in the Complaint tab.'),
+          content: Text(
+            'Please enter Subjective Symptoms in the Complaint tab.',
+          ),
           backgroundColor: Colors.orange,
         ),
       );
@@ -3992,7 +4493,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     if (_formKey.currentState != null && !_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please resolve the highlighted validation errors before submitting.'),
+          content: Text(
+            'Please resolve the highlighted validation errors before submitting.',
+          ),
           backgroundColor: AppTheme.dangerColor,
         ),
       );
@@ -4000,19 +4503,84 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     }
 
     final textFieldChecks = <Map<String, dynamic>>[
-      {'step': 0, 'label': 'Subjective Symptoms', 'ctrl': _symptomsController, 'required': true},
-      {'step': 0, 'label': 'Leading questions', 'ctrl': _leadingQuestionsController, 'required': false},
-      {'step': 0, 'label': 'Clinical History', 'ctrl': _historyController, 'required': false},
-      {'step': 0, 'label': 'Family History', 'ctrl': _familyHistoryController, 'required': false},
-      {'step': 0, 'label': 'Social History', 'ctrl': _socialHistoryController, 'required': false},
-      {'step': 0, 'label': 'Patient Allergies', 'ctrl': _allergyController, 'required': false},
-      {'step': 1, 'label': 'Examination', 'ctrl': _examinationController, 'required': false},
-      {'step': 3, 'label': 'Referral Reason & Clinical Notes', 'ctrl': _referralNotesController, 'required': false},
-      {'step': 3, 'label': 'Comments / General Remarks', 'ctrl': _commentController, 'required': false},
-      {'step': 4, 'label': 'Clinical Notes', 'ctrl': _customDiagnosisNotesController, 'required': false},
-      {'step': 4, 'label': 'Procedure Details', 'ctrl': _procedureController, 'required': false},
-      {'step': 5, 'label': 'Treatment Plan', 'ctrl': _planController, 'required': false},
-      {'step': 5, 'label': 'Additional Follow-Up Advice', 'ctrl': _notesController, 'required': false},
+      {
+        'step': 0,
+        'label': 'Subjective Symptoms',
+        'ctrl': _symptomsController,
+        'required': true,
+      },
+      {
+        'step': 0,
+        'label': 'Leading questions',
+        'ctrl': _leadingQuestionsController,
+        'required': false,
+      },
+      {
+        'step': 0,
+        'label': 'Clinical History',
+        'ctrl': _historyController,
+        'required': false,
+      },
+      {
+        'step': 0,
+        'label': 'Family History',
+        'ctrl': _familyHistoryController,
+        'required': false,
+      },
+      {
+        'step': 0,
+        'label': 'Social History',
+        'ctrl': _socialHistoryController,
+        'required': false,
+      },
+      {
+        'step': 0,
+        'label': 'Patient Allergies',
+        'ctrl': _allergyController,
+        'required': false,
+      },
+      {
+        'step': 1,
+        'label': 'Examination',
+        'ctrl': _examinationController,
+        'required': false,
+      },
+      {
+        'step': 3,
+        'label': 'Referral Reason & Clinical Notes',
+        'ctrl': _referralNotesController,
+        'required': false,
+      },
+      {
+        'step': 3,
+        'label': 'Comments / General Remarks',
+        'ctrl': _commentController,
+        'required': false,
+      },
+      {
+        'step': 4,
+        'label': 'Clinical Notes',
+        'ctrl': _customDiagnosisNotesController,
+        'required': false,
+      },
+      {
+        'step': 4,
+        'label': 'Procedure Details',
+        'ctrl': _procedureController,
+        'required': false,
+      },
+      {
+        'step': 5,
+        'label': 'Treatment Plan',
+        'ctrl': _planController,
+        'required': false,
+      },
+      {
+        'step': 5,
+        'label': 'Additional Follow-Up Advice',
+        'ctrl': _notesController,
+        'required': false,
+      },
     ];
     for (final check in textFieldChecks) {
       final ctrl = check['ctrl'] as TextEditingController;
@@ -4065,15 +4633,22 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       try {
         currentUser = Provider.of<AuthProvider>(context, listen: false).user;
       } catch (_) {}
-      final currentDocName = (currentUser?.fullname ?? widget.appointment.doctorName).trim().toLowerCase();
+      final currentDocName =
+          (currentUser?.fullname ?? widget.appointment.doctorName)
+              .trim()
+              .toLowerCase();
       final apptDocName = widget.appointment.doctorName.trim().toLowerCase();
 
-      if ((currentDocName.isNotEmpty && referredDoc.toLowerCase() == currentDocName) ||
-          (apptDocName.isNotEmpty && referredDoc.toLowerCase() == apptDocName)) {
+      if ((currentDocName.isNotEmpty &&
+              referredDoc.toLowerCase() == currentDocName) ||
+          (apptDocName.isNotEmpty &&
+              referredDoc.toLowerCase() == apptDocName)) {
         setState(() => _currentStep = 3);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('A doctor cannot refer a patient to himself. Please select another doctor or clear the referral.'),
+            content: Text(
+              'A doctor cannot refer a patient to himself. Please select another doctor or clear the referral.',
+            ),
             backgroundColor: AppTheme.dangerColor,
           ),
         );
@@ -4081,14 +4656,25 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       }
 
       if (referredDept.isNotEmpty) {
-        final matchedDocs = _rawDoctors.where((d) => d.fullname.trim().toLowerCase() == referredDoc.toLowerCase()).toList();
+        final matchedDocs = _rawDoctors
+            .where(
+              (d) =>
+                  d.fullname.trim().toLowerCase() == referredDoc.toLowerCase(),
+            )
+            .toList();
         if (matchedDocs.isNotEmpty) {
-          final docSpec = matchedDocs.first.specialization?.trim().toLowerCase();
-          if (docSpec != null && docSpec.isNotEmpty && docSpec != referredDept.toLowerCase()) {
+          final docSpec = matchedDocs.first.specialization
+              ?.trim()
+              .toLowerCase();
+          if (docSpec != null &&
+              docSpec.isNotEmpty &&
+              docSpec != referredDept.toLowerCase()) {
             setState(() => _currentStep = 3);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Selected doctor "$referredDoc" belongs to department "$docSpec", not "$referredDept".'),
+                content: Text(
+                  'Selected doctor "$referredDoc" belongs to department "$docSpec", not "$referredDept".',
+                ),
                 backgroundColor: AppTheme.dangerColor,
               ),
             );
@@ -4129,7 +4715,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       setState(() => _currentStep = 6);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please click "Add Drug" to add the pending medication or clear the medication fields before saving.'),
+          content: Text(
+            'Please click "Add Drug" to add the pending medication or clear the medication fields before saving.',
+          ),
           backgroundColor: AppTheme.dangerColor,
         ),
       );
@@ -4161,11 +4749,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         finalNotes +=
             '\n[FOLLOW-UP] Scheduled Date: ${DateFormat('dd/MM/yyyy').format(_followUpDate!)} (System reminder queued)';
       }
-      int? apptId = widget.appointment.id ?? widget.initialConsultation?['appointment_id'];
+      int? apptId =
+          widget.appointment.id ??
+          widget.initialConsultation?['appointment_id'];
       int patientId = widget.appointment.patientId;
       if (patientId == 0 && widget.initialConsultation?['patient_id'] != null) {
         final rawPid = widget.initialConsultation!['patient_id'];
-        patientId = rawPid is int ? rawPid : int.tryParse(rawPid.toString()) ?? 0;
+        patientId = rawPid is int
+            ? rawPid
+            : int.tryParse(rawPid.toString()) ?? 0;
       }
 
       final data = {
@@ -4196,8 +4788,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
       final consulId = widget.initialConsultation?['id'] != null
           ? (widget.initialConsultation!['id'] is int
-              ? widget.initialConsultation!['id'] as int
-              : int.tryParse(widget.initialConsultation!['id'].toString()))
+                ? widget.initialConsultation!['id'] as int
+                : int.tryParse(widget.initialConsultation!['id'].toString()))
           : _existingConsultationId;
 
       if (consulId != null) {
@@ -4208,16 +4800,18 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
       // Also ensure appointment vitals in database reflect current vitals
       if ((_currentAppointment.bloodPressureSystolic != null ||
-              _currentAppointment.bloodPressureDiastolic != null ||
-              _currentAppointment.sugarLevel != null ||
-              _currentAppointment.temperature != null ||
-              _currentAppointment.pulse != null ||
-              _currentAppointment.spo2 != null)) {
+          _currentAppointment.bloodPressureDiastolic != null ||
+          _currentAppointment.sugarLevel != null ||
+          _currentAppointment.temperature != null ||
+          _currentAppointment.pulse != null ||
+          _currentAppointment.spo2 != null)) {
         final vitalsData = <String, dynamic>{
           if (_currentAppointment.bloodPressureSystolic != null)
-            'blood_pressure_systolic': _currentAppointment.bloodPressureSystolic,
+            'blood_pressure_systolic':
+                _currentAppointment.bloodPressureSystolic,
           if (_currentAppointment.bloodPressureDiastolic != null)
-            'blood_pressure_diastolic': _currentAppointment.bloodPressureDiastolic,
+            'blood_pressure_diastolic':
+                _currentAppointment.bloodPressureDiastolic,
           if (_currentAppointment.sugarLevel != null)
             'sugar_level': _currentAppointment.sugarLevel,
           if (_currentAppointment.temperature != null)
@@ -4243,9 +4837,17 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         final hasMeds = _medications.isNotEmpty;
         final hasLabs = finalLabs.isNotEmpty;
         final List<String> dispatchNotes = [];
-        if (hasMeds) dispatchNotes.add('⚡ Prescriptions auto-dispatched to Pharmacy Dispensing queue (CPOE)');
-        if (hasLabs) dispatchNotes.add('🧪 Doctor-ordered tests auto-dispatched to Lab Sample Collection worklist');
-        final dispatchMsg = dispatchNotes.isNotEmpty ? '\n${dispatchNotes.join("\n")}' : '';
+        if (hasMeds)
+          dispatchNotes.add(
+            '⚡ Prescriptions auto-dispatched to Pharmacy Dispensing queue (CPOE)',
+          );
+        if (hasLabs)
+          dispatchNotes.add(
+            '🧪 Doctor-ordered tests auto-dispatched to Lab Sample Collection worklist',
+          );
+        final dispatchMsg = dispatchNotes.isNotEmpty
+            ? '\n${dispatchNotes.join("\n")}'
+            : '';
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -4261,17 +4863,23 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     } catch (e) {
       debugPrint('Error saving consultation: $e');
       if (mounted) {
-        String errText = e.toString()
+        String errText = e
+            .toString()
             .replaceAll('Exception: ', '')
             .replaceAll('Error: ', '')
             .trim();
         if (errText.toLowerCase().contains('transaction is aborted') ||
             errText.toLowerCase().contains('transaction block')) {
-          errText = 'Consultation submission encountered a database conflict. Please try submitting again.';
+          errText =
+              'Consultation submission encountered a database conflict. Please try submitting again.';
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(errText.isNotEmpty ? errText : 'Failed to save consultation. Please try again.'),
+            content: Text(
+              errText.isNotEmpty
+                  ? errText
+                  : 'Failed to save consultation. Please try again.',
+            ),
             backgroundColor: AppTheme.dangerColor,
           ),
         );
@@ -4308,7 +4916,6 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       ),
     );
   }
-
 
   bool _validateCurrentTab() {
     if (_currentStep == 0 && _symptomsController.text.trim().isEmpty) {
@@ -4360,7 +4967,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     if (_formKey.currentState != null && !_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please fix the highlighted validation errors before continuing.'),
+          content: Text(
+            'Please fix the highlighted validation errors before continuing.',
+          ),
           backgroundColor: AppTheme.dangerColor,
         ),
       );
@@ -4438,9 +5047,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                             BorderSide(color: Color(0xFFCBD5E1), width: 1.0),
                           ),
                         )
-                      : const BoxDecoration(
-                          color: Colors.transparent,
-                        ),
+                      : const BoxDecoration(color: Colors.transparent),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -4564,7 +5171,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   }
 
   Widget _buildExaminationTab() {
-    final bool hasMissingVitals = _currentAppointment.bloodPressureSystolic == null &&
+    final bool hasMissingVitals =
+        _currentAppointment.bloodPressureSystolic == null &&
         _currentAppointment.bloodPressureDiastolic == null &&
         _currentAppointment.sugarLevel == null &&
         _currentAppointment.temperature == null &&
@@ -4594,12 +5202,17 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     onTap: _showEnterVitalsDialog,
                     borderRadius: BorderRadius.circular(6),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            hasMissingVitals ? Icons.add_circle_outline : Icons.edit_outlined,
+                            hasMissingVitals
+                                ? Icons.add_circle_outline
+                                : Icons.edit_outlined,
                             size: 13,
                             color: AppTheme.primaryColor,
                           ),
@@ -4648,7 +5261,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       Icons.thermostat_outlined,
                       Colors.orange.shade700,
                     ),
-                    if (_currentAppointment.pulse != null || _currentAppointment.spo2 != null) ...[
+                    if (_currentAppointment.pulse != null ||
+                        _currentAppointment.spo2 != null) ...[
                       const SizedBox(height: 8),
                       _buildVitalRow(
                         'Pulse / SpO2',
@@ -4805,7 +5419,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                     borderRadius: BorderRadius.circular(6),
                                     onTap: _isUploadingFile ? null : _pickFile,
                                     child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
                                       child: Row(
                                         children: [
                                           Icon(
@@ -4822,16 +5438,18 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                             child: Text(
                                               _selectedFileName != null
                                                   ? _selectedFileName!
-                                              : context.tr(
-                                                  'choose_file_pdf_image',
-                                                  fallback: 'Choose File (PDF/Image)',
-                                                ),
+                                                  : context.tr(
+                                                      'choose_file_pdf_image',
+                                                      fallback:
+                                                          'Choose File (PDF/Image)',
+                                                    ),
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: _selectedFileName != null
                                                     ? Colors.green.shade800
                                                     : AppTheme.textPrimaryColor,
-                                                fontWeight: _selectedFileName != null
+                                                fontWeight:
+                                                    _selectedFileName != null
                                                     ? FontWeight.w600
                                                     : FontWeight.normal,
                                               ),
@@ -4863,7 +5481,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                   ),
                                 ),
                               ),
-                              if (_selectedFileName != null && _selectedFileSizeStr != null) ...[
+                              if (_selectedFileName != null &&
+                                  _selectedFileSizeStr != null) ...[
                                 const SizedBox(height: 4),
                                 Text(
                                   'Selected file size: $_selectedFileSizeStr',
@@ -4955,22 +5574,26 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     final fileUrl = doc['file_url'];
                     final fileName = doc['file_name'] ?? '';
                     final hasUrl = fileUrl != null && fileUrl.isNotEmpty;
-                    final isPdf = fileName.toLowerCase().endsWith('.pdf') || (fileUrl?.toLowerCase().endsWith('.pdf') ?? false);
-                    final isImage = fileName.toLowerCase().endsWith('.jpg') ||
+                    final isPdf =
+                        fileName.toLowerCase().endsWith('.pdf') ||
+                        (fileUrl?.toLowerCase().endsWith('.pdf') ?? false);
+                    final isImage =
+                        fileName.toLowerCase().endsWith('.jpg') ||
                         fileName.toLowerCase().endsWith('.jpeg') ||
                         fileName.toLowerCase().endsWith('.png') ||
                         fileName.toLowerCase().endsWith('.webp') ||
-                        (fileUrl?.toLowerCase().contains('/image/upload/') ?? false);
+                        (fileUrl?.toLowerCase().contains('/image/upload/') ??
+                            false);
                     final iconColor = isPdf
                         ? AppTheme.dangerColor
                         : isImage
-                            ? AppTheme.primaryColor
-                            : AppTheme.secondaryColor;
+                        ? AppTheme.primaryColor
+                        : AppTheme.secondaryColor;
                     final iconData = isPdf
                         ? Icons.picture_as_pdf_rounded
                         : isImage
-                            ? Icons.image_rounded
-                            : Icons.insert_drive_file_outlined;
+                        ? Icons.image_rounded
+                        : Icons.insert_drive_file_outlined;
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
@@ -4981,11 +5604,13 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           borderRadius: BorderRadius.circular(8),
                           onTap: hasUrl
                               ? () => showDocumentViewer(
-                                    context,
-                                    fileUrl,
-                                    doc['title'] ?? 'Document',
-                                    fileName: fileName.isNotEmpty ? fileName : null,
-                                  )
+                                  context,
+                                  fileUrl,
+                                  doc['title'] ?? 'Document',
+                                  fileName: fileName.isNotEmpty
+                                      ? fileName
+                                      : null,
+                                )
                               : null,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -5013,7 +5638,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         doc['title'] ?? 'Document',
@@ -5047,7 +5673,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                                         context,
                                         fileUrl,
                                         doc['title'] ?? 'Document',
-                                        fileName: fileName.isNotEmpty ? fileName : null,
+                                        fileName: fileName.isNotEmpty
+                                            ? fileName
+                                            : null,
                                       );
                                     },
                                   ),
@@ -5118,10 +5746,17 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         });
                       },
                       child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
                         child: Row(
                           children: [
-                            Icon(Icons.close, size: 14, color: AppTheme.dangerColor),
+                            Icon(
+                              Icons.close,
+                              size: 14,
+                              color: AppTheme.dangerColor,
+                            ),
                             SizedBox(width: 2),
                             Text(
                               'Clear Referral',
@@ -5140,16 +5775,27 @@ class _NewConsultationViewState extends State<NewConsultationView> {
               const SizedBox(height: 8),
               CustomDropdownSearch(
                 label: '',
-                hint: 'Select Doctor & Department (e.g. Gayathri B - General Medicine)',
+                hint:
+                    'Select Doctor & Department (e.g. Gayathri B - General Medicine)',
                 value: _getSelectedReferralDisplay(),
-                dropdownItems: _doctorsList.isNotEmpty ? _doctorsList : _getReferralDoctorDeptItems(),
+                dropdownItems: _doctorsList.isNotEmpty
+                    ? _doctorsList
+                    : _getReferralDoctorDeptItems(),
                 onChanged: (val) {
                   UserModel? currentUser;
                   try {
-                    currentUser = Provider.of<AuthProvider>(context, listen: false).user;
+                    currentUser = Provider.of<AuthProvider>(
+                      context,
+                      listen: false,
+                    ).user;
                   } catch (_) {}
-                  final currentDocName = (currentUser?.fullname ?? widget.appointment.doctorName).trim().toLowerCase();
-                  final apptDocName = widget.appointment.doctorName.trim().toLowerCase();
+                  final currentDocName =
+                      (currentUser?.fullname ?? widget.appointment.doctorName)
+                          .trim()
+                          .toLowerCase();
+                  final apptDocName = widget.appointment.doctorName
+                      .trim()
+                      .toLowerCase();
 
                   if (val == null || val.trim().isEmpty) {
                     setState(() {
@@ -5162,7 +5808,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   // Find matching doctor
                   UserModel? matchedDoc;
                   for (final d in _rawDoctors) {
-                    final itemText = (d.specialization != null && d.specialization!.trim().isNotEmpty)
+                    final itemText =
+                        (d.specialization != null &&
+                            d.specialization!.trim().isNotEmpty)
                         ? '${d.fullname} - ${d.specialization!.trim()}'
                         : d.fullname;
                     if (itemText == val || d.fullname == val) {
@@ -5171,14 +5819,24 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     }
                   }
 
-                  final chosenDocName = (matchedDoc?.fullname ?? val.split(' - ').first).trim();
-                  final chosenDept = (matchedDoc?.specialization ?? (val.contains(' - ') ? val.split(' - ').last : '')).trim();
+                  final chosenDocName =
+                      (matchedDoc?.fullname ?? val.split(' - ').first).trim();
+                  final chosenDept =
+                      (matchedDoc?.specialization ??
+                              (val.contains(' - ')
+                                  ? val.split(' - ').last
+                                  : ''))
+                          .trim();
 
-                  if ((currentDocName.isNotEmpty && chosenDocName.toLowerCase() == currentDocName) ||
-                      (apptDocName.isNotEmpty && chosenDocName.toLowerCase() == apptDocName)) {
+                  if ((currentDocName.isNotEmpty &&
+                          chosenDocName.toLowerCase() == currentDocName) ||
+                      (apptDocName.isNotEmpty &&
+                          chosenDocName.toLowerCase() == apptDocName)) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('A doctor cannot refer a patient to himself.'),
+                        content: Text(
+                          'A doctor cannot refer a patient to himself.',
+                        ),
                         backgroundColor: AppTheme.dangerColor,
                       ),
                     );
@@ -5201,28 +5859,49 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   child: Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppTheme.primaryColor.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.2)),
+                          border: Border.all(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.2),
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.person_outline, size: 13, color: AppTheme.primaryColor),
+                            const Icon(
+                              Icons.person_outline,
+                              size: 13,
+                              color: AppTheme.primaryColor,
+                            ),
                             const SizedBox(width: 4),
                             Text(
                               'Doctor: ${_referredDoctorController.text}',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.primaryColor),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryColor,
+                              ),
                             ),
                             if (_referredDeptController.text.isNotEmpty) ...[
                               const SizedBox(width: 8),
-                              const Icon(Icons.local_hospital_outlined, size: 13, color: AppTheme.secondaryColor),
+                              const Icon(
+                                Icons.local_hospital_outlined,
+                                size: 13,
+                                color: AppTheme.secondaryColor,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 'Dept: ${_referredDeptController.text}',
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.secondaryColor),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.secondaryColor,
+                                ),
                               ),
                             ],
                           ],
@@ -5322,48 +6001,72 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             return Icd10Database.search(textEditingValue.text);
           },
           onSelected: (Icd10Item selection) {
-            if (!_selectedIcd10List.any((item) => item.code == selection.code)) {
+            if (!_selectedIcd10List.any(
+              (item) => item.code == selection.code,
+            )) {
               setState(() {
                 _selectedIcd10List.add(selection);
                 _syncDiagnosisController();
               });
             }
           },
-          fieldViewBuilder: (context, fieldTextEditingController, focusNode, onFieldSubmitted) {
-            return TextField(
-              controller: fieldTextEditingController,
-              focusNode: focusNode,
-              style: const TextStyle(fontSize: 14, color: AppTheme.textPrimaryColor),
-              decoration: InputDecoration(
-                hintText: 'Type code (e.g. I10, E11) or condition (e.g. Hypertension, Diabetes, Asthma)...',
-                hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textSecondaryColor),
-                prefixIcon: const Icon(Icons.search, color: AppTheme.primaryColor),
-                suffixIcon: fieldTextEditingController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 18),
-                        onPressed: () {
-                          fieldTextEditingController.clear();
-                        },
-                      )
-                    : null,
-                filled: true,
-                fillColor: const Color(0xFFF1F5F9),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.5),
-                ),
-              ),
-            );
-          },
+          fieldViewBuilder:
+              (
+                context,
+                fieldTextEditingController,
+                focusNode,
+                onFieldSubmitted,
+              ) {
+                return TextField(
+                  controller: fieldTextEditingController,
+                  focusNode: focusNode,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppTheme.textPrimaryColor,
+                  ),
+                  decoration: InputDecoration(
+                    hintText:
+                        'Type code (e.g. I10, E11) or condition (e.g. Hypertension, Diabetes, Asthma)...',
+                    hintStyle: const TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.textSecondaryColor,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: AppTheme.primaryColor,
+                    ),
+                    suffixIcon: fieldTextEditingController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              fieldTextEditingController.clear();
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: const Color(0xFFF1F5F9),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: AppTheme.primaryColor,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                );
+              },
           optionsViewBuilder: (context, onSelected, options) {
             return Align(
               alignment: Alignment.topLeft,
@@ -5371,19 +6074,28 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 elevation: 6,
                 borderRadius: BorderRadius.circular(12),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 280, maxWidth: 650),
+                  constraints: const BoxConstraints(
+                    maxHeight: 280,
+                    maxWidth: 650,
+                  ),
                   child: ListView.separated(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     shrinkWrap: true,
                     itemCount: options.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    separatorBuilder: (_, __) =>
+                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
                     itemBuilder: (BuildContext context, int index) {
                       final Icd10Item option = options.elementAt(index);
-                      final isAlreadyAdded = _selectedIcd10List.any((it) => it.code == option.code);
+                      final isAlreadyAdded = _selectedIcd10List.any(
+                        (it) => it.code == option.code,
+                      );
                       return ListTile(
                         dense: true,
                         leading: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: AppTheme.primaryColor.withOpacity(0.1),
                             borderRadius: BorderRadius.circular(6),
@@ -5413,8 +6125,16 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           ),
                         ),
                         trailing: isAlreadyAdded
-                            ? const Icon(Icons.check_circle, color: AppTheme.secondaryColor, size: 20)
-                            : const Icon(Icons.add_circle_outline, color: AppTheme.primaryColor, size: 20),
+                            ? const Icon(
+                                Icons.check_circle,
+                                color: AppTheme.secondaryColor,
+                                size: 20,
+                              )
+                            : const Icon(
+                                Icons.add_circle_outline,
+                                color: AppTheme.primaryColor,
+                                size: 20,
+                              ),
                         onTap: () {
                           onSelected(option);
                         },
@@ -5452,7 +6172,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   _syncDiagnosisController();
                 });
               },
-              icon: const Icon(Icons.clear_all, size: 16, color: AppTheme.dangerColor),
+              icon: const Icon(
+                Icons.clear_all,
+                size: 16,
+                color: AppTheme.dangerColor,
+              ),
               label: const Text(
                 'Clear All',
                 style: TextStyle(color: AppTheme.dangerColor, fontSize: 12),
@@ -5469,18 +6193,27 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: isPrimary ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
+              color: isPrimary
+                  ? const Color(0xFFF0FDF4)
+                  : const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isPrimary ? AppTheme.secondaryColor.withOpacity(0.5) : const Color(0xFFE2E8F0),
+                color: isPrimary
+                    ? AppTheme.secondaryColor.withOpacity(0.5)
+                    : const Color(0xFFE2E8F0),
               ),
             ),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
-                    color: isPrimary ? AppTheme.secondaryColor : AppTheme.primaryColor,
+                    color: isPrimary
+                        ? AppTheme.secondaryColor
+                        : AppTheme.primaryColor,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -5510,14 +6243,20 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
-                          color: isPrimary ? AppTheme.secondaryColor : AppTheme.textSecondaryColor,
+                          color: isPrimary
+                              ? AppTheme.secondaryColor
+                              : AppTheme.textSecondaryColor,
                         ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, size: 18, color: AppTheme.textSecondaryColor),
+                  icon: const Icon(
+                    Icons.close,
+                    size: 18,
+                    color: AppTheme.textSecondaryColor,
+                  ),
                   onPressed: () {
                     setState(() {
                       _selectedIcd10List.removeAt(index);
@@ -5550,7 +6289,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           spacing: 8,
           runSpacing: 8,
           children: _quickCommonIcd10.map((item) {
-            final isAdded = _selectedIcd10List.any((it) => it.code == item.code);
+            final isAdded = _selectedIcd10List.any(
+              (it) => it.code == item.code,
+            );
             return ActionChip(
               avatar: isAdded
                   ? const Icon(Icons.check, size: 14, color: Colors.white)
@@ -5563,17 +6304,23 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   color: isAdded ? Colors.white : AppTheme.textPrimaryColor,
                 ),
               ),
-              backgroundColor: isAdded ? AppTheme.primaryColor : const Color(0xFFF1F5F9),
+              backgroundColor: isAdded
+                  ? AppTheme.primaryColor
+                  : const Color(0xFFF1F5F9),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
                 side: BorderSide(
-                  color: isAdded ? AppTheme.primaryColor : const Color(0xFFE2E8F0),
+                  color: isAdded
+                      ? AppTheme.primaryColor
+                      : const Color(0xFFE2E8F0),
                 ),
               ),
               onPressed: () {
                 setState(() {
                   if (isAdded) {
-                    _selectedIcd10List.removeWhere((it) => it.code == item.code);
+                    _selectedIcd10List.removeWhere(
+                      (it) => it.code == item.code,
+                    );
                   } else {
                     _selectedIcd10List.add(item);
                   }
@@ -5691,7 +6438,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
   Widget _buildAllergyAlertsBanner() {
     final combinedAllergies = _getCombinedPatientAllergies();
-    final prescribedMedNames = _medications.map((m) => m['name'] ?? '').toList();
+    final prescribedMedNames = _medications
+        .map((m) => m['name'] ?? '')
+        .toList();
     final allergyAlerts = ClinicalSafetyService.checkAllergies(
       patientAllergyText: combinedAllergies,
       prescribedMedications: prescribedMedNames,
@@ -5718,7 +6467,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
           children: [
             Row(
               children: [
-                const Icon(Icons.dangerous_rounded, color: AppTheme.dangerColor, size: 22),
+                const Icon(
+                  Icons.dangerous_rounded,
+                  color: AppTheme.dangerColor,
+                  size: 22,
+                ),
                 const SizedBox(width: 8),
                 const Text(
                   'Patient Drug Allergy Conflict Detected',
@@ -5730,14 +6483,21 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 ),
                 const Spacer(),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.dangerColor,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     '${allergyAlerts.length} ${allergyAlerts.length == 1 ? "Alert" : "Alerts"}',
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -5758,7 +6518,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: alert.severity.toLowerCase() == 'severe'
                                 ? const Color(0xFFFEE2E2)
@@ -5792,7 +6555,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     const SizedBox(height: 4),
                     Text(
                       alert.warningMessage,
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7F1D1D)),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF7F1D1D),
+                      ),
                     ),
                   ],
                 ),
@@ -5800,12 +6566,20 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             }).toList(),
             Row(
               children: [
-                const Icon(Icons.info_outline, size: 14, color: AppTheme.textSecondaryColor),
+                const Icon(
+                  Icons.info_outline,
+                  size: 14,
+                  color: AppTheme.textSecondaryColor,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     'Documented allergies: $combinedAllergies',
-                    style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor, fontStyle: FontStyle.italic),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.textSecondaryColor,
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                 ),
               ],
@@ -5826,19 +6600,27 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         ),
         child: Row(
           children: [
-            const Icon(Icons.verified_user_outlined, color: AppTheme.secondaryColor, size: 18),
+            const Icon(
+              Icons.verified_user_outlined,
+              color: AppTheme.secondaryColor,
+              size: 18,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: RichText(
                 text: TextSpan(
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF166534)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF166534),
+                  ),
                   children: [
                     const TextSpan(
                       text: 'Allergy Clearance: ',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     TextSpan(
-                      text: 'No contraindications detected for patient allergies ($combinedAllergies).',
+                      text:
+                          'No contraindications detected for patient allergies ($combinedAllergies).',
                     ),
                   ],
                 ),
@@ -5855,8 +6637,12 @@ class _NewConsultationViewState extends State<NewConsultationView> {
   Widget _buildDrugInteractionsPanel() {
     if (_medications.length < 2) return const SizedBox.shrink();
 
-    final prescribedMedNames = _medications.map((m) => m['name'] ?? '').toList();
-    final interactions = ClinicalSafetyService.checkDrugInteractions(prescribedMedNames);
+    final prescribedMedNames = _medications
+        .map((m) => m['name'] ?? '')
+        .toList();
+    final interactions = ClinicalSafetyService.checkDrugInteractions(
+      prescribedMedNames,
+    );
 
     if (interactions.isEmpty) {
       return Container(
@@ -5869,11 +6655,19 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         ),
         child: Row(
           children: [
-            const Icon(Icons.check_circle_outline, color: AppTheme.secondaryColor, size: 16),
+            const Icon(
+              Icons.check_circle_outline,
+              color: AppTheme.secondaryColor,
+              size: 16,
+            ),
             const SizedBox(width: 8),
             Text(
               'Zero drug-drug interactions detected across ${_medications.length} prescribed medications.',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF334155), fontWeight: FontWeight.w500),
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF334155),
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -5900,7 +6694,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         children: [
           Row(
             children: [
-              const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 22),
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFD97706),
+                size: 22,
+              ),
               const SizedBox(width: 8),
               const Text(
                 'Clinical Drug-Drug Interaction Alert',
@@ -5919,7 +6717,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 ),
                 child: Text(
                   '${interactions.length} ${interactions.length == 1 ? "Pair" : "Pairs"}',
-                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
@@ -5940,7 +6742,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: inter.severityBgColor,
                           borderRadius: BorderRadius.circular(4),
@@ -5979,7 +6784,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   const SizedBox(height: 4),
                   Text(
                     'Mechanism: ${inter.mechanism}',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF475569),
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Container(
@@ -6082,7 +6890,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppTheme.primaryColor,
                         side: const BorderSide(color: AppTheme.borderColor),
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 8,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -6115,7 +6926,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryColor,
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 8,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -6176,7 +6990,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.logoRed,
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 8,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
@@ -6345,10 +7162,12 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     );
   }
 
-  static final RegExp _medicalTextRegex =
-      RegExp(r"^[a-zA-Z0-9 .,/#\-\(\):;\n\r'%+&°]*$");
-  static final RegExp _medicalDocTitleRegex =
-      RegExp(r"^[a-zA-Z0-9 _.,/#\-\(\):;'%+&°]*$");
+  static final RegExp _medicalTextRegex = RegExp(
+    r"^[a-zA-Z0-9 .,/#\-\(\):;\n\r'%+&°]*$",
+  );
+  static final RegExp _medicalDocTitleRegex = RegExp(
+    r"^[a-zA-Z0-9 _.,/#\-\(\):;'%+&°]*$",
+  );
   static final RegExp _hasAlphaRegex = RegExp(r'(?:[a-zA-Z].*){2,}');
 
   String? _validateMedicalTextContent(
@@ -6366,8 +7185,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       if (!_hasAlphaRegex.hasMatch(trimmed)) {
         return 'Please enter valid text (cannot be only numbers or special characters)';
       }
-      final allowedRegex =
-          allowUnderscore ? _medicalDocTitleRegex : _medicalTextRegex;
+      final allowedRegex = allowUnderscore
+          ? _medicalDocTitleRegex
+          : _medicalTextRegex;
       if (!allowedRegex.hasMatch(trimmed)) {
         return allowUnderscore
             ? 'Only letters, numbers, and . , / # - ( ) : ; _ % + & ° are allowed'
@@ -6393,11 +7213,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     final isPaused = isCurrentActive && _isSpeechPaused;
 
     String? fieldValidator(String? v) => _validateMedicalTextContent(
-          v,
-          required: required,
-          validateContent: validateContent,
-          maxLen: maxLen,
-        );
+      v,
+      required: required,
+      validateContent: validateContent,
+      maxLen: maxLen,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -6430,15 +7250,13 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             color: isListening
                 ? Colors.red.withValues(alpha: 0.02)
                 : (isPaused
-                    ? Colors.amber.withValues(alpha: 0.02)
-                    : AppTheme.backgroundColor),
+                      ? Colors.amber.withValues(alpha: 0.02)
+                      : AppTheme.backgroundColor),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: isListening
                   ? Colors.red.shade400
-                  : (isPaused
-                      ? Colors.orange.shade400
-                      : AppTheme.borderColor),
+                  : (isPaused ? Colors.orange.shade400 : AppTheme.borderColor),
               width: (isListening || isPaused) ? 1.5 : 1.0,
             ),
           ),
@@ -6450,9 +7268,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                 maxLines: 3,
                 maxLength: maxLen,
                 autovalidateMode: AutovalidateMode.onUserInteraction,
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(maxLen),
-                ],
+                inputFormatters: [LengthLimitingTextInputFormatter(maxLen)],
                 validator: fieldValidator,
                 decoration: InputDecoration(
                   hintText: hint,
@@ -6484,8 +7300,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   color: isListening
                       ? Colors.red.withValues(alpha: 0.06)
                       : (isPaused
-                          ? Colors.orange.withValues(alpha: 0.06)
-                          : Colors.grey.shade50),
+                            ? Colors.orange.withValues(alpha: 0.06)
+                            : Colors.grey.shade50),
                   borderRadius: const BorderRadius.only(
                     bottomLeft: Radius.circular(7),
                     bottomRight: Radius.circular(7),
@@ -6495,8 +7311,8 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       color: isListening
                           ? Colors.red.shade200
                           : (isPaused
-                              ? Colors.orange.shade200
-                              : Colors.grey.shade200),
+                                ? Colors.orange.shade200
+                                : Colors.grey.shade200),
                     ),
                   ),
                 ),
@@ -6809,10 +7625,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                           caseSensitive: false,
                         ).firstMatch(val);
                         if (match != null) {
-                          _dosageController.text = match.group(1) ?? match.group(0) ?? '';
-                          _dosageError = _validateDosage(_dosageController.text);
+                          _dosageController.text =
+                              match.group(1) ?? match.group(0) ?? '';
+                          _dosageError = _validateDosage(
+                            _dosageController.text,
+                          );
                         } else if (_dosageController.text.isNotEmpty) {
-                          _dosageError = _validateDosage(_dosageController.text);
+                          _dosageError = _validateDosage(
+                            _dosageController.text,
+                          );
                         }
                       });
                     }
@@ -6971,18 +7792,18 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   color: hasError
                       ? AppTheme.dangerColor.withValues(alpha: 0.05)
                       : (isListening
-                          ? Colors.red.withValues(alpha: 0.04)
-                          : (isPaused
-                              ? Colors.amber.withValues(alpha: 0.04)
-                              : const Color(0xFFF1F5F9))),
+                            ? Colors.red.withValues(alpha: 0.04)
+                            : (isPaused
+                                  ? Colors.amber.withValues(alpha: 0.04)
+                                  : const Color(0xFFF1F5F9))),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     width: hasError ? 1.5 : (isFocused ? 1.4 : 1.0),
                     color: hasError
                         ? AppTheme.dangerColor
                         : (isFocused
-                            ? AppTheme.primaryColor
-                            : const Color(0xFFE2E8F0)),
+                              ? AppTheme.primaryColor
+                              : const Color(0xFFE2E8F0)),
                   ),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -7023,33 +7844,61 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       if (isCurrentActive) ...[
                         if (isListening)
                           IconButton(
-                            icon: const Icon(Icons.pause_rounded, size: 16, color: Colors.orange),
+                            icon: const Icon(
+                              Icons.pause_rounded,
+                              size: 16,
+                              color: Colors.orange,
+                            ),
                             tooltip: 'Pause voice input',
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                            constraints: const BoxConstraints(
+                              minWidth: 24,
+                              minHeight: 24,
+                            ),
                             onPressed: _pauseSpeech,
                           ),
                         if (isPaused)
                           IconButton(
-                            icon: const Icon(Icons.play_arrow_rounded, size: 16, color: AppTheme.primaryColor),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 16,
+                              color: AppTheme.primaryColor,
+                            ),
                             tooltip: 'Resume voice input',
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                            constraints: const BoxConstraints(
+                              minWidth: 24,
+                              minHeight: 24,
+                            ),
                             onPressed: _resumeSpeech,
                           ),
                         IconButton(
-                          icon: const Icon(Icons.stop_rounded, size: 16, color: Colors.red),
+                          icon: const Icon(
+                            Icons.stop_rounded,
+                            size: 16,
+                            color: Colors.red,
+                          ),
                           tooltip: 'Stop voice input',
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                          constraints: const BoxConstraints(
+                            minWidth: 24,
+                            minHeight: 24,
+                          ),
                           onPressed: _stopSpeech,
                         ),
                       ] else
                         IconButton(
-                          icon: const Icon(Icons.mic_none_rounded, size: 16, color: AppTheme.primaryColor),
+                          icon: const Icon(
+                            Icons.mic_none_rounded,
+                            size: 16,
+                            color: AppTheme.primaryColor,
+                          ),
                           tooltip: 'Start Voice Input',
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                          constraints: const BoxConstraints(
+                            minWidth: 24,
+                            minHeight: 24,
+                          ),
                           onPressed: () => _startSpeech(controller, label),
                         ),
                     ],
@@ -7080,7 +7929,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
 
     final combinedAllergies = _getCombinedPatientAllergies();
     final allDrugNames = _medications.map((m) => m['name'] ?? '').toList();
-    final allInteractions = ClinicalSafetyService.checkDrugInteractions(allDrugNames);
+    final allInteractions = ClinicalSafetyService.checkDrugInteractions(
+      allDrugNames,
+    );
 
     return Column(
       children: _medications.asMap().entries.map((entry) {
@@ -7120,7 +7971,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             border: Border.all(
               color: hasAllergy
                   ? const Color(0xFFFCA5A5)
-                  : (hasInteraction ? const Color(0xFFFDE68A) : AppTheme.borderColor),
+                  : (hasInteraction
+                        ? const Color(0xFFFDE68A)
+                        : AppTheme.borderColor),
             ),
           ),
           child: Column(
@@ -7132,7 +7985,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                     Icons.medication,
                     color: hasAllergy
                         ? AppTheme.dangerColor
-                        : (hasInteraction ? const Color(0xFFD97706) : AppTheme.primaryColor),
+                        : (hasInteraction
+                              ? const Color(0xFFD97706)
+                              : AppTheme.primaryColor),
                     size: 16,
                   ),
                   const SizedBox(width: 8),
@@ -7142,7 +7997,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
-                        color: hasAllergy ? const Color(0xFF991B1B) : const Color(0xFF1E293B),
+                        color: hasAllergy
+                            ? const Color(0xFF991B1B)
+                            : const Color(0xFF1E293B),
                       ),
                     ),
                   ),
@@ -7164,7 +8021,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                   children: [
                     if (hasAllergy)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFEE2E2),
                           borderRadius: BorderRadius.circular(4),
@@ -7173,7 +8033,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.dangerous, size: 12, color: AppTheme.dangerColor),
+                            const Icon(
+                              Icons.dangerous,
+                              size: 12,
+                              color: AppTheme.dangerColor,
+                            ),
                             const SizedBox(width: 4),
                             Text(
                               'Allergy: ${itemAllergies.first.matchedAllergen}',
@@ -7188,7 +8052,10 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                       ),
                     if (hasInteraction)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFEF3C7),
                           borderRadius: BorderRadius.circular(4),
@@ -7197,7 +8064,11 @@ class _NewConsultationViewState extends State<NewConsultationView> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.warning_amber_rounded, size: 12, color: Color(0xFFD97706)),
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 12,
+                              color: Color(0xFFD97706),
+                            ),
                             const SizedBox(width: 4),
                             Text(
                               'Interaction (${itemInteractions.first.severity})',
@@ -7234,7 +8105,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     }
 
     if (rawText.length < 2) {
-      setState(() => _customLabError = 'Test name must be at least 2 characters');
+      setState(
+        () => _customLabError = 'Test name must be at least 2 characters',
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Custom lab test name must be at least 2 characters.'),
@@ -7244,14 +8117,15 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       return;
     }
 
-    final labErr = _validateMedicalTextContent(rawText, required: true, maxLen: 80);
+    final labErr = _validateMedicalTextContent(
+      rawText,
+      required: true,
+      maxLen: 80,
+    );
     if (labErr != null) {
       setState(() => _customLabError = labErr);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(labErr),
-          backgroundColor: AppTheme.dangerColor,
-        ),
+        SnackBar(content: Text(labErr), backgroundColor: AppTheme.dangerColor),
       );
       return;
     }
@@ -7282,7 +8156,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
       setState(() => _customLabError = 'Must contain at least one letter');
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Custom lab test name must contain alphabetic characters.'),
+          content: Text(
+            'Custom lab test name must contain alphabetic characters.',
+          ),
           backgroundColor: AppTheme.dangerColor,
         ),
       );
@@ -7311,10 +8187,14 @@ class _NewConsultationViewState extends State<NewConsultationView> {
     );
     if (standardMatch.isNotEmpty) {
       if (_standardLabs[standardMatch] == true) {
-        setState(() => _customLabError = '"$standardMatch" has already been selected');
+        setState(
+          () => _customLabError = '"$standardMatch" has already been selected',
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('"$standardMatch" has already been selected under Standard Investigations.'),
+            content: Text(
+              '"$standardMatch" has already been selected under Standard Investigations.',
+            ),
             backgroundColor: AppTheme.dangerColor,
           ),
         );
@@ -7327,7 +8207,9 @@ class _NewConsultationViewState extends State<NewConsultationView> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('"$standardMatch" selected under Standard Investigations.'),
+            content: Text(
+              '"$standardMatch" selected under Standard Investigations.',
+            ),
             backgroundColor: AppTheme.secondaryColor,
           ),
         );

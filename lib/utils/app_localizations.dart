@@ -1143,6 +1143,7 @@ class AppLocalizations {
       'appt_type_new_visit': 'New Visit',
       'appt_type_scheduled': 'Scheduled',
       'appt_type_emergency': 'Emergency',
+      'appt_type_home_visit': 'Home Visit',
 
       'dept_gen_medicine': 'General Medicine',
       'dept_cardiology': 'Cardiology',
@@ -2805,6 +2806,7 @@ class AppLocalizations {
       'appt_type_new_visit': 'புதிய வருகை (New Visit)',
       'appt_type_scheduled': 'திட்டமிடப்பட்டது (Scheduled)',
       'appt_type_emergency': 'அவசர சிகிச்சை (Emergency)',
+      'appt_type_home_visit': 'வீட்டு வருகை (Home Visit)',
 
       'dept_gen_medicine': 'பொது மருத்துவம் (General Medicine)',
       'dept_cardiology': 'இதயவியல் (Cardiology)',

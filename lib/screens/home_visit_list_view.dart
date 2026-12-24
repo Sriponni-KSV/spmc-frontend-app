@@ -607,7 +607,11 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
         }
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [searchField, dateFilters],
+          children: [
+            Flexible(flex: 1, child: searchField),
+            const SizedBox(width: 12),
+            Flexible(flex: 2, child: dateFilters),
+          ],
         );
       },
     );
@@ -1311,7 +1315,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isNarrow = constraints.maxWidth < 700;
+          final isNarrow = constraints.maxWidth < 980;
 
           // Reusable execute button builder
           Widget buildExecuteBtn({bool expanded = false}) => Builder(
