@@ -1759,7 +1759,7 @@ class AppLocalizations {
       // Actions & General Buttons
       'save': 'சேமி',
       'cancel': 'ரத்து செய்',
-      'close': 'மூடு',
+      'close': 'வெளியேறு',
       'submit': 'சமர்ப்பி',
       'edit': 'திருத்து',
       'delete': 'நீக்கு',
@@ -2792,7 +2792,7 @@ class AppLocalizations {
       'captured_at_label': 'எடுக்கப்பட்ட நேரம்:',
       'open_image_new_tab': 'புதிய தாவலில் படத்தைத் திறக்கவும்',
       'delete_photo_evidence': 'புகைப்பட ஆதாரத்தை நீக்கு',
-      'close_preview': 'முன்னோட்டத்தை மூடு',
+      'close_preview': 'முன்னோட்டத்திலிருந்து வெளியேறு',
       'full_image_preview_unavailable':
           'முழு அளவு பட முன்னோட்டம் கிடைக்கவில்லை',
       'uploaded_evidence_file': 'பதிவேற்றப்பட்ட ஆதாரக் கோப்பு',
@@ -3729,6 +3729,11 @@ extension AppLocalizationExtension on BuildContext {
     switch (role.trim().toLowerCase()) {
       case 'nurse':
         return tr('nurse', fallback: 'Nurse');
+      case 'home care nurse':
+      case 'home_care_nurse':
+        return Localizations.localeOf(this).languageCode == 'ta'
+            ? 'வீட்டு பராமரிப்பு செவிலியர்'
+            : 'Home Care Nurse';
       case 'head nurse':
       case 'head_nurse':
         return tr('head_nurse', fallback: 'Head Nurse');

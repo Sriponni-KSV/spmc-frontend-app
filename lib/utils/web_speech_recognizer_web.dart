@@ -5,7 +5,7 @@ void _ensureJsSpeechRecognizer() {
   try {
     if (js.context.hasProperty('speechRecognizer') &&
         js.context['speechRecognizer'] != null &&
-        js.context['speechRecognizer']['_isV4'] == true) {
+        js.context['speechRecognizer']['_isV7'] == true) {
       return;
     }
   } catch (_) {}
@@ -13,7 +13,7 @@ void _ensureJsSpeechRecognizer() {
   try {
     final jsCode = '''
     (function() {
-      if (window.speechRecognizer && window.speechRecognizer._isV4) {
+      if (window.speechRecognizer && window.speechRecognizer._isV7) {
         return;
       }
 
@@ -29,7 +29,7 @@ void _ensureJsSpeechRecognizer() {
       }
 
       window.speechRecognizer = {
-        _isV4: true,
+        _isV7: true,
         recognition: null,
         isUserListening: false,
         isReady: true,
@@ -38,9 +38,16 @@ void _ensureJsSpeechRecognizer() {
         onErrorCallback: null,
         accumulatedFinal: '',
         sessionFinal: '',
-        targetLang: 'en-IN',
+        sessionInterim: '',
+        targetLang: 'ta-IN',
         _restartTimer: null,
         _retryTimer: null,
+        _watchdogTimer: null,
+        _keepAliveTimer: null,
+        _sessionStartedAt: 0,
+        _lastResultAt: 0,
+        _lastError: null,
+        _networkErrorCount: 0,
         _triedMicUnlock: false,
 
         isSupported: function() {
@@ -69,12 +76,58 @@ void _ensureJsSpeechRecognizer() {
           this.isUserListening = true;
           this.accumulatedFinal = '';
           this.sessionFinal = '';
-          this.targetLang = (lang && lang.trim()) ? lang.trim() : 'en-IN';
+          this.sessionInterim = '';
+          this.targetLang = (lang && lang.trim()) ? lang.trim() : 'ta-IN';
           this._triedMicUnlock = false;
+          this._lastError = null;
+          this._networkErrorCount = 0;
+          this._lastResultAt = Date.now();
+          this._sessionStartedAt = Date.now();
+          this._clearTimers();
 
           this._stopCurrentRecognition();
+          this._startKeepAlive();
           this._safeStart(0);
           return true;
+        },
+
+        _clearTimers: function() {
+          if (this._restartTimer) { clearTimeout(this._restartTimer); this._restartTimer = null; }
+          if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
+          if (this._watchdogTimer) { clearTimeout(this._watchdogTimer); this._watchdogTimer = null; }
+        },
+
+        _startKeepAlive: function() {
+          if (this._keepAliveTimer) {
+            clearInterval(this._keepAliveTimer);
+          }
+          this._keepAliveTimer = setInterval(() => {
+            if (!this.isUserListening) {
+              clearInterval(this._keepAliveTimer);
+              this._keepAliveTimer = null;
+              return;
+            }
+            const now = Date.now();
+            const idleMs = now - (this._lastResultAt || this._sessionStartedAt || now);
+            const sessionAgeMs = now - (this._sessionStartedAt || now);
+            if (!this.recognition && !this._restartTimer && !this._retryTimer) {
+              this._safeStart(0);
+            } else if (this.recognition && ((sessionAgeMs >= 35000 && idleMs >= 6000) || idleMs >= 15000)) {
+              const chunk = [this.sessionFinal, this.sessionInterim].filter(Boolean).join(' ').trim();
+              if (chunk) {
+                this.accumulatedFinal = (this.accumulatedFinal ? this.accumulatedFinal + ' ' : '') + chunk;
+                this.sessionFinal = '';
+                this.sessionInterim = '';
+              }
+              this._lastResultAt = now;
+              this._stopCurrentRecognition();
+              clearTimeout(this._restartTimer);
+              this._restartTimer = setTimeout(() => {
+                this._restartTimer = null;
+                if (this.isUserListening) this._safeStart(0);
+              }, 180);
+            }
+          }, 3000);
         },
 
         _stopCurrentRecognition: function() {
@@ -108,6 +161,11 @@ void _ensureJsSpeechRecognizer() {
             rec.lang = this.targetLang || 'en-IN';
 
             rec.onstart = () => {
+              if (this._watchdogTimer) {
+                clearTimeout(this._watchdogTimer);
+                this._watchdogTimer = null;
+              }
+              this._sessionStartedAt = Date.now();
               if (this.isUserListening && this.onStatusCallback) {
                 this.onStatusCallback('listening');
               }
@@ -115,6 +173,9 @@ void _ensureJsSpeechRecognizer() {
 
             rec.onresult = (event) => {
               if (!this.isUserListening) return;
+              this._lastResultAt = Date.now();
+              this._networkErrorCount = 0;
+              this._lastError = null;
               let finalChunk = '';
               let interimChunk = '';
 
@@ -131,6 +192,7 @@ void _ensureJsSpeechRecognizer() {
               }
 
               this.sessionFinal = finalChunk;
+              this.sessionInterim = interimChunk;
               const livePart = [finalChunk, interimChunk].filter(Boolean).join(' ');
               let full = this.accumulatedFinal;
               if (livePart) {
@@ -147,6 +209,13 @@ void _ensureJsSpeechRecognizer() {
               const err = event.error;
 
               if (err === 'no-speech' || err === 'aborted') {
+                this._lastError = err;
+                return;
+              }
+
+              if (err === 'network') {
+                this._lastError = 'network';
+                this._networkErrorCount = (this._networkErrorCount || 0) + 1;
                 return;
               }
 
@@ -208,25 +277,43 @@ void _ensureJsSpeechRecognizer() {
 
             rec.onend = () => {
               if (this.recognition !== rec) return;
+              if (this._watchdogTimer) {
+                clearTimeout(this._watchdogTimer);
+                this._watchdogTimer = null;
+              }
+              this.recognition = null;
 
               if (this.isUserListening) {
-                if (this.sessionFinal) {
-                  this.accumulatedFinal = (this.accumulatedFinal ? this.accumulatedFinal + ' ' : '') + this.sessionFinal;
+                const chunk = [this.sessionFinal, this.sessionInterim].filter(Boolean).join(' ').trim();
+                if (chunk) {
+                  this.accumulatedFinal = (this.accumulatedFinal ? this.accumulatedFinal + ' ' : '') + chunk;
                   this.sessionFinal = '';
+                  this.sessionInterim = '';
                 }
                 clearTimeout(this._restartTimer);
+                const restartDelay = this._lastError === 'network'
+                  ? Math.min(800 + (this._networkErrorCount * 250), 3000)
+                  : (this._lastError === 'no-speech' || this._lastError === 'aborted' ? 150 : 180);
+                this._lastError = null;
                 this._restartTimer = setTimeout(() => {
+                  this._restartTimer = null;
                   if (this.isUserListening) {
                     this._safeStart(0);
                   }
-                }, 100);
+                }, restartDelay);
               } else {
-                this.recognition = null;
                 if (this.onStatusCallback) this.onStatusCallback('notListening');
               }
             };
 
             rec.start();
+            clearTimeout(this._watchdogTimer);
+            this._watchdogTimer = setTimeout(() => {
+              if (this.isUserListening && this.recognition === rec) {
+                try { rec.abort(); } catch (_) {}
+                this._safeStart(Math.min(attempt + 1, 3));
+              }
+            }, 3500);
           } catch(err) {
             const errStr = (err && err.message) ? err.message : String(err);
             console.warn("Speech start exception (attempt " + attempt + "):", errStr);
@@ -255,17 +342,16 @@ void _ensureJsSpeechRecognizer() {
 
         stop: function() {
           this.isUserListening = false;
-          if (this._restartTimer) {
-            clearTimeout(this._restartTimer);
-            this._restartTimer = null;
+          if (this._keepAliveTimer) {
+            clearInterval(this._keepAliveTimer);
+            this._keepAliveTimer = null;
           }
-          if (this._retryTimer) {
-            clearTimeout(this._retryTimer);
-            this._retryTimer = null;
-          }
-          if (this.sessionFinal) {
-            this.accumulatedFinal = (this.accumulatedFinal ? this.accumulatedFinal + ' ' : '') + this.sessionFinal;
+          this._clearTimers();
+          const chunk = (this.sessionFinal || this.sessionInterim || '').trim();
+          if (chunk) {
+            this.accumulatedFinal = (this.accumulatedFinal ? this.accumulatedFinal + ' ' : '') + chunk;
             this.sessionFinal = '';
+            this.sessionInterim = '';
           }
           this._stopCurrentRecognition();
           if (this.onStatusCallback) {
@@ -275,16 +361,14 @@ void _ensureJsSpeechRecognizer() {
 
         abort: function() {
           this.isUserListening = false;
-          if (this._restartTimer) {
-            clearTimeout(this._restartTimer);
-            this._restartTimer = null;
+          if (this._keepAliveTimer) {
+            clearInterval(this._keepAliveTimer);
+            this._keepAliveTimer = null;
           }
-          if (this._retryTimer) {
-            clearTimeout(this._retryTimer);
-            this._retryTimer = null;
-          }
+          this._clearTimers();
           this.accumulatedFinal = '';
           this.sessionFinal = '';
+          this.sessionInterim = '';
           this._stopCurrentRecognition();
           if (this.onStatusCallback) {
             try { this.onStatusCallback('notListening'); } catch(e) {}

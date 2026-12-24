@@ -118,6 +118,7 @@ class AppRouter {
           'Doctor',
           'Anaesthetist',
           'Nurse',
+          'Home Care Nurse',
           'Head Nurse',
           'Front Desk',
           'Receptionist',
@@ -149,7 +150,9 @@ class AppRouter {
         // 3. Authenticated Users attempting to access public routes or generic /dashboard: Redirect directly to role dashboard
         if (goingToPublic || state.matchedLocation == AppRoutes.dashboard) {
           final role = authProvider.user!.role;
-          if (role == 'Nurse' || role == 'Head Nurse') {
+          if (role == 'Home Care Nurse') {
+            return AppRoutes.nurseHomeVisits;
+          } else if (role == 'Nurse' || role == 'Head Nurse') {
             return AppRoutes.nurseDashboard;
           } else if (role == 'Admin' ||
               role == 'Supervisor' ||
@@ -230,9 +233,15 @@ class AppRouter {
             return AppRoutes.adminPatients;
           }
         } else if (path.startsWith('/nurse')) {
-          final isNurse = userRole == 'Nurse' || userRole == 'Head Nurse';
+          final isNurse = userRole == 'Nurse' ||
+              userRole == 'Home Care Nurse' ||
+              userRole == 'Head Nurse';
           if (!isNurse) {
             return AppRoutes.dashboard;
+          }
+          // Home Care Nurse has no Dashboard page — redirect straight to Home Visit Care
+          if (userRole == 'Home Care Nurse' && path == AppRoutes.nurseDashboard) {
+            return AppRoutes.nurseHomeVisits;
           }
           if ((path == AppRoutes.nursePatients ||
                   path == AppRoutes.nurseViewPatient) &&

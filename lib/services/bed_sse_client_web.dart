@@ -5,7 +5,13 @@ import 'dart:html' as html;
 /// Web (Chrome/Browser) Server-Sent Events listener using native EventSource
 /// for immediate cross-session bed availability updates.
 class BedSseConnection {
+  /// Ensures at most one active EventSource per stream path within the current
+  /// Dart isolate (paired with window.EventSource deduplication in web/index.html
+  /// for hot restarts).
+  static final Map<String, html.EventSource> _activeByPath = {};
+
   final String streamUrl;
+  final String eventName;
   final void Function() onBedEvent;
   final void Function(bool connected) onConnectionChanged;
 
@@ -16,8 +22,11 @@ class BedSseConnection {
   Timer? _reconnectTimer;
   bool _disposed = false;
 
+  String get _pathKey => streamUrl.split('?').first;
+
   BedSseConnection({
     required this.streamUrl,
+    this.eventName = 'beds_updated',
     required this.onBedEvent,
     required this.onConnectionChanged,
   });
@@ -31,14 +40,18 @@ class BedSseConnection {
     if (_disposed) return;
     _cleanupSource();
     try {
+      final previous = _activeByPath.remove(_pathKey);
+      previous?.close();
+
       final source = html.EventSource(streamUrl);
       _eventSource = source;
+      _activeByPath[_pathKey] = source;
 
       _openSub = source.onOpen.listen((_) {
         if (!_disposed) onConnectionChanged(true);
       });
 
-      _updateSub = source.on['beds_updated'].listen((_) {
+      _updateSub = source.on[eventName].listen((_) {
         if (!_disposed) onBedEvent();
       });
 
@@ -68,6 +81,9 @@ class BedSseConnection {
     _openSub = null;
     _errSub?.cancel();
     _errSub = null;
+    if (_activeByPath[_pathKey] == _eventSource) {
+      _activeByPath.remove(_pathKey);
+    }
     _eventSource?.close();
     _eventSource = null;
   }

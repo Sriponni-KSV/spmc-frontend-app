@@ -367,9 +367,10 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
   Widget _buildSearchAndDateFilterBar() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 700;
+        final isMobile = constraints.maxWidth < 960;
         final authUser = Provider.of<AuthProvider>(context, listen: false).user;
-        final isNurse = authUser != null && authUser.role == 'Nurse';
+        final isNurse = authUser != null &&
+            (authUser.role == 'Nurse' || authUser.role == 'Home Care Nurse');
         final hintText = isNurse
             ? context.tr('search_patient_hint', fallback: 'Search patient, patient ID, visit #...')
             : context.tr('search_patient_admin_hint', fallback: 'Search patient, patient ID, nurse, visit #...');
@@ -430,187 +431,141 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
           ),
         );
 
-        final dateFilters = SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ChoiceChip(
-                showCheckmark: false,
-                label: Text(
-                  context.tr('all_dates', fallback: 'All Dates'),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                selected: _dateFilterType == 'All Dates',
-                selectedColor: AppTheme.primaryColor,
-                backgroundColor: Colors.white,
-                labelStyle: TextStyle(
-                  color: _dateFilterType == 'All Dates'
-                      ? Colors.white
-                      : AppTheme.textPrimaryColor,
-                  fontWeight: _dateFilterType == 'All Dates'
-                      ? FontWeight.bold
-                      : FontWeight.w600,
-                ),
-                side: BorderSide(
-                  color: _dateFilterType == 'All Dates'
-                      ? AppTheme.primaryColor
-                      : const Color(0xFFCBD5E1),
-                ),
-                onSelected: (val) {
-                  if (val) {
-                    setState(() {
-                      _dateFilterType = 'All Dates';
-                      _selectedCustomDate = null;
-                      _currentPage = 1;
-                    });
-                  }
-                },
+        final dateOptions = <String, String>{
+          'Today': context.tr('today', fallback: 'Today'),
+          'Tomorrow': context.tr('tomorrow', fallback: 'Tomorrow'),
+          'All Dates': context.tr('all_dates', fallback: 'All Dates'),
+          'Custom': _selectedCustomDate != null
+              ? DateFormat('dd-MM-yyyy').format(_selectedCustomDate!)
+              : context.tr('pick_date', fallback: 'Pick Date'),
+        };
+
+        final statusOptions = <String, String>{
+          'All': context.tr('all', fallback: 'All'),
+          'Scheduled': context.tr(
+            'scheduled_status',
+            fallback: context.tr('scheduled', fallback: 'Scheduled'),
+          ),
+          'In-Progress': context.tr('in_progress', fallback: 'In-Progress'),
+          'Completed': context.tr('completed_status', fallback: 'Completed'),
+          'Cancelled': context.tr('cancelled', fallback: 'Cancelled'),
+        };
+
+        final dateDropdown = CustomDropdownSearch(
+          label: '',
+          hint: context.tr('date_label', fallback: 'Date'),
+          dropdownMap: dateOptions,
+          value: _dateFilterType,
+          allowFreeText: false,
+          readOnly: true,
+          height: 42,
+          fillColor: Colors.white,
+          borderColor: AppTheme.primaryColor.withValues(alpha: 0.5),
+          focusedBorderColor: AppTheme.primaryColor,
+          popupBgColor: Colors.white,
+          onChanged: (val) async {
+            if (val == null || val.isEmpty) return;
+            if (val == 'Custom') {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _selectedCustomDate ?? DateTime.now(),
+                firstDate: DateTime(2025),
+                lastDate: DateTime(2030),
+              );
+              if (picked != null) {
+                setState(() {
+                  _dateFilterType = 'Custom';
+                  _selectedCustomDate = picked;
+                  _currentPage = 1;
+                });
+              }
+            } else {
+              setState(() {
+                _dateFilterType = val;
+                _selectedCustomDate = null;
+                _currentPage = 1;
+              });
+            }
+          },
+        );
+
+        final statusDropdown = CustomDropdownSearch(
+          label: '',
+          hint: context.tr('status', fallback: 'Status'),
+          dropdownMap: statusOptions,
+          value: _selectedStatusFilter,
+          allowFreeText: false,
+          readOnly: true,
+          height: 42,
+          fillColor: Colors.white,
+          borderColor: AppTheme.primaryColor.withValues(alpha: 0.5),
+          focusedBorderColor: AppTheme.primaryColor,
+          popupBgColor: Colors.white,
+          onChanged: (val) {
+            if (val == null || val.isEmpty) return;
+            setState(() {
+              _selectedStatusFilter = val;
+              _currentPage = 1;
+            });
+          },
+        );
+
+        final refreshBtn = SizedBox(
+          height: 42,
+          width: 42,
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              padding: EdgeInsets.zero,
+              backgroundColor: Colors.white,
+              side: BorderSide(
+                color: AppTheme.primaryColor.withValues(alpha: 0.5),
               ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                showCheckmark: false,
-                label: Text(
-                  context.tr('today', fallback: 'Today'),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                selected: _dateFilterType == 'Today',
-                selectedColor: AppTheme.primaryColor,
-                backgroundColor: Colors.white,
-                labelStyle: TextStyle(
-                  color: _dateFilterType == 'Today'
-                      ? Colors.white
-                      : AppTheme.textPrimaryColor,
-                  fontWeight: _dateFilterType == 'Today'
-                      ? FontWeight.bold
-                      : FontWeight.w600,
-                ),
-                side: BorderSide(
-                  color: _dateFilterType == 'Today'
-                      ? AppTheme.primaryColor
-                      : const Color(0xFFCBD5E1),
-                ),
-                onSelected: (val) {
-                  if (val) {
-                    setState(() {
-                      _dateFilterType = 'Today';
-                      _selectedCustomDate = null;
-                      _currentPage = 1;
-                    });
-                  }
-                },
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                showCheckmark: false,
-                label: Text(
-                  context.tr('tomorrow', fallback: 'Tomorrow'),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                selected: _dateFilterType == 'Tomorrow',
-                selectedColor: AppTheme.primaryColor,
-                backgroundColor: Colors.white,
-                labelStyle: TextStyle(
-                  color: _dateFilterType == 'Tomorrow'
-                      ? Colors.white
-                      : AppTheme.textPrimaryColor,
-                  fontWeight: _dateFilterType == 'Tomorrow'
-                      ? FontWeight.bold
-                      : FontWeight.w600,
-                ),
-                side: BorderSide(
-                  color: _dateFilterType == 'Tomorrow'
-                      ? AppTheme.primaryColor
-                      : const Color(0xFFCBD5E1),
-                ),
-                onSelected: (val) {
-                  if (val) {
-                    setState(() {
-                      _dateFilterType = 'Tomorrow';
-                      _selectedCustomDate = null;
-                      _currentPage = 1;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: Icon(
-                  Icons.calendar_today,
-                  size: 14,
-                  color: _dateFilterType == 'Custom'
-                      ? Colors.white
-                      : Colors.grey.shade700,
-                ),
-                label: Text(
-                  _selectedCustomDate != null
-                      ? DateFormat('dd-MM-yyyy').format(_selectedCustomDate!)
-                      : context.tr('pick_date', fallback: 'Pick Date'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: _dateFilterType == 'Custom'
-                        ? Colors.white
-                        : AppTheme.textPrimaryColor,
-                    fontWeight: _dateFilterType == 'Custom'
-                        ? FontWeight.bold
-                        : FontWeight.w600,
-                  ),
-                ),
-                backgroundColor: _dateFilterType == 'Custom'
-                    ? AppTheme.primaryColor
-                    : Colors.white,
-                side: BorderSide(
-                  color: _dateFilterType == 'Custom'
-                      ? AppTheme.primaryColor
-                      : const Color(0xFFCBD5E1),
-                ),
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _selectedCustomDate ?? DateTime.now(),
-                    firstDate: DateTime(2025),
-                    lastDate: DateTime(2030),
-                  );
-                  if (picked != null) {
-                    setState(() {
-                      _dateFilterType = 'Custom';
-                      _selectedCustomDate = picked;
-                      _currentPage = 1;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                icon: const Icon(
-                  Icons.refresh,
-                  color: AppTheme.primaryColor,
-                  size: 20,
-                ),
-                tooltip: 'Refresh visits',
-                onPressed: () {
-                  Provider.of<HomeVisitController>(
-                    context,
-                    listen: false,
-                  ).fetchVisits();
-                  _fetchPatients();
-                },
-              ),
-            ],
+            ),
+            onPressed: () {
+              Provider.of<HomeVisitController>(
+                context,
+                listen: false,
+              ).fetchVisits();
+              _fetchPatients();
+            },
+            child: const Icon(
+              Icons.refresh_rounded,
+              color: AppTheme.primaryColor,
+              size: 20,
+            ),
           ),
         );
 
         if (isMobile) {
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [searchField, const SizedBox(height: 10), dateFilters],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              searchField,
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: dateDropdown),
+                  const SizedBox(width: 8),
+                  Expanded(child: statusDropdown),
+                  const SizedBox(width: 8),
+                  refreshBtn,
+                ],
+              ),
+            ],
           );
         }
         return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Flexible(flex: 1, child: searchField),
-            const SizedBox(width: 12),
-            Flexible(flex: 2, child: dateFilters),
+            Expanded(flex: 3, child: searchField),
+            const SizedBox(width: 10),
+            SizedBox(width: 165, child: dateDropdown),
+            const SizedBox(width: 10),
+            SizedBox(width: 165, child: statusDropdown),
+            const SizedBox(width: 8),
+            refreshBtn,
           ],
         );
       },
@@ -814,7 +769,8 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
     return Consumer<HomeVisitController>(
       builder: (context, controller, child) {
         final authUser = Provider.of<AuthProvider>(context, listen: false).user;
-        final isNurse = authUser != null && authUser.role == 'Nurse';
+        final isNurse = authUser != null &&
+            (authUser.role == 'Nurse' || authUser.role == 'Home Care Nurse');
 
         List<HomeVisitModel> visits = controller.visits;
         if (isNurse) {
@@ -1090,81 +1046,8 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
               _buildSummaryCards(allVisits),
               const SizedBox(height: 14),
 
-              // Search & Date Filter Bar
+              // Search & Compact Date/Status Filter Bar
               _buildSearchAndDateFilterBar(),
-              const SizedBox(height: 12),
-
-              // Filter Chips Row (Status)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children:
-                      [
-                        'All',
-                        'Scheduled',
-                        'In-Progress',
-                        'Completed',
-                        'Cancelled',
-                      ].map((status) {
-                        final isSelected = _selectedStatusFilter == status;
-                        Color activeColor = AppTheme.primaryColor;
-                        if (status == 'Scheduled')
-                          activeColor = Colors.orange.shade700;
-                        if (status == 'In-Progress')
-                          activeColor = const Color(0xFF0284C7);
-                        if (status == 'Completed')
-                          activeColor = AppTheme.secondaryColor;
-                        if (status == 'Cancelled')
-                          activeColor = AppTheme.dangerColor;
-
-                        String displayStatus = status;
-                        if (status == 'All') {
-                          displayStatus = context.tr('all', fallback: 'All');
-                        } else if (status == 'Scheduled') {
-                          displayStatus = context.tr('scheduled_status', fallback: context.tr('scheduled', fallback: 'Scheduled'));
-                        } else if (status == 'In-Progress') {
-                          displayStatus = context.tr('in_progress', fallback: 'In-Progress');
-                        } else if (status == 'Completed') {
-                          displayStatus = context.tr('completed_status', fallback: 'Completed');
-                        } else if (status == 'Cancelled') {
-                          displayStatus = context.tr('cancelled', fallback: 'Cancelled');
-                        }
-
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6.0),
-                          child: ChoiceChip(
-                            showCheckmark: false,
-                            label: Text(
-                              displayStatus,
-                              style: TextStyle(
-                                color: isSelected ? Colors.white : activeColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                              ),
-                            ),
-                            selected: isSelected,
-                            selectedColor: activeColor,
-                            backgroundColor: activeColor.withValues(
-                              alpha: 0.08,
-                            ),
-                            side: BorderSide(
-                              color: isSelected
-                                  ? activeColor
-                                  : activeColor.withValues(alpha: 0.2),
-                            ),
-                            onSelected: (val) {
-                              if (val) {
-                                setState(() {
-                                  _selectedStatusFilter = status;
-                                  _currentPage = 1;
-                                });
-                              }
-                            },
-                          ),
-                        );
-                      }).toList(),
-                ),
-              ),
               const SizedBox(height: 12),
 
               // Content Body
@@ -1219,42 +1102,202 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
-                            vertical: 16,
+                            vertical: 20,
                           ),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 24,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.home_work_outlined,
-                                  size: 40,
-                                  color: Colors.grey,
+                          child: Builder(
+                            builder: (ctx) {
+                              final isTa =
+                                  Localizations.localeOf(ctx).languageCode ==
+                                      'ta';
+                              final hasSearch = _searchQuery.trim().isNotEmpty;
+                              final hasStatus =
+                                  _selectedStatusFilter != 'All';
+                              final isTodayFilter =
+                                  _dateFilterType == 'Today';
+                              final isTomorrowFilter =
+                                  _dateFilterType == 'Tomorrow';
+                              final isCustomDateFilter =
+                                  _dateFilterType == 'Custom' &&
+                                      _selectedCustomDate != null;
+                              final hasAnyFilter = hasSearch ||
+                                  hasStatus ||
+                                  _dateFilterType != 'All Dates';
+
+                              final String title;
+                              final String subtitle;
+                              final IconData emptyIcon;
+                              if (hasSearch) {
+                                emptyIcon = Icons.search_off_rounded;
+                                title = isTa
+                                    ? 'பொருத்தமான வருகைகள் இல்லை'
+                                    : 'No Matching Home Visits';
+                                subtitle = isTa
+                                    ? '"${_searchQuery.trim()}" என்ற தேடலுக்கு எந்த வருகையும் இல்லை.'
+                                    : 'No visits match "${_searchQuery.trim()}". Try a different name or clear the search.';
+                              } else if (hasStatus) {
+                                emptyIcon = Icons.event_busy_rounded;
+                                final statusTa =
+                                    _selectedStatusFilter == 'Scheduled'
+                                        ? 'திட்டமிடப்பட்ட'
+                                        : _selectedStatusFilter == 'In-Progress'
+                                            ? 'நடைபெறும்'
+                                            : _selectedStatusFilter ==
+                                                    'Completed'
+                                                ? 'நிறைவடைந்த'
+                                                : 'ரத்து செய்யப்பட்ட';
+                                title = isTa
+                                    ? '$statusTa வீட்டு வருகைகள் இல்லை'
+                                    : 'No $_selectedStatusFilter Home Visits';
+                                subtitle = isTa
+                                    ? 'தேர்ந்தெடுக்கப்பட்ட வடிப்பானில் வீட்டு வருகைகள் எதுவும் இல்லை.'
+                                    : 'There are no ${_selectedStatusFilter.toLowerCase()} home visits for the selected date.';
+                              } else if (isTodayFilter) {
+                                emptyIcon = Icons.event_available_rounded;
+                                title = isTa
+                                    ? 'இன்று திட்டமிடப்பட்ட வீட்டு வருகைகள் இல்லை'
+                                    : 'No Scheduled Home Visits Today';
+                                subtitle = isNurse
+                                    ? (isTa
+                                          ? 'இன்று உங்களுக்கு எந்த வீட்டு வருகையும் ஒதுக்கப்படவில்லை. அனைத்து தேதிகளையும் பார்க்கவும் அல்லது புதுப்பி என்பதைத் தட்டவும்.'
+                                          : 'You have no home visits scheduled for today. Check "All Dates" or tap Refresh to update.')
+                                    : (isTa
+                                          ? 'இன்று எந்த வீட்டு வருகையும் திட்டமிடப்படவில்லை. "அனைத்து தேதிகளும்" என்பதைப் பார்க்கவும்.'
+                                          : 'No home visits are scheduled for today. Switch to "All Dates" to view other visits.');
+                              } else if (isTomorrowFilter) {
+                                emptyIcon = Icons.event_busy_rounded;
+                                title = isTa
+                                    ? 'நாளை திட்டமிடப்பட்ட வீட்டு வருகைகள் இல்லை'
+                                    : 'No Scheduled Home Visits Tomorrow';
+                                subtitle = isTa
+                                    ? 'நாளைக்கு எந்த வீட்டு வருகையும் ஒதுக்கப்படவில்லை.'
+                                    : 'No home visits are scheduled for tomorrow.';
+                              } else if (isCustomDateFilter) {
+                                emptyIcon = Icons.calendar_today_outlined;
+                                final dStr = DateFormat('dd MMM yyyy')
+                                    .format(_selectedCustomDate!);
+                                title = isTa
+                                    ? '$dStr அன்று வீட்டு வருகைகள் இல்லை'
+                                    : 'No Home Visits on $dStr';
+                                subtitle = isTa
+                                    ? 'வேறு தேதியைத் தேர்ந்தெடுக்கவும் அல்லது அனைத்து தேதிகளையும் பார்க்கவும்.'
+                                    : 'Select another date or switch to "All Dates".';
+                              } else {
+                                emptyIcon = Icons.home_work_outlined;
+                                title = isTa
+                                    ? 'திட்டமிடப்பட்ட வீட்டு வருகைகள் எதுவும் இல்லை'
+                                    : 'No Scheduled Home Visits Available';
+                                subtitle = isNurse
+                                    ? (isTa
+                                          ? 'தற்போது உங்களுக்கு எந்த வீட்டு வருகையும் ஒதுக்கப்படவில்லை. பின்னர் பார்க்கவும் அல்லது நிர்வாகியைத் தொடர்பு கொள்ளவும்.'
+                                          : 'You currently have no home visits assigned. Tap Refresh to check again or contact the administrator.')
+                                    : (isTa
+                                          ? 'இன்னும் வீட்டு வருகைகள் எதுவும் திட்டமிடப்படவில்லை. "வருகையைத் திட்டமிடு" என்பதைப் பயன்படுத்தி ஒதுக்கவும்.'
+                                          : 'No home visits have been scheduled yet. Use "Schedule Visit" to assign a Home Care Nurse and patient.');
+                              }
+
+                              return Container(
+                                width: double.infinity,
+                                constraints:
+                                    const BoxConstraints(maxWidth: 460),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 32,
                                 ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  context.tr('no_home_visits_found', fallback: 'No home visits found matching search or filter.'),
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.grey,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
                                   ),
+                                  boxShadow: AppTheme.cardShadow,
                                 ),
-                              ],
-                            ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(16),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE0F2FE),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        emptyIcon,
+                                        size: 38,
+                                        color: const Color(0xFF0284C7),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      title,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.textPrimaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      subtitle,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        height: 1.4,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 18),
+                                    Wrap(
+                                      spacing: 10,
+                                      runSpacing: 8,
+                                      alignment: WrapAlignment.center,
+                                      children: [
+                                        if (hasAnyFilter)
+                                          OutlinedButton.icon(
+                                            onPressed: () {
+                                              setState(() {
+                                                _selectedStatusFilter = 'All';
+                                                _dateFilterType = 'All Dates';
+                                                _selectedCustomDate = null;
+                                                _searchQuery = '';
+                                                _searchController.clear();
+                                                _currentPage = 1;
+                                              });
+                                            },
+                                            icon: const Icon(
+                                              Icons.filter_alt_off_outlined,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              isTa
+                                                  ? 'அனைத்து வருகைகள்'
+                                                  : 'Show All Dates',
+                                            ),
+                                          ),
+                                        ElevatedButton.icon(
+                                          style: AppTheme.primaryButton,
+                                          onPressed: () {
+                                            Provider.of<HomeVisitController>(
+                                              context,
+                                              listen: false,
+                                            ).fetchVisits();
+                                            _fetchPatients();
+                                          },
+                                          icon: const Icon(
+                                            Icons.refresh_rounded,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            isTa ? 'புதுப்பி' : 'Refresh',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ),
                       )
@@ -1568,6 +1611,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
 
                           return Wrap(
                             spacing: 8,
+                            runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
@@ -1616,12 +1660,16 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                                         children: [
                                           Icon(Icons.receipt_long, size: 12, color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E)),
                                           const SizedBox(width: 4),
-                                          Text(
-                                            '$invNum • ₹${netAmt.toStringAsFixed(0)} • $pStatus',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.bold,
-                                              color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E),
+                                          Flexible(
+                                            child: Text(
+                                              '$invNum • ₹${netAmt.toStringAsFixed(0)} • $pStatus',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E),
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -1642,12 +1690,16 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                                     children: [
                                       Icon(Icons.receipt_outlined, size: 12, color: Colors.grey.shade600),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        context.tr('unbilled', fallback: 'Unbilled'),
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.grey.shade700,
+                                      Flexible(
+                                        child: Text(
+                                          context.tr('unbilled', fallback: 'Unbilled'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.grey.shade700,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1660,12 +1712,34 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${context.tr('visit_num_label', fallback: 'Visit #:')} ${visit.visitNumber} • ${context.tr('date_label', fallback: 'Date:')} $displayDate (${(visit.scheduledTime == null || visit.scheduledTime == "10:00 AM") ? "9:00 AM" : visit.scheduledTime})',
+                        '${context.tr('visit_num_label', fallback: 'Visit #:')} ${visit.visitNumber} • ${context.tr('date_label', fallback: 'Date:')} $displayDate',
                         style: const TextStyle(
                           fontSize: 12,
                           color: Colors.grey,
                         ),
                         overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.schedule_rounded,
+                            size: 13,
+                            color: Color(0xFF0369A1),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              _formatShiftTiming(context, visit.scheduledTime),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0369A1),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                       if (visit.nurseName != null &&
                           visit.nurseName!.isNotEmpty) ...[
@@ -2265,8 +2339,8 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
     final formattedNow =
         "${now.day.toString().padLeft(2, '0')}-${now.month.toString().padLeft(2, '0')}-${now.year}";
     final dateCtrl = TextEditingController(text: formattedNow);
-    final timeCtrl = TextEditingController(text: '09:00 AM');
-    String selectedShiftKey = 'morning';
+    final timeCtrl = TextEditingController(text: '07:00 AM');
+    String selectedShiftKey = 'morning_7';
 
     final langProviderForDialog = Provider.of<LanguageProvider>(context, listen: false);
     showDialog(
@@ -2279,14 +2353,18 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
             builder: (context, setDialogState) {
               final bool isTamil = langProvider.isTamil;
               final Map<String, String> shiftLabels = {
-              'morning': context.tr(
-                'shift_morning',
-                fallback: 'Morning Shift (09:00 AM - 06:00 PM)',
-              ),
-              'night': context.tr(
-                'shift_night',
-                fallback: 'Night Shift (06:00 PM - 09:00 AM)',
-              ),
+              'morning_7': isTamil
+                  ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM)'
+                  : 'Morning Shift (07:00 AM - 07:00 PM)',
+              'morning_8': isTamil
+                  ? 'காலை ஷிப்ட் (08:00 AM - 08:00 PM)'
+                  : 'Morning Shift (08:00 AM - 08:00 PM)',
+              'evening_7': isTamil
+                  ? 'மாலை / இரவு ஷிப்ட் (07:00 PM - 07:00 AM)'
+                  : 'Evening / Night Shift (07:00 PM - 07:00 AM)',
+              'evening_8': isTamil
+                  ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
+                  : 'Evening / Night Shift (08:00 PM - 08:00 AM)',
               'custom': context.tr('shift_custom', fallback: 'Custom Time'),
             };
 
@@ -2500,7 +2578,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                         if (val == 'custom') {
                           final TimeOfDay? customPicked = await showTimePicker(
                             context: context,
-                            initialTime: const TimeOfDay(hour: 9, minute: 0),
+                            initialTime: const TimeOfDay(hour: 7, minute: 0),
                             helpText: context.tr('select_custom_scheduled_time', fallback: 'Select Custom Scheduled Time'),
                           );
                           if (customPicked != null) {
@@ -2509,14 +2587,14 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                               timeCtrl.text = DateFormat('hh:mm a').format(dt);
                             });
                           }
-                        } else if (val == 'morning') {
-                          setDialogState(() {
-                            timeCtrl.text = '09:00 AM';
-                          });
-                        } else if (val == 'night') {
-                          setDialogState(() {
-                            timeCtrl.text = '06:00 PM';
-                          });
+                        } else if (val == 'morning_7') {
+                          setDialogState(() => timeCtrl.text = '07:00 AM');
+                        } else if (val == 'morning_8') {
+                          setDialogState(() => timeCtrl.text = '08:00 AM');
+                        } else if (val == 'evening_7') {
+                          setDialogState(() => timeCtrl.text = '07:00 PM');
+                        } else if (val == 'evening_8') {
+                          setDialogState(() => timeCtrl.text = '08:00 PM');
                         }
                       },
                       height: 48,
@@ -2599,6 +2677,15 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       'patient_id': targetPatient.id,
                       'scheduled_date': apiDateStr,
                       'scheduled_time': targetTime,
+                      'shift_name': selectedShiftKey == 'morning_7'
+                          ? 'Morning Shift (7AM-7PM)'
+                          : selectedShiftKey == 'morning_8'
+                              ? 'Morning Shift (8AM-8PM)'
+                              : selectedShiftKey == 'evening_7'
+                                  ? 'Evening / Night Shift (7PM-7AM)'
+                                  : selectedShiftKey == 'evening_8'
+                                      ? 'Evening / Night Shift (8PM-8AM)'
+                                      : null,
                       'visit_address': addressCtrl.text,
                       'carried_items': [],
                     });
@@ -2644,8 +2731,50 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
     );
   }
 
+  String _formatShiftTiming(BuildContext context, String? scheduledTime) {
+    final isTamil = Localizations.localeOf(context).languageCode == 'ta';
+    final raw = (scheduledTime ?? '').trim();
+    if (raw.isEmpty) {
+      return isTamil
+          ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM)'
+          : 'Morning Shift (07:00 AM - 07:00 PM)';
+    }
+    final m = RegExp(r'(\d{1,2}):(\d{2})\s*(AM|PM)?', caseSensitive: false)
+        .firstMatch(raw);
+    if (m == null) return raw;
+    int hour = int.tryParse(m.group(1) ?? '7') ?? 7;
+    final mer = (m.group(3) ?? '').toUpperCase();
+    if (mer == 'PM' && hour < 12) hour += 12;
+    if (mer == 'AM' && hour == 12) hour = 0;
+
+    if (hour == 7) {
+      return isTamil
+          ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM)'
+          : 'Morning Shift (07:00 AM - 07:00 PM)';
+    }
+    if (hour == 8) {
+      return isTamil
+          ? 'காலை ஷிப்ட் (08:00 AM - 08:00 PM)'
+          : 'Morning Shift (08:00 AM - 08:00 PM)';
+    }
+    if (hour == 19) {
+      return isTamil
+          ? 'மாலை / இரவு ஷிப்ட் (07:00 PM - 07:00 AM)'
+          : 'Evening / Night Shift (07:00 PM - 07:00 AM)';
+    }
+    if (hour >= 20 || hour < 7) {
+      return isTamil
+          ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
+          : 'Evening / Night Shift (08:00 PM - 08:00 AM)';
+    }
+    return isTamil
+        ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM) • $raw'
+        : 'Morning Shift (07:00 AM - 07:00 PM) • $raw';
+  }
+
   bool _isExecuteButtonEnabled(HomeVisitModel visit) {
     final status = visit.status.toLowerCase();
+    // Completed/Verified 12-hour shifts stay closed; the next shift has its own visit assigned to a different nurse.
     if (status == 'verified' || status == 'completed' || status == 'cancelled') {
       return false;
     }
@@ -2705,6 +2834,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
         final bool isSameNurse =
             isNurseMatch ||
             (authUser?.role != 'Nurse' &&
+                authUser?.role != 'Home Care Nurse' &&
                 authUser?.role != 'Head Nurse' &&
                 isVisitNurseMatch);
 
