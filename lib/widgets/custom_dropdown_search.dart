@@ -495,7 +495,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
         final fieldGlobal = activeRenderBox.localToGlobal(Offset.zero);
 
         // Compute available space below and above the field, accounting for keyboard.
-        const double kDropdownMaxHeight = 300;
+        const double kDropdownMaxHeight = 220;
         final view = WidgetsBinding.instance.platformDispatcher.views.first;
         final double screenHeight =
             view.physicalSize.height / view.devicePixelRatio;
@@ -509,6 +509,10 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
         // Flexible placement: show above if space below is tight and there is more space above
         final showAbove =
             spaceBelow < kDropdownMaxHeight && spaceAbove > spaceBelow;
+        final double availableSpace = showAbove ? spaceAbove : spaceBelow;
+        final double effectiveMaxHeight = availableSpace.isFinite
+            ? availableSpace.clamp(120.0, kDropdownMaxHeight)
+            : kDropdownMaxHeight;
 
         // When opening upward, anchor the follower's bottom to the target's top.
         final Offset offset = showAbove
@@ -561,7 +565,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                       ],
                     ),
                     constraints:
-                        const BoxConstraints(maxHeight: kDropdownMaxHeight),
+                        BoxConstraints(maxHeight: effectiveMaxHeight),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -646,10 +650,14 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                   child: ScrollConfiguration(
                                     // Allow trackpad pan gestures to scroll the list.
                                     behavior: _TrackpadAwareScrollBehavior(),
-                                    child: ListView.builder(
+                                    child: Scrollbar(
                                       controller: _scrollController,
-                                      shrinkWrap: true,
-                                      physics: const ClampingScrollPhysics(),
+                                      thumbVisibility: true,
+                                      interactive: true,
+                                      child: ListView.builder(
+                                        controller: _scrollController,
+                                        shrinkWrap: true,
+                                        physics: const ClampingScrollPhysics(),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
                                         vertical: 8,
@@ -764,6 +772,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                           ),
                                         );
                                       },
+                                      ),
                                     ),
                                   ),
                                 ),

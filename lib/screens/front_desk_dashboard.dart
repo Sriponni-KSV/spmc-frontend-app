@@ -33,6 +33,7 @@ import '../widgets/notifications_dialog.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../providers/language_provider.dart';
 import 'my_attendance_view.dart';
+import 'insurance_management_screen.dart';
 
 class FrontDeskDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -239,6 +240,9 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         break;
       case 7:
         context.go(AppRoutes.frontDeskAttendance);
+        break;
+      case 8:
+        context.go(AppRoutes.frontDeskInsurance);
         break;
       default:
         context.go(AppRoutes.receptionDashboard);
@@ -517,6 +521,8 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         return const AccessDeniedWidget();
       case 7:
         return MyAttendanceView(isMobile: isMobile);
+      case 8:
+        return const InsuranceManagementScreen();
       default:
         return _buildDashboardView(isMobile);
     }
@@ -749,6 +755,14 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                                   6,
                                   Icons.receipt_long_outlined,
                                   context.tr('billing', fallback: 'Billing & Invoices'),
+                                  isMobile: isMobile,
+                                  isCollapsed: showCollapsed,
+                                ),
+                              if (false) // Insurance & TPA hidden for now
+                                _buildSidebarItem(
+                                  8,
+                                  Icons.verified_user_outlined,
+                                  'Insurance & TPA',
                                   isMobile: isMobile,
                                   isCollapsed: showCollapsed,
                                 ),

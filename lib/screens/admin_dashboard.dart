@@ -37,11 +37,12 @@ import '../controllers/nurse_shift_controller.dart';
 import 'icu_management_view.dart';
 import 'inventory_management_view.dart';
 import 'billing_management_view.dart';
+import 'insurance_management_screen.dart';
 import '../controllers/home_visit_controller.dart';
 import '../services/home_visit_service.dart';
 import '../models/home_visit_model.dart';
 import 'home_visit_list_view.dart';
-import 'home_visit_execution_screen.dart';
+import 'home_visit_voice_first_screen.dart';
 import '../services/api_service.dart';
 import '../config/api_config.dart';
 import '../config/admin_nav_config.dart';
@@ -1334,6 +1335,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           return PayrollManagementView(isMobile: isMobile);
         }
         return const AccessDeniedWidget();
+      case 27:
+        if (user?.role == 'Admin' ||
+            user?.role == 'Super Admin' ||
+            user?.role == 'Supervisor') {
+          return const InsuranceManagementScreen();
+        }
+        return const AccessDeniedWidget();
 
       default:
         return _buildControlPanel(isMobile);
@@ -1637,6 +1645,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     'Admin',
                     'Doctor',
                     'Nurse',
+                    'Home Care Nurse',
                     'Anaesthetist',
                     'Front Desk',
                     'Lab',
@@ -1672,6 +1681,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     'Admin',
                     'Doctor',
                     'Nurse',
+                    'Home Care Nurse',
                     'Anaesthetist',
                     'Front Desk',
                     'Lab',
@@ -3360,6 +3370,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         _safeGoRoute(AppRoutes.adminPayroll);
         break;
+      case 27:
+        _safeGoRoute(AppRoutes.adminInsurance);
+        break;
       default:
         _safeGoRoute(AppRoutes.adminDashboard);
         break;
@@ -4608,6 +4621,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Staff Management / Attendance Management';
       case 26:
         return 'Staff Management / Payroll Management';
+      case 27:
+        return 'Billing / Insurance & TPA';
       default:
         return 'Admin Dashboard';
     }
@@ -12148,7 +12163,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       return Localizations.override(
         context: context,
         locale: langProvider.locale,
-        child: HomeVisitExecutionScreen(
+        child: HomeVisitVoiceFirstScreen(
           key: ValueKey('admin_home_visit_${_selectedHomeVisitId}'),
           visitId: _selectedHomeVisitId!,
           isReadOnlyView: true,
@@ -12353,12 +12368,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _showAdminScheduleVisitDialog(BuildContext context) async {
-    List<UserModel> availableNurses = _nurses;
-    if (availableNurses.isEmpty) {
-      try {
-        availableNurses = await _adminController.fetchStaff(role: 'Nurse');
-      } catch (_) {}
-    }
+    // Home Visit Care assigns ONLY dedicated "Home Care Nurse" accounts (never hospital "Nurse" role).
+    List<UserModel> availableNurses = [];
+    try {
+      availableNurses =
+          await _adminController.fetchStaff(role: 'Home Care Nurse');
+    } catch (_) {}
 
     List<PatientModel> availablePatients = _dbPatients;
     if (availablePatients.isEmpty) {
@@ -12376,10 +12391,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           "${now.day.toString().padLeft(2, '0')}-${now.month.toString().padLeft(2, '0')}-${now.year}",
     );
     final addressCtrl = TextEditingController(text: '');
-    final timeCtrl = TextEditingController(text: '09:00 AM');
+    final timeCtrl = TextEditingController(text: '07:00 AM');
     bool isSubmitting = false;
 
-    String selectedShiftKey = 'morning';
+    String selectedShiftKey = 'morning_7';
 
     showDialog(
       context: context,
@@ -12403,8 +12418,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               }
 
               final String targetTime = timeCtrl.text.trim();
+              bool isNightTime(String raw) {
+                final m = RegExp(r'(\d{1,2}):(\d{2})\s*(AM|PM)?', caseSensitive: false).firstMatch(raw.trim());
+                if (m == null) return false;
+                int h = int.tryParse(m.group(1) ?? '7') ?? 7;
+                final mer = (m.group(3) ?? '').toUpperCase();
+                if (mer == 'PM' && h < 12) h += 12;
+                if (mer == 'AM' && h == 12) h = 0;
+                return h >= 19 || h < 7;
+              }
+              final bool targetIsNight = isNightTime(targetTime);
 
-              // Validation Check: duplicate nurse or patient on same date and same shift/time
+              // Strict 12-hour shift separation:
+              // 1) Same nurse CANNOT be assigned to both shifts for the same patient on the same date.
               final bool isDuplicateNursePatient =
                   selectedNurse != null &&
                   selectedPatient != null &&
@@ -12413,19 +12439,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         v.nurseId == selectedNurse!.id &&
                         v.patientId == selectedPatient!.id &&
                         v.scheduledDate == apiDateStr &&
-                        (v.scheduledTime ?? '09:00 AM').trim().toLowerCase() ==
-                            targetTime.toLowerCase() &&
                         v.status != 'Cancelled',
                   );
 
+              // 2) Same 12-hour shift period (Morning or Evening/Night) cannot be double-booked for the same patient.
               final bool isDuplicatePatientDate =
                   selectedPatient != null &&
                   homeVisitCtrl.visits.any(
                     (v) =>
                         v.patientId == selectedPatient!.id &&
                         v.scheduledDate == apiDateStr &&
-                        (v.scheduledTime ?? '09:00 AM').trim().toLowerCase() ==
-                            targetTime.toLowerCase() &&
+                        isNightTime(v.scheduledTime ?? '07:00 AM') == targetIsNight &&
                         v.status != 'Cancelled',
                   );
 
@@ -12433,14 +12457,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   isDuplicateNursePatient || isDuplicatePatientDate;
 
               final Map<String, String> shiftLabels = {
-                'morning': context.tr(
-                  'shift_morning',
-                  fallback: 'Morning Shift (09:00 AM - 06:00 PM)',
-                ),
-                'night': context.tr(
-                  'shift_night',
-                  fallback: 'Night Shift (06:00 PM - 09:00 AM)',
-                ),
+                'morning_7': isTamil
+                    ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM)'
+                    : 'Morning Shift (07:00 AM - 07:00 PM)',
+                'morning_8': isTamil
+                    ? 'காலை ஷிப்ட் (08:00 AM - 08:00 PM)'
+                    : 'Morning Shift (08:00 AM - 08:00 PM)',
+                'evening_7': isTamil
+                    ? 'மாலை / இரவு ஷிப்ட் (07:00 PM - 07:00 AM)'
+                    : 'Evening / Night Shift (07:00 PM - 07:00 AM)',
+                'evening_8': isTamil
+                    ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
+                    : 'Evening / Night Shift (08:00 PM - 08:00 AM)',
                 'custom': context.tr('shift_custom', fallback: 'Custom Time'),
               };
 
@@ -12763,13 +12791,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   ).format(dt);
                                 });
                               }
-                            } else if (val == 'morning') {
+                            } else if (val == 'morning_7') {
                               setDialogState(() {
-                                timeCtrl.text = '09:00 AM';
+                                timeCtrl.text = '07:00 AM';
                               });
-                            } else if (val == 'night') {
+                            } else if (val == 'morning_8') {
                               setDialogState(() {
-                                timeCtrl.text = '06:00 PM';
+                                timeCtrl.text = '08:00 AM';
+                              });
+                            } else if (val == 'evening_7') {
+                              setDialogState(() {
+                                timeCtrl.text = '07:00 PM';
+                              });
+                            } else if (val == 'evening_8') {
+                              setDialogState(() {
+                                timeCtrl.text = '08:00 PM';
                               });
                             }
                           },

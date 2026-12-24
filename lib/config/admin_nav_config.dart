@@ -121,6 +121,9 @@ class AdminNavConfig {
   /// Payroll Management (Visible)
   static const bool showPayrollManagement = true;
 
+  /// Insurance & TPA Management (Hidden for now)
+  static const bool showInsuranceTpa = false;
+
   /// ICU & Emergency (Visible)
   static const bool showIcuEmergency = false;
 
@@ -226,6 +229,12 @@ class AdminNavConfig {
         label: 'Billing & Invoices',
         permissionRequired: 'op_billing',
         isVisible: showBillingInvoices,
+      ),
+      const AdminNavItem(
+        index: 27,
+        icon: Icons.verified_user_outlined,
+        label: 'Insurance & TPA',
+        isVisible: showInsuranceTpa,
       ),
       const AdminNavItem(
         index: 12,
@@ -633,6 +642,15 @@ class AdminNavConfig {
           index: 10,
           icon: Icons.receipt_long_outlined,
           label: 'Billing & Invoices',
+        ),
+      if (showInsuranceTpa &&
+          (isSuperAdmin ||
+              user?.role == 'Admin' ||
+              user?.role == 'Supervisor'))
+        const AdminNavEntry(
+          index: 27,
+          icon: Icons.verified_user_outlined,
+          label: 'Insurance & TPA',
         ),
       if (canCatalogs && showDepartments)
         const AdminNavEntry(

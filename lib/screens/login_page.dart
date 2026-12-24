@@ -13,7 +13,7 @@ import '../utils/app_localizations.dart';
 import '../providers/language_provider.dart';
 import '../services/credential_storage_service.dart';
 
-enum _PortalLoginMode { staff, patient }
+enum _PortalLoginMode { staff, homeCare, patient }
 
 enum _PatientAuthStep { signIn, activate, resetPassword }
 
@@ -27,6 +27,8 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _nurseMobileController = TextEditingController();
+  final FocusNode _nurseMobileFocus = FocusNode();
   final TextEditingController _patientIdentifierController = TextEditingController();
   final TextEditingController _patientPasswordController = TextEditingController();
   final TextEditingController _patientPhoneController = TextEditingController();
@@ -90,6 +92,8 @@ class _LoginScreenState extends State<LoginScreen> {
     _savedAccountsOverlay = null;
     _emailController.dispose();
     _passwordController.dispose();
+    _nurseMobileController.dispose();
+    _nurseMobileFocus.dispose();
     _patientIdentifierController.dispose();
     _patientPasswordController.dispose();
     _patientPhoneController.dispose();
@@ -621,6 +625,33 @@ class _LoginScreenState extends State<LoginScreen> {
     return result == true;
   }
 
+  void _handleNurseMobileLogin() async {
+    _hideSavedAccountsOverlay();
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    final mobile = _nurseMobileController.text.trim();
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final success = await authProvider.nurseMobileLogin(mobile: mobile);
+
+    if (mounted && success) {
+      final user = authProvider.user!;
+      final langProvider = Provider.of<LanguageProvider>(context, listen: false);
+      await langProvider.syncFromUserDb(user.preferredLanguage, userId: user.id);
+
+      final toastContext = AppRouter.parentNavigatorKey.currentContext ?? context;
+      if (toastContext.mounted) {
+        ScaffoldMessenger.of(toastContext).showSnackBar(
+          SnackBar(
+            content: Text('Welcome back, ${user.fullname}!'),
+            backgroundColor: AppTheme.primaryColor,
+          ),
+        );
+      }
+    }
+  }
+
   void _handleLogin() async {
     _hideSavedAccountsOverlay();
     if (!_formKey.currentState!.validate()) {
@@ -889,107 +920,93 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
   Widget _buildPortalSwitcher(BuildContext context) {
-    final isStaff = _portalMode == _PortalLoginMode.staff;
+    Widget buildTab({
+      required _PortalLoginMode mode,
+      required IconData icon,
+      required String label,
+    }) {
+      final isSelected = _portalMode == mode;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () {
+            if (isSelected) return;
+            _hideSavedAccountsOverlay();
+            Provider.of<AuthProvider>(context, listen: false).clearError();
+            setState(() {
+              _portalMode = mode;
+              if (mode == _PortalLoginMode.patient) {
+                _patientStep = _PatientAuthStep.signIn;
+              }
+              _patientSetupNotice = null;
+              _patientLocalSuccess = null;
+            });
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            decoration: BoxDecoration(
+              color: isSelected ? AppTheme.primaryColor : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: isSelected
+                      ? Colors.white
+                      : AppTheme.getTextSecondaryColor(context),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: isSelected
+                          ? Colors.white
+                          : AppTheme.getTextSecondaryColor(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppTheme.isDark(context) ? AppTheme.darkSurfaceColor : const Color(0xFFF1F5F9),
+        color: AppTheme.isDark(context)
+            ? AppTheme.darkSurfaceColor
+            : const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppTheme.getBorderColor(context)),
       ),
       child: Row(
         children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                if (isStaff) return;
-                _hideSavedAccountsOverlay();
-                Provider.of<AuthProvider>(context, listen: false).clearError();
-                setState(() {
-                  _portalMode = _PortalLoginMode.staff;
-                  _patientSetupNotice = null;
-                  _patientLocalSuccess = null;
-                });
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: isStaff ? AppTheme.primaryColor : Colors.transparent,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.local_hospital_outlined,
-                      size: 16,
-                      color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Staff Portal',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          buildTab(
+            mode: _PortalLoginMode.staff,
+            icon: Icons.local_hospital_outlined,
+            label: 'Staff Portal',
           ),
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                if (!isStaff) return;
-                _hideSavedAccountsOverlay();
-                Provider.of<AuthProvider>(context, listen: false).clearError();
-                setState(() {
-                  _portalMode = _PortalLoginMode.patient;
-                  _patientStep = _PatientAuthStep.signIn;
-                  _patientSetupNotice = null;
-                  _patientLocalSuccess = null;
-                });
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: !isStaff ? AppTheme.primaryColor : Colors.transparent,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.person_outline_rounded,
-                      size: 16,
-                      color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Patient Portal',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: !isStaff ? Colors.white : AppTheme.getTextSecondaryColor(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          buildTab(
+            mode: _PortalLoginMode.homeCare,
+            icon: Icons.home_work_outlined,
+            label: 'Home Care',
           ),
+          if (AppRoutes.showPatientPortal)
+            buildTab(
+              mode: _PortalLoginMode.patient,
+              icon: Icons.person_outline_rounded,
+              label: 'Patient',
+            ),
         ],
       ),
     );
@@ -1350,10 +1367,8 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 24),
         ],
 
-        if (AppRoutes.showPatientPortal) ...[
-          _buildPortalSwitcher(context),
-          const SizedBox(height: 24),
-        ],
+        _buildPortalSwitcher(context),
+        const SizedBox(height: 24),
 
         Text(
           _portalMode == _PortalLoginMode.patient
@@ -1362,7 +1377,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   : _patientStep == _PatientAuthStep.resetPassword
                       ? 'Reset Portal Password'
                       : 'Patient Portal')
-              : context.tr('welcome', fallback: 'Welcome Back'),
+              : _portalMode == _PortalLoginMode.homeCare
+                  ? 'Home Care Nurse Login'
+                  : context.tr('welcome', fallback: 'Welcome Back'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.displayLarge?.copyWith(
             fontSize: showMobileHeader ? 26 : 32,
@@ -1372,6 +1389,92 @@ class _LoginScreenState extends State<LoginScreen> {
 
         if (_portalMode == _PortalLoginMode.patient) ...[
           _buildPatientFormFields(context, isLoading: isLoading),
+        ] else if (_portalMode == _PortalLoginMode.homeCare) ...[
+          Text(
+            context.tr(
+              'sign_in_mobile_subtitle',
+              fallback: 'Sign in with your registered Home Care Nurse mobile number',
+            ),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppTheme.textSecondaryColor,
+                ),
+          ),
+          const SizedBox(height: 28),
+          _buildTextField(
+            context: context,
+            controller: _nurseMobileController,
+            focusNode: _nurseMobileFocus,
+            label: 'Mobile Number',
+            hint: 'Enter 10-digit registered mobile number',
+            icon: Icons.phone_android_rounded,
+            maxLength: 10,
+            textInputAction: TextInputAction.done,
+            keyboardType: TextInputType.phone,
+            onSubmitted: (_) => isLoading ? null : _handleNurseMobileLogin(),
+            validator: (value) {
+              final cleaned = (value ?? '').replaceAll(RegExp(r'\D'), '');
+              if (cleaned.isEmpty) {
+                return 'Please enter your registered mobile number';
+              }
+              if (cleaned.length != 10) {
+                return 'Enter a valid 10-digit mobile number';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 20),
+          Consumer<AuthProvider>(
+            builder: (context, auth, child) {
+              if (auth.errorMessage == null) return const SizedBox.shrink();
+              final isWarning = auth.errorCode == 'inactive';
+              final alertColor = isWarning ? Colors.orange : Colors.red;
+              final bgColor = isWarning ? Colors.orange.shade50 : Colors.red.shade50;
+              final borderColor = isWarning ? Colors.orange.shade200 : Colors.red.shade200;
+              final icon = isWarning ? Icons.info_outline : Icons.error_outline;
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 20),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, color: alertColor, size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        auth.errorMessage!,
+                        style: TextStyle(
+                          color: alertColor.withOpacity(0.9),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          ElevatedButton(
+            onPressed: isLoading ? null : _handleNurseMobileLogin,
+            style: AppTheme.primaryButton.copyWith(
+              minimumSize: WidgetStateProperty.all(const Size(double.infinity, 56)),
+            ),
+            child: isLoading
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                  )
+                : const Text('Sign In with Mobile'),
+          ),
+          const SizedBox(height: 32),
         ] else ...[
           Text(
             context.tr('sign_in_dashboard', fallback: 'Sign in to access your dashboard'),

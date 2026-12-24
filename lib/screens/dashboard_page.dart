@@ -41,6 +41,7 @@ import '../utils/unsaved_changes_helper.dart';
 import '../utils/modal_history_helper.dart';
 import 'patients_view.dart';
 import 'appointments_view.dart';
+import 'insurance_management_screen.dart';
 import '../controllers/patient_controller.dart';
 import '../models/patient_model.dart';
 import 'dart:async';
@@ -1044,6 +1045,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context.go(AppRoutes.doctorAppointments);
     } else if (index == 9) {
       context.go(AppRoutes.doctorAttendance);
+    } else if (index == 10) {
+      context.go(AppRoutes.doctorInsurance);
     } else {
       context.go(AppRoutes.doctorDashboard);
     }
@@ -1251,6 +1254,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return const AccessDeniedWidget();
       case 9:
         return MyAttendanceView(isMobile: isMobile);
+      case 10:
+        return const InsuranceManagementScreen();
       default:
         return isAnaesthetist
             ? _buildAnaesthetistDashboardView(isMobile)
@@ -5897,6 +5902,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           context.go(AppRoutes.doctorPatientRegistry);
         } else if (index == 8) {
           context.go(AppRoutes.doctorAppointments);
+        } else if (index == 10) {
+          context.go(AppRoutes.doctorInsurance);
         } else {
           context.go(AppRoutes.doctorDashboard);
         }

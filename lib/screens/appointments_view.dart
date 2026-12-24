@@ -56,6 +56,7 @@ class _AppointmentsViewState extends State<AppointmentsView> {
     'New Visit',
     'Scheduled',
     'Emergency',
+    'Home Visit',
   ];
   bool _isBookingAppointment = false;
 
@@ -154,6 +155,8 @@ class _AppointmentsViewState extends State<AppointmentsView> {
         return context.tr('appt_type_scheduled', fallback: 'Scheduled');
       case 'emergency':
         return context.tr('appt_type_emergency', fallback: 'Emergency');
+      case 'home visit':
+        return context.tr('appt_type_home_visit', fallback: 'Home Visit');
       default:
         return type;
     }
