@@ -15,6 +15,7 @@ import '../widgets/custom_dropdown_search.dart';
 import '../utils/modal_history_helper.dart';
 import '../utils/app_notification.dart';
 import '../utils/app_localizations.dart';
+import '../utils/home_visit_i18n.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../providers/language_provider.dart';
 import 'home_visit_invoice_dialog.dart';
@@ -1609,23 +1610,26 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                             displayEffectiveStatus = context.tr('cancelled', fallback: 'Cancelled');
                           }
 
-                          return Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              Text(
-                                '$formattedPatientName ($pIdStr)',
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.textPrimaryColor,
+                              Flexible(
+                                child: Text(
+                                  formattedPatientName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.textPrimaryColor,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
+                                  horizontal: 7,
+                                  vertical: 2.5,
                                 ),
                                 decoration: BoxDecoration(
                                   color: badgeBg,
@@ -1633,23 +1637,25 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                                 ),
                                 child: Text(
                                   displayEffectiveStatus,
+                                  maxLines: 1,
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 10.5,
                                     fontWeight: FontWeight.bold,
                                     color: badgeText,
                                   ),
                                 ),
                               ),
                               if (visit.invoice != null) ...[
+                                const SizedBox(width: 6),
                                 Builder(
                                   builder: (context) {
                                     final inv = visit.invoice!;
-                                    final invNum = inv['invoice_number'] ?? 'INV-HV';
                                     final netAmt = double.tryParse((inv['net_amount'] ?? inv['total_amount'] ?? 0).toString()) ?? 0.0;
-                                    final pStatus = inv['payment_status'] ?? 'Unpaid';
+                                    final pStatus = (inv['payment_status'] ?? 'Unpaid').toString();
                                     final isPaid = pStatus == 'Paid' || pStatus == 'Settled';
+                                    final displayPStatus = context.hvInvoiceStatus(pStatus);
                                     return Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                                       decoration: BoxDecoration(
                                         color: isPaid ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
                                         borderRadius: BorderRadius.circular(12),
@@ -1658,18 +1664,16 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(Icons.receipt_long, size: 12, color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E)),
-                                          const SizedBox(width: 4),
-                                          Flexible(
-                                            child: Text(
-                                              '$invNum • ₹${netAmt.toStringAsFixed(0)} • $pStatus',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.bold,
-                                                color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E),
-                                              ),
+                                          Icon(Icons.receipt_long, size: 11, color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E)),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '₹${netAmt.toStringAsFixed(0)} • $displayPStatus',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: isPaid ? const Color(0xFF166534) : const Color(0xFF92400E),
                                             ),
                                           ),
                                         ],
@@ -1677,47 +1681,37 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                                     );
                                   },
                                 ),
-                              ] else if (isCompleted) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.receipt_outlined, size: 12, color: Colors.grey.shade600),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          context.tr('unbilled', fallback: 'Unbilled'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.grey.shade700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               ],
                             ],
                           );
                         },
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${context.tr('visit_num_label', fallback: 'Visit #:')} ${visit.visitNumber} • ${context.tr('date_label', fallback: 'Date:')} $displayDate',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 13,
+                            color: AppTheme.primaryColor,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '${context.tr('date_label', fallback: 'Date:')} ',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF475569),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          Text(
+                            displayDate,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimaryColor,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 3),
                       Row(
@@ -1811,200 +1805,242 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
 
           if (isNarrow) {
             final bool canExecute = _isExecuteButtonEnabled(visit);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                buildPatientInfo(constraints.maxWidth),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    if (visit.status != 'Cancelled') ...[
-                      IconButton(
-                        icon: const Icon(
-                          Icons.do_not_disturb_on_outlined,
-                          color: AppTheme.dangerColor,
-                          size: 20,
-                        ),
-                        tooltip: context.tr('stop_discontinue_care', fallback: 'Stop / Discontinue Care'),
-                        onPressed: () => _showDiscontinueDialog(context, visit),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 40,
-                        ),
+            final bool showExec = !isCompleted &&
+                visit.status != 'Cancelled' &&
+                widget.showExecuteButton;
+            final bool showStop = visit.status != 'Cancelled';
+            final bool hasInvoiceBtn = visit.invoice != null || isCompleted;
+
+            final Widget? stopBtn = showStop
+                ? OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.dangerColor,
+                      side: const BorderSide(color: AppTheme.dangerColor),
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      const SizedBox(width: 4),
-                    ],
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: AppTheme.primaryButton.copyWith(
+                    ),
+                    icon: const Icon(Icons.do_not_disturb_on_outlined, size: 15),
+                    label: Text(
+                      context.tr('stop_care_short', fallback: 'Stop Care'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () => _showDiscontinueDialog(context, visit),
+                  )
+                : null;
+
+            final summaryBtn = ElevatedButton.icon(
+              style: AppTheme.primaryButton.copyWith(
+                minimumSize: WidgetStateProperty.all(const Size(0, 40)),
+                padding: WidgetStateProperty.all(
+                  const EdgeInsets.symmetric(horizontal: 10),
+                ),
+              ),
+              icon: const Icon(Icons.visibility_outlined, size: 15),
+              label: Text(
+                context.tr('view_summary', fallback: 'View Summary'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12.5,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onPressed: () {
+                if (widget.onViewSummary != null) {
+                  widget.onViewSummary!(visit.id);
+                } else {
+                  final user = Provider.of<AuthProvider>(
+                    context,
+                    listen: false,
+                  ).user;
+                  if (user?.role == 'Admin' ||
+                      user?.role == 'Super Admin' ||
+                      user?.role == 'Supervisor') {
+                    context.go('/admin/home-visits/summary/${visit.id}');
+                  } else {
+                    context.go('/nurse/home-visits/summary/${visit.id}');
+                  }
+                }
+              },
+            );
+
+            final Widget? invoiceBtn = visit.invoice != null
+                ? OutlinedButton.icon(
+                    style: AppTheme.outlinedButton.copyWith(
+                      minimumSize: WidgetStateProperty.all(const Size(0, 40)),
+                      padding: WidgetStateProperty.all(
+                        const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.receipt_long, size: 15),
+                    label: Text(
+                      context.tr('view_invoice', fallback: 'View Invoice'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () => _openInvoiceDialog(visit),
+                  )
+                : (isCompleted
+                    ? OutlinedButton.icon(
+                        style: AppTheme.outlinedButton.copyWith(
+                          foregroundColor: WidgetStateProperty.all(
+                            AppTheme.secondaryColor,
+                          ),
+                          side: WidgetStateProperty.all(
+                            const BorderSide(color: AppTheme.secondaryColor),
+                          ),
                           minimumSize: WidgetStateProperty.all(
                             const Size(0, 40),
                           ),
                           padding: WidgetStateProperty.all(
-                            const EdgeInsets.symmetric(horizontal: 8),
+                            const EdgeInsets.symmetric(horizontal: 10),
                           ),
                         ),
-                        icon: const Icon(Icons.visibility_outlined, size: 14),
+                        icon: const Icon(Icons.receipt_long, size: 15),
                         label: Text(
-                          context.tr('view_summary', fallback: 'View Summary'),
+                          context.tr('generate_bill', fallback: 'Generate Bill'),
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                            fontSize: 12.5,
                           ),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        onPressed: () {
-                          if (widget.onViewSummary != null) {
-                            widget.onViewSummary!(visit.id);
-                          } else {
-                            final user = Provider.of<AuthProvider>(
-                              context,
-                              listen: false,
-                            ).user;
-                            if (user?.role == 'Admin' ||
-                                user?.role == 'Super Admin' ||
-                                user?.role == 'Supervisor') {
-                              context.go(
-                                '/admin/home-visits/summary/${visit.id}',
-                              );
-                            } else {
-                              context.go(
-                                '/nurse/home-visits/summary/${visit.id}',
-                              );
-                            }
-                          }
-                        },
-                      ),
-                    ),
-                    if (visit.invoice != null) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: AppTheme.outlinedButton.copyWith(
-                            minimumSize: WidgetStateProperty.all(
-                              const Size(0, 40),
-                            ),
-                            padding: WidgetStateProperty.all(
-                              const EdgeInsets.symmetric(horizontal: 8),
-                            ),
-                          ),
-                          icon: const Icon(Icons.receipt_long, size: 14),
-                          label: Text(
-                            context.tr('view_invoice', fallback: 'Invoice'),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onPressed: () => _openInvoiceDialog(visit),
-                        ),
-                      ),
-                    ] else if (isCompleted) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: AppTheme.outlinedButton.copyWith(
-                            foregroundColor: WidgetStateProperty.all(AppTheme.secondaryColor),
-                            side: WidgetStateProperty.all(const BorderSide(color: AppTheme.secondaryColor)),
-                            minimumSize: WidgetStateProperty.all(
-                              const Size(0, 40),
-                            ),
-                            padding: WidgetStateProperty.all(
-                              const EdgeInsets.symmetric(horizontal: 8),
-                            ),
-                          ),
-                          icon: const Icon(Icons.receipt_long, size: 14),
-                          label: Text(
-                            context.tr('generate_bill', fallback: 'Bill'),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onPressed: () => _generateAndOpenInvoiceDialog(visit),
-                        ),
-                      ),
-                    ],
-                    if (!isCompleted &&
-                        visit.status != 'Cancelled' &&
-                        widget.showExecuteButton) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Builder(
-                          builder: (context) {
-                            final baseStyle = canExecute
-                                ? AppTheme.secondaryButton
-                                : ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFCBD5E1),
-                                    foregroundColor: const Color(0xFF64748B),
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  );
-                            final btnStyle = baseStyle.copyWith(
-                              minimumSize: WidgetStateProperty.all(
-                                const Size(0, 40),
-                              ),
-                              padding: WidgetStateProperty.all(
-                                const EdgeInsets.symmetric(horizontal: 8),
+                        onPressed: () => _generateAndOpenInvoiceDialog(visit),
+                      )
+                    : null);
+
+            final Widget? execBtn = showExec
+                ? Builder(
+                    builder: (context) {
+                      final isInProgress =
+                          visit.status.toLowerCase() == 'in-progress' ||
+                          effectiveStatus.toLowerCase() == 'in-progress';
+                      final baseStyle = canExecute
+                          ? AppTheme.secondaryButton
+                          : ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFCBD5E1),
+                              foregroundColor: const Color(0xFF64748B),
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             );
-                            return ElevatedButton.icon(
-                              style: btnStyle,
-                              icon: Icon(
-                                visit.status.toLowerCase() == 'in-progress' ||
-                                        effectiveStatus.toLowerCase() ==
-                                            'in-progress'
-                                    ? Icons.play_arrow_outlined
-                                    : (canExecute
-                                          ? Icons.medical_services_outlined
-                                          : Icons.lock_clock_outlined),
-                                size: 14,
-                              ),
-                              label: Text(
-                                (visit.status.toLowerCase() == 'in-progress' ||
-                                        effectiveStatus.toLowerCase() ==
-                                            'in-progress')
-                                    ? context.tr('resume_visit', fallback: 'Resume Visit')
-                                    : context.tr('execute_visit', fallback: 'Execute Visit'),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: canExecute
-                                      ? Colors.white
-                                      : const Color(0xFF64748B),
+                      final btnStyle = baseStyle.copyWith(
+                        minimumSize: WidgetStateProperty.all(const Size(0, 40)),
+                        padding: WidgetStateProperty.all(
+                          const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                      );
+                      return ElevatedButton.icon(
+                        style: btnStyle,
+                        icon: Icon(
+                          isInProgress
+                              ? Icons.play_arrow_outlined
+                              : (canExecute
+                                    ? Icons.medical_services_outlined
+                                    : Icons.lock_clock_outlined),
+                          size: 15,
+                        ),
+                        label: Text(
+                          isInProgress
+                              ? context.tr(
+                                  'resume_visit',
+                                  fallback: 'Resume Visit',
+                                )
+                              : context.tr(
+                                  'execute_visit',
+                                  fallback: 'Execute Visit',
                                 ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onPressed: canExecute
-                                  ? () => _onExecuteVisitPressed(context, visit)
-                                  : () {
-                                      final String msg =
-                                          (visit.status == 'Verified' ||
-                                              visit.status == 'Completed')
-                                          ? 'This visit has already been ${visit.status.toLowerCase()}.'
-                                          : 'This visit is scheduled for ${visit.formattedScheduledDate}.';
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(msg),
-                                          backgroundColor:
-                                              AppTheme.primaryColor,
-                                        ),
-                                      );
-                                    },
-                            );
-                          },
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                            color: canExecute
+                                ? Colors.white
+                                : const Color(0xFF64748B),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
+                        onPressed: canExecute
+                            ? () => _onExecuteVisitPressed(context, visit)
+                            : () {
+                                final String msg =
+                                    (visit.status == 'Verified' ||
+                                        visit.status == 'Completed')
+                                    ? 'This visit has already been ${visit.status.toLowerCase()}.'
+                                    : 'This visit is scheduled for ${visit.formattedScheduledDate}.';
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(msg),
+                                    backgroundColor: AppTheme.primaryColor,
+                                  ),
+                                );
+                              },
+                      );
+                    },
+                  )
+                : null;
+
+            final useTwoRows =
+                constraints.maxWidth < 600 && (hasInvoiceBtn || showExec);
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildPatientInfo(constraints.maxWidth),
+                const SizedBox(height: 12),
+                if (useTwoRows) ...[
+                  Row(
+                    children: [
+                      Expanded(child: summaryBtn),
+                      if (invoiceBtn != null) ...[
+                        const SizedBox(width: 8),
+                        Expanded(child: invoiceBtn),
+                      ],
                     ],
+                  ),
+                  if (execBtn != null || stopBtn != null) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        if (stopBtn != null) Expanded(child: stopBtn),
+                        if (stopBtn != null && execBtn != null)
+                          const SizedBox(width: 8),
+                        if (execBtn != null) Expanded(child: execBtn),
+                      ],
+                    ),
                   ],
-                ),
+                ] else
+                  Row(
+                    children: [
+                      if (stopBtn != null) ...[
+                        Expanded(child: stopBtn),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(child: summaryBtn),
+                      if (invoiceBtn != null) ...[
+                        const SizedBox(width: 6),
+                        Expanded(child: invoiceBtn),
+                      ],
+                      if (execBtn != null) ...[
+                        const SizedBox(width: 6),
+                        Expanded(child: execBtn),
+                      ],
+                    ],
+                  ),
               ],
             );
           }

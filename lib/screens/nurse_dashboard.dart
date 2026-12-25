@@ -688,14 +688,18 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         context.go(AppRoutes.nurseProfile);
         return;
       }
-      if (_tabHistory.isNotEmpty) {
+      final currentUser = Provider.of<AuthProvider>(context, listen: false).user;
+      final bool isHomeCareNurse = currentUser?.role == 'Home Care Nurse';
+      final int rootTabIndex = NurseNavConfig.getInitialTabIndex(currentUser);
+      while (_tabHistory.isNotEmpty) {
         final prev = _tabHistory.removeLast();
+        if (isHomeCareNurse && prev == 0) continue;
         _isRestoringHistory = true;
         _changePage(prev);
         return;
       }
-      if (_selectedIndex != 0) {
-        _changePage(0);
+      if (_selectedIndex != rootTabIndex) {
+        _changePage(rootTabIndex);
       }
     } finally {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -708,7 +712,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     final bool isFormActive = _isFormActive();
-    final bool isAtRootDashboard = _selectedIndex == 0 &&
+    final currentUser = Provider.of<AuthProvider>(context, listen: false).user;
+    final int rootTabIndex = NurseNavConfig.getInitialTabIndex(currentUser);
+    final bool isAtRootDashboard = _selectedIndex == rootTabIndex &&
         !isFormActive &&
         _viewPatient == null;
 
@@ -1195,9 +1201,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
                                           ? 'வீட்டுப் பராமரிப்பு'
                                           : 'Home Visit Care';
                                     } else if (lower.contains('patient')) {
-                                      translatedLabel = isTa ? 'நோயாளிகள்' : 'Patients';
+                                      translatedLabel = 'Patients';
                                     } else if (lower.contains('profile')) {
-                                      translatedLabel = isTa ? 'சுயவிவரம்' : 'Profile';
+                                      translatedLabel = 'Profile';
                                     }
 
                                     return _buildSidebarItem(
