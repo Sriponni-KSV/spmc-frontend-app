@@ -38,7 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final FocusNode _passwordFocus = FocusNode();
   final _formKey = GlobalKey<FormState>();
 
-  _PortalLoginMode _portalMode = _PortalLoginMode.staff;
+  _PortalLoginMode _portalMode = _PortalLoginMode.homeCare;
   _PatientAuthStep _patientStep = _PatientAuthStep.signIn;
   String? _patientSetupNotice;
   String? _patientLocalSuccess;

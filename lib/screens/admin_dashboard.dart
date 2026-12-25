@@ -22401,6 +22401,7 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
         'Admin',
         'Doctor',
         'Nurse',
+        'Home Care Nurse',
         'Anaesthetist',
         'Front Desk',
         'Lab',
@@ -22412,6 +22413,7 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
             if (currentUserRole == 'Super Admin') return true;
             return r == 'Doctor' ||
                 r == 'Nurse' ||
+                r == 'Home Care Nurse' ||
                 r == 'Front Desk' ||
                 r == 'Anaesthetist' ||
                 r == 'Lab' ||
@@ -22439,7 +22441,23 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoadingRoles = false);
+        setState(() {
+          if (_roles.isEmpty) {
+            _roles = [
+              'Doctor',
+              'Nurse',
+              'Home Care Nurse',
+              'Anaesthetist',
+              'Front Desk',
+              'Lab',
+              'Pharmacy',
+            ];
+            if (_selectedRole != null && !_roles.contains(_selectedRole)) {
+              _roles.add(_selectedRole!);
+            }
+          }
+          _isLoadingRoles = false;
+        });
       }
     }
   }
@@ -23015,6 +23033,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
     'Admin',
     'Doctor',
     'Nurse',
+    'Home Care Nurse',
     'Anaesthetist',
     'Front Desk',
     'Lab',
@@ -23375,6 +23394,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
         'Admin',
         'Doctor',
         'Nurse',
+        'Home Care Nurse',
         'Anaesthetist',
         'Front Desk',
         'Lab',
