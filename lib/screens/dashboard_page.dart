@@ -9194,36 +9194,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final patientGender = firstReq['patient_gender'] ?? '--';
     final patientAge = firstReq['patient_age'] ?? '--';
     final doctor = firstReq['doctor_name'] ?? 'Doctor';
-    final createdStr = firstReq['created_at'] != null
-        ? DateFormat(
-            'dd-MMM-yyyy hh:mm a',
-          ).format(DateTime.parse(firstReq['created_at']).toLocal())
+    final DateTime? createdLocal = firstReq['created_at'] != null
+        ? DateTime.tryParse(firstReq['created_at'].toString())?.toLocal()
+        : null;
+    final String orderedDateStr = createdLocal != null
+        ? DateFormat('dd-MMM-yyyy').format(createdLocal)
+        : '--';
+    final String orderedTimeStr = createdLocal != null
+        ? DateFormat('hh:mm a').format(createdLocal)
         : '--';
 
-    final String groupKey =
-        firstReq['consultation_id']?.toString() ?? 'single_${firstReq['id']}';
-    final isExpanded = _expandedLabGroupKeys.contains(groupKey);
-
-    final totalTests = groupReqs.length;
-    final completedTests = groupReqs
-        .where((req) => (req['status'] ?? 'Pending') == 'Completed')
-        .length;
-    final hasAnySampleCollected = groupReqs.any(
-      (req) => (req['status'] ?? 'Pending') == 'Sample Collected',
-    );
-    final hasAnyCompleted = completedTests > 0;
-
-    final isAllCompleted = completedTests == totalTests;
-    final isInProgress =
-        !isAllCompleted && (hasAnyCompleted || hasAnySampleCollected);
-
     final displayReqs = groupReqs.where((req) {
-      final reqStatus = req['status'] ?? 'Pending';
+      final stage = _resolveDoctorLabTestStage(req);
       if (_labStatusFilter == 'All') return true;
-      if (_labStatusFilter == 'Pending') {
-        return reqStatus == 'Pending' || reqStatus == 'Sample Collected';
-      }
-      return reqStatus == _labStatusFilter;
+      if (_labStatusFilter == 'Pending') return stage != 'Completed';
+      if (_labStatusFilter == 'Completed') return stage == 'Completed';
+      return stage == _labStatusFilter || (req['status'] ?? '') == _labStatusFilter;
     }).toList();
 
     return Container(
@@ -9240,240 +9226,453 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
-              onTap: () {
-                setState(() {
-                  if (isExpanded) {
-                    _expandedLabGroupKeys.remove(groupKey);
-                  } else {
-                    _expandedLabGroupKeys.add(groupKey);
-                  }
-                });
-              },
-              borderRadius: BorderRadius.circular(8),
+            // Patient Details Header (reference layout)
+            Text(
+              patientName.toString(),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$patientId • $patientGender • $patientAge yrs',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSecondaryColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Ordered by Dr. $doctor • $orderedDateStr $orderedTimeStr',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.logoRed,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Patient Requested Tests Table
+            const Text(
+              'PATIENT REQUESTED TESTS',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryColor,
+                letterSpacing: 0.6,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              clipBehavior: Clip.antiAlias,
               child: LayoutBuilder(
-                builder: (context, cardConstraints) {
-                  final bool isSmallScreen = cardConstraints.maxWidth < 650;
-                  final statusBadge = Row(
-                    mainAxisSize: MainAxisSize.min,
+                builder: (context, tableConstraints) {
+                  final bool isCompactTable = tableConstraints.maxWidth < 520;
+                  return Column(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isAllCompleted
-                              ? Colors.green.shade50
-                              : (isInProgress
-                                    ? Colors.blue.shade50
-                                    : Colors.orange.shade50),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: isAllCompleted
-                                ? Colors.green.shade200
-                                : (isInProgress
-                                      ? Colors.blue.shade200
-                                      : Colors.orange.shade200),
-                            width: 0.5,
+                      if (!isCompactTable)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
                           ),
-                        ),
-                        child: Text(
-                          isAllCompleted
-                              ? 'Completed'
-                              : (isInProgress ? 'In Progress' : 'Pending'),
-                          style: TextStyle(
-                            color: isAllCompleted
-                                ? Colors.green
-                                : (isInProgress ? Colors.blue : Colors.orange),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        isExpanded
-                            ? Icons.keyboard_arrow_up
-                            : Icons.keyboard_arrow_down,
-                        color: Colors.grey.shade600,
-                      ),
-                    ],
-                  );
-
-                  if (isSmallScreen) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    patientName,
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.primaryColor,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    '$patientId • $patientGender • $patientAge yrs',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppTheme.textSecondaryColor,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            statusBadge,
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Ordered by Dr. $doctor • $createdStr',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppTheme.logoRed,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                        if (!isExpanded) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            groupReqs
-                                .map((r) => r['test_name'] ?? '')
-                                .join(', '),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF4338CA),
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    );
-                  }
-
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Text(
-                                  patientName,
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.primaryColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$patientId • $patientGender • $patientAge yrs',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: AppTheme.textSecondaryColor,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Ordered by Dr. $doctor • $createdStr',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.logoRed,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!isExpanded) ...[
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 4.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'REQUESTED TESTS',
+                          color: const Color(0xFFF1F5F9),
+                          child: const Row(
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: Text(
+                                  'Test Name',
                                   style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.textSecondaryColor,
-                                    letterSpacing: 0.5,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF334155),
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  groupReqs
-                                      .map((r) => r['test_name'] ?? '')
-                                      .join(', '),
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    color: Color(0xFF4338CA),
-                                    fontWeight: FontWeight.bold,
+                              ),
+                              SizedBox(width: 12),
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  'Status',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF334155),
                                   ),
-                                  textAlign: TextAlign.start,
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 2,
                                 ),
-                              ],
-                            ),
+                              ),
+                              SizedBox(width: 12),
+                              SizedBox(
+                                width: 132,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    'Report View',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF334155),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                      statusBadge,
+                      ...displayReqs.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final req = entry.value;
+                        final testName = (req['test_name'] ?? 'Lab Test').toString();
+                        final stage = _resolveDoctorLabTestStage(req);
+                        final col = _doctorLabStageColor(stage);
+                        final isCompleted = stage == 'Completed';
+
+                        final statusBadge = Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: col.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: col.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            stage,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: col,
+                            ),
+                          ),
+                        );
+
+                        final reportAction = isCompleted
+                            ? OutlinedButton.icon(
+                                onPressed: () =>
+                                    _showDoctorLabTestReportDialog(req),
+                                icon: const Icon(
+                                  Icons.visibility_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'View Report',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.primaryColor,
+                                  side: BorderSide(
+                                    color: AppTheme.primaryColor.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              )
+                            : Text(
+                                'Awaiting Result',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade500,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              );
+
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: idx.isEven
+                                ? Colors.white
+                                : const Color(0xFFFAFAFC),
+                            border: Border(
+                              top: (idx == 0 && isCompactTable)
+                                  ? BorderSide.none
+                                  : const BorderSide(color: Color(0xFFE2E8F0)),
+                            ),
+                          ),
+                          child: isCompactTable
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      testName,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppTheme.textPrimaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Flexible(child: statusBadge),
+                                        const SizedBox(width: 8),
+                                        reportAction,
+                                      ],
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 4,
+                                      child: Text(
+                                        testName,
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.textPrimaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      flex: 3,
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: statusBadge,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    SizedBox(
+                                      width: 132,
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: reportAction,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        );
+                      }),
                     ],
                   );
                 },
               ),
             ),
-            if (isExpanded) ...[
-              const SizedBox(height: 16),
-              const Divider(height: 1, color: AppTheme.borderColor),
-              const SizedBox(height: 16),
-              const Text(
-                'REQUESTED TESTS:',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textSecondaryColor,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: displayReqs.length,
-                separatorBuilder: (context, idx) => const SizedBox(height: 12),
-                itemBuilder: (context, idx) {
-                  final req = displayReqs[idx];
-                  return _buildGroupTestItem(req, isMobile);
-                },
-              ),
-            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _doctorPatientDetailItem(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.textSecondaryColor,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.textPrimaryColor,
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showDoctorLabTestReportDialog(Map<String, dynamic> req) {
+    final rawAttachment = (req['attachment_url'] ?? '').toString().trim();
+    final isRealUrl =
+        rawAttachment.startsWith('http://') ||
+        rawAttachment.startsWith('https://');
+    final effectiveUrl = isRealUrl
+        ? rawAttachment
+        : '${LabController().baseUrl}/lab/requests/${req['id']}/pdf';
+    final testName = (req['test_name'] ?? 'Lab').toString();
+    final displayName = 'Lab_Report_${req['id']}.pdf';
+
+    showDocumentViewer(
+      context,
+      effectiveUrl,
+      '$testName Report',
+      fileName: displayName,
+    );
+  }
+
+  String _resolveDoctorLabTestStage(Map<String, dynamic> req) {
+    final status = (req['status'] ?? '').toString().trim();
+    if (status == 'Completed') return 'Completed';
+    final raw = (req['sample_status'] ?? '').toString().trim();
+    switch (raw) {
+      case 'Completed':
+      case 'Report Verified':
+      case 'Report Finalized':
+        return 'Completed';
+      case 'Sample Accepted':
+      case 'Process Started':
+      case 'Processing':
+      case 'Processing Started':
+      case 'Processing Completed':
+      case 'Result Entered':
+        return 'Process Started';
+      case 'Sample Verified':
+        return 'Sample Verified';
+      case 'In Transit':
+      case 'Sample Dispatched to Lab':
+      case 'Received in Lab':
+      case 'Sample Received':
+        return 'Sample Received';
+      case 'Collected':
+      case 'Sample Collected':
+        return 'Sample Collected';
+      case 'Rejected':
+      case 'Sample Rejected':
+        return 'Sample Rejected';
+      case 'Fees Payment Pending':
+      case 'Payment Pending':
+        return 'Fees Payment Pending';
+      case 'Ordered':
+      case 'Barcode Generated':
+      case 'Sample Collection Pending':
+      case 'Sample Collection Started':
+        return 'Sample Collection Pending';
+      default:
+        if (raw.isNotEmpty) return raw;
+        if (status.isNotEmpty && status != 'Pending') return status;
+        return 'Sample Collection Pending';
+    }
+  }
+
+  Color _doctorLabStageColor(String stage) {
+    switch (stage) {
+      case 'Completed':
+        return const Color(0xFF16A34A);
+      case 'Process Started':
+        return const Color(0xFF7C3AED);
+      case 'Sample Verified':
+      case 'Sample Received':
+        return const Color(0xFF0284C7);
+      case 'Sample Collected':
+        return AppTheme.secondaryColor;
+      case 'Fees Payment Pending':
+        return const Color(0xFFD97706);
+      case 'Sample Rejected':
+        return Colors.red.shade700;
+      default:
+        return AppTheme.primaryColor;
+    }
+  }
+
+  Widget _buildDoctorConsultationProgressStrip(
+    List<Map<String, dynamic>> groupReqs,
+  ) {
+    final total = groupReqs.length;
+    final completedCount = groupReqs
+        .where((r) => _resolveDoctorLabTestStage(r) == 'Completed')
+        .length;
+    final ratio = total > 0 ? completedCount / total : 0.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'LAB TESTING PROGRESS',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textSecondaryColor,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$completedCount/$total Completed',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: completedCount == total && total > 0
+                    ? const Color(0xFF16A34A)
+                    : AppTheme.primaryColor,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: ratio,
+            minHeight: 5,
+            backgroundColor: const Color(0xFFE2E8F0),
+            valueColor: AlwaysStoppedAnimation<Color>(
+              completedCount == total && total > 0
+                  ? const Color(0xFF16A34A)
+                  : AppTheme.primaryColor,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: groupReqs.map((r) {
+            final name = (r['test_name'] ?? 'Lab Test').toString();
+            final stage = _resolveDoctorLabTestStage(r);
+            final col = _doctorLabStageColor(stage);
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: col.withValues(alpha: 0.09),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: col.withValues(alpha: 0.35)),
+              ),
+              child: Text(
+                '$name • $stage',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: col,
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 
@@ -9483,8 +9682,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : int.parse(req['id'].toString());
     final testName = req['test_name'] ?? 'Lab Test';
     final status = req['status'] ?? 'Pending';
-    final isCompleted = status == 'Completed';
-    final isSampleCollected = status == 'Sample Collected';
+    final effectiveStage = _resolveDoctorLabTestStage(req);
+    final isCompleted = effectiveStage == 'Completed';
     final isExpanded = _expandedTestIds.contains(testId);
 
     final lowerTestName = testName.toString().toLowerCase();
@@ -9502,22 +9701,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       imageAsset = 'assets/image/ultrasound.png';
     }
 
-    Color statusColor;
-    Color statusBg;
-    IconData statusIcon;
-    if (isCompleted) {
-      statusColor = Colors.green.shade700;
-      statusBg = Colors.green.shade50;
-      statusIcon = Icons.check_circle_outline;
-    } else if (isSampleCollected) {
-      statusColor = Colors.blue.shade700;
-      statusBg = Colors.blue.shade50;
-      statusIcon = Icons.hourglass_top_outlined;
-    } else {
-      statusColor = Colors.orange.shade700;
-      statusBg = Colors.orange.shade50;
-      statusIcon = Icons.pending_actions_outlined;
-    }
+    final Color statusColor = _doctorLabStageColor(effectiveStage);
+    final Color statusBg = statusColor.withValues(alpha: 0.1);
+    final IconData statusIcon = isCompleted
+        ? Icons.check_circle_outline
+        : effectiveStage == 'Sample Rejected'
+            ? Icons.error_outline
+            : effectiveStage == 'Process Started' ||
+                    effectiveStage == 'Sample Verified' ||
+                    effectiveStage == 'Sample Received' ||
+                    effectiveStage == 'Sample Collected'
+                ? Icons.hourglass_top_outlined
+                : Icons.pending_actions_outlined;
 
     List resultsList = [];
     if (req['result_details'] != null) {
@@ -9589,13 +9784,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  testName,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.textPrimaryColor,
-                                  ),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        testName,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppTheme.textPrimaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: statusBg,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        effectiveStage,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: statusColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 if (req['target_tat_minutes'] != null) ...[
                                   const SizedBox(height: 2),

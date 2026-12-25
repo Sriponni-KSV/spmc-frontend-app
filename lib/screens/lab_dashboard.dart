@@ -23,7 +23,7 @@ import '../widgets/app_top_bar_actions.dart';
 import '../widgets/document_view_dialog.dart';
 import '../widgets/notifications_dialog.dart';
 import '../utils/discard_dialog_helper.dart';
-import 'my_attendance_view.dart';
+import 'my_attendance_view.dart' show ProfilePunchActionsBar;
 import '../utils/receipt_printer.dart';
 import '../widgets/sample_barcode_widget.dart';
 import '../widgets/lab_resources_management_widget.dart';
@@ -282,9 +282,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         break;
       case 6:
         context.go(AppRoutes.labSampleTracking);
-        break;
-      case 7:
-        context.go(AppRoutes.labAttendance);
         break;
       default:
         context.go(AppRoutes.labDashboard);
@@ -556,16 +553,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                   isMobile: isMobile,
                                   isCollapsed: showCollapsed,
                                 ),
-                              _buildSidebarItem(
-                                7,
-                                Icons.fingerprint_rounded,
-                                context.tr(
-                                  'attendance',
-                                  fallback: 'Attendance & Leave',
-                                ),
-                                isMobile: isMobile,
-                                isCollapsed: showCollapsed,
-                              ),
                               _buildSidebarItem(
                                 3,
                                 Icons.person_outline,
@@ -960,8 +947,6 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           return _buildSampleTrackingView(isMobile);
         }
         return const AccessDeniedWidget();
-      case 7:
-        return MyAttendanceView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }
