@@ -3630,14 +3630,19 @@ class _BillingManagementViewState extends State<BillingManagementView>
           docName.contains(q);
       if (!matchQ) return false;
 
-      final isBilled = r['is_billed'] == true || r['invoice_id'] != null;
-      if (_labStatusFilter == 'Pending') return !isBilled;
-      if (_labStatusFilter == 'Billed') return isBilled;
+      final isPaid =
+          (r['payment_status'] ?? '').toString().trim().toLowerCase() == 'paid';
+      if (_labStatusFilter == 'Pending') return !isPaid;
+      if (_labStatusFilter == 'Billed') return isPaid;
       return true;
     }).toList();
 
     final pendingCount = _labRequests
-        .where((r) => r['is_billed'] != true && r['invoice_id'] == null)
+        .where(
+          (r) =>
+              (r['payment_status'] ?? '').toString().trim().toLowerCase() !=
+              'paid',
+        )
         .length;
     final billedCount = _labRequests.length - pendingCount;
 
@@ -3885,351 +3890,345 @@ class _BillingManagementViewState extends State<BillingManagementView>
                       ],
                     ),
                   )
-                : ListView.builder(
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final req = filtered[index];
-                      final bool isBilled =
-                          req['is_billed'] == true || req['invoice_id'] != null;
-                      final String testStatus = (req['status'] ?? 'Pending')
-                          .toString();
-                      final bool isTestCompleted = [
-                        'Completed',
-                        'Report Ready',
-                        'Approved',
-                        'Verified',
-                      ].contains(testStatus);
-                      final String paymentStatus =
-                          (req['payment_status'] ?? 'Unpaid').toString();
-                      final bool isPaid = paymentStatus.toLowerCase() == 'paid';
-                      final dateStr = req['created_at'] != null
-                          ? DateFormat('dd-MMM-yyyy • hh:mm a').format(
-                              DateTime.parse(req['created_at']).toLocal(),
-                            )
-                          : 'Recent';
-                      final tName = req['test_name'] ?? 'Diagnostic Test';
-
-                      // match catalog price
-                      double catalogPrice = 350.0;
-                      final match = _catalogServices.firstWhere(
-                        (s) =>
-                            s['category'] == 'Lab' &&
-                            (s['name'] ?? '').toString().toLowerCase().contains(
-                              tName.toString().toLowerCase(),
-                            ),
-                        orElse: () => {},
-                      );
-                      if (match.isNotEmpty && match['price'] != null) {
-                        catalogPrice =
-                            double.tryParse(match['price'].toString()) ?? 350.0;
+                : Builder(
+                    builder: (context) {
+                      // Group lab requests into consolidated daily bills (by invoice_id or patient_id + local date)
+                      final Map<String, List<Map<String, dynamic>>> grouped = {};
+                      for (final r in filtered) {
+                        final invId = r['invoice_id'];
+                        final String dateKey = r['created_at'] != null
+                            ? DateFormat('yyyy-MM-dd').format(
+                                DateTime.parse(r['created_at']).toLocal(),
+                              )
+                            : 'today';
+                        final String gKey = invId != null
+                            ? 'inv_$invId'
+                            : r['consultation_id'] != null
+                                ? 'consult_${r['consultation_id']}'
+                                : 'unbilled_${r['patient_id']}_$dateKey';
+                        grouped.putIfAbsent(gKey, () => []).add(r);
                       }
+                      final groups = grouped.values.toList();
 
-                      return Card(
-                        elevation: 0,
-                        color: Colors.white,
-                        margin: const EdgeInsets.only(bottom: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: isBilled
-                                ? const Color(0xFFBBF7D0)
-                                : AppTheme.borderColor,
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                      return ListView.builder(
+                        itemCount: groups.length,
+                        itemBuilder: (context, index) {
+                          final groupReqs = groups[index];
+                          final req = groupReqs.first;
+                          final bool isBilled = groupReqs.any(
+                            (r) => r['is_billed'] == true || r['invoice_id'] != null,
+                          );
+                          final dynamic invoiceId = req['invoice_id'];
+                          final String paymentStatus =
+                              (req['payment_status'] ?? 'Unpaid').toString();
+                          final bool isPaid = paymentStatus.toLowerCase() == 'paid';
+                          final dateStr = req['created_at'] != null
+                              ? DateFormat('dd-MMM-yyyy • hh:mm a').format(
+                                  DateTime.parse(req['created_at']).toLocal(),
+                                )
+                              : 'Recent';
+
+                          double totalConsolidatedRate = 0.0;
+                          final List<Map<String, dynamic>> testBreakdowns = [];
+                          for (final itemReq in groupReqs) {
+                            final itemName = (itemReq['test_name'] ?? 'Diagnostic Test').toString();
+                            double price = 350.0;
+                            final match = _catalogServices.firstWhere(
+                              (s) =>
+                                  s['category'] == 'Lab' &&
+                                  (s['name'] ?? '').toString().toLowerCase().contains(
+                                        itemName.toLowerCase(),
+                                      ),
+                              orElse: () => {},
+                            );
+                            if (match.isNotEmpty && match['price'] != null) {
+                              price = double.tryParse(match['price'].toString()) ?? 350.0;
+                            }
+                            totalConsolidatedRate += price;
+                            testBreakdowns.add({
+                              'name': itemName,
+                              'status': (itemReq['status'] ?? 'Fees Payment Pending').toString(),
+                              'price': price,
+                            });
+                          }
+
+                          return Card(
+                            elevation: 0,
+                            color: Colors.white,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: isBilled
+                                    ? const Color(0xFFBBF7D0)
+                                    : AppTheme.borderColor,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: isBilled
-                                          ? const Color(0xFFDCFCE7)
-                                          : const Color(0xFFEEF2FF),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Icon(
-                                      isBilled
-                                          ? Icons.check_circle_rounded
-                                          : Icons.biotech_rounded,
-                                      color: isBilled
-                                          ? const Color(0xFF16A34A)
-                                          : const Color(0xFF4F46E5),
-                                      size: 24,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Wrap(
-                                          alignment: WrapAlignment.spaceBetween,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          spacing: 8,
-                                          runSpacing: 4,
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          color: isBilled
+                                              ? const Color(0xFFDCFCE7)
+                                              : const Color(0xFFEEF2FF),
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: Icon(
+                                          isBilled
+                                              ? Icons.check_circle_rounded
+                                              : Icons.biotech_rounded,
+                                          color: isBilled
+                                              ? const Color(0xFF16A34A)
+                                              : const Color(0xFF4F46E5),
+                                          size: 24,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Wrap(
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              spacing: 6,
+                                              alignment: WrapAlignment.spaceBetween,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              spacing: 8,
+                                              runSpacing: 4,
                                               children: [
-                                                Text(
-                                                  req['patient_name'] ??
-                                                      'Patient',
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 15,
-                                                    color: Colors.black87,
-                                                  ),
-                                                ),
-                                                if (req['patient_display_id'] !=
-                                                    null)
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
+                                                Wrap(
+                                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                                  spacing: 6,
+                                                  children: [
+                                                    Text(
+                                                      req['patient_name'] ?? 'Patient',
+                                                      style: const TextStyle(
+                                                        fontWeight: FontWeight.bold,
+                                                        fontSize: 15,
+                                                        color: Colors.black87,
+                                                      ),
+                                                    ),
+                                                    if (req['patient_display_id'] != null)
+                                                      Container(
+                                                        padding: const EdgeInsets.symmetric(
                                                           horizontal: 6,
                                                           vertical: 2,
                                                         ),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                        0xFFF1F5F9,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            4,
+                                                        decoration: BoxDecoration(
+                                                          color: const Color(0xFFF1F5F9),
+                                                          borderRadius: BorderRadius.circular(4),
+                                                        ),
+                                                        child: Text(
+                                                          req['patient_display_id'].toString(),
+                                                          style: const TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight: FontWeight.bold,
+                                                            color: Color(0xFF475569),
                                                           ),
-                                                    ),
-                                                    child: Text(
-                                                      req['patient_display_id']
-                                                          .toString(),
-                                                      style: const TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        color: Color(
-                                                          0xFF475569,
+                                                        ),
+                                                      ),
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(0xFFEEF2FF),
+                                                        borderRadius: BorderRadius.circular(4),
+                                                      ),
+                                                      child: Text(
+                                                        '${groupReqs.length} Test${groupReqs.length == 1 ? '' : 's'}',
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight: FontWeight.bold,
+                                                          color: Color(0xFF4F46E5),
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                              ],
-                                            ),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
+                                                  ],
+                                                ),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(
                                                     horizontal: 8,
                                                     vertical: 3,
                                                   ),
-                                              decoration: BoxDecoration(
-                                                color: isBilled
-                                                    ? (isPaid
-                                                          ? const Color(
-                                                              0xFFDCFCE7,
-                                                            )
-                                                          : const Color(
-                                                              0xFFE0F2FE,
-                                                            ))
-                                                    : const Color(0xFFFEF3C7),
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                border: Border.all(
-                                                  color: isBilled
-                                                      ? (isPaid
-                                                            ? const Color(
-                                                                0xFF86EFAC,
-                                                              )
-                                                            : const Color(
-                                                                0xFF7DD3FC,
-                                                              ))
-                                                      : const Color(0xFFFDE68A),
+                                                  decoration: BoxDecoration(
+                                                    color: isPaid
+                                                        ? const Color(0xFFDCFCE7)
+                                                        : const Color(0xFFFEF3C7),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: Text(
+                                                    isPaid
+                                                        ? 'Paid'
+                                                        : isBilled
+                                                            ? 'Fees Payment Pending'
+                                                            : 'Unbilled Order',
+                                                    style: TextStyle(
+                                                      color: isPaid
+                                                          ? const Color(0xFF15803D)
+                                                          : const Color(0xFFB45309),
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
                                                 ),
-                                              ),
-                                              child: Text(
-                                                isBilled
-                                                    ? (isPaid
-                                                          ? 'Billed • Paid'
-                                                          : 'Billed • Unpaid')
-                                                    : 'Pending',
-                                                style: TextStyle(
-                                                  color: isBilled
-                                                      ? (isPaid
-                                                            ? const Color(
-                                                                0xFF15803D,
-                                                              )
-                                                            : const Color(
-                                                                0xFF0369A1,
-                                                              ))
-                                                      : const Color(0xFFB45309),
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Wrap(
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              spacing: 12,
+                                              runSpacing: 4,
+                                              children: [
+                                                Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(Icons.person, size: 14, color: Colors.grey),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      'Ordered by Dr. ${req['doctor_name'] ?? 'Doctor'}',
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight: FontWeight.w500,
+                                                        color: Color(0xFF475569),
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ),
+                                                Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(Icons.access_time_rounded, size: 13, color: Colors.grey),
+                                                    const SizedBox(width: 4),
+                                                    Text(
+                                                      dateStr,
+                                                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 4),
-                                        Wrap(
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          spacing: 12,
-                                          runSpacing: 4,
-                                          children: [
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+
+                                  // Consolidated Test Items Box
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF8FAFC),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        ...testBreakdowns.map(
+                                          (tb) => Padding(
+                                            padding: const EdgeInsets.only(bottom: 6),
+                                            child: Row(
                                               children: [
-                                                const Icon(
-                                                  Icons.person,
-                                                  size: 14,
-                                                  color: Colors.grey,
+                                                const Icon(Icons.science, size: 15, color: Color(0xFF4F46E5)),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    tb['name'].toString(),
+                                                    style: const TextStyle(
+                                                      fontWeight: FontWeight.w600,
+                                                      fontSize: 13,
+                                                      color: Color(0xFF1E293B),
+                                                    ),
+                                                  ),
                                                 ),
-                                                const SizedBox(width: 4),
                                                 Text(
-                                                  'Ordered by Dr. ${req['doctor_name'] ?? 'Doctor'}',
+                                                  '₹${(tb['price'] as double).toStringAsFixed(2)}',
                                                   style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w500,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 13,
                                                     color: Color(0xFF475569),
                                                   ),
                                                 ),
                                               ],
                                             ),
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Icon(
-                                                  Icons.access_time_rounded,
-                                                  size: 13,
-                                                  color: Colors.grey,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  dateStr,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                              ],
+                                          ),
+                                        ),
+                                        const Divider(height: 12),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            const Text(
+                                              'Consolidated Lab Bill Total',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13.5,
+                                                color: Color(0xFF1E293B),
+                                              ),
+                                            ),
+                                            Text(
+                                              '₹${totalConsolidatedRate.toStringAsFixed(2)}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 15,
+                                                color: Color(0xFF4F46E5),
+                                              ),
                                             ),
                                           ],
                                         ),
                                       ],
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
+                                  const SizedBox(height: 12),
 
-                              // Test Details Card
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: const Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                child: Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      spacing: 6,
-                                      children: [
-                                        const Icon(
-                                          Icons.science,
-                                          size: 16,
-                                          color: Color(0xFF4F46E5),
-                                        ),
-                                        Text(
-                                          tName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13.5,
-                                            color: Color(0xFF1E293B),
-                                          ),
-                                        ),
-                                        if (req['status'] != null)
-                                          Text(
-                                            '• Status: ${req['status']}',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: Color(0xFF64748B),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    Text(
-                                      'Rate: ₹${catalogPrice.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        color: Color(0xFF4F46E5),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-
-                              // Actions
-                              if (isMobile)
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: !isBilled
-                                      ? ElevatedButton.icon(
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      if (!isBilled)
+                                        ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor:
-                                                AppTheme.primaryColor,
+                                            backgroundColor: AppTheme.primaryColor,
                                             foregroundColor: Colors.white,
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 16,
-                                              vertical: 11,
+                                              horizontal: 18,
+                                              vertical: 10,
                                             ),
                                             shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
+                                              borderRadius: BorderRadius.circular(8),
                                             ),
                                           ),
-                                          icon: const Icon(
-                                            Icons.receipt_long,
-                                            size: 16,
-                                          ),
+                                          icon: const Icon(Icons.receipt_long, size: 16),
                                           label: const Text(
-                                            'Generate Lab Bill',
+                                            'Generate Consolidated Lab Bill',
                                             style: TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 13,
                                             ),
                                           ),
-                                          onPressed: () =>
-                                              _showGenerateLabBillDialog(req),
+                                          onPressed: () => _showGenerateLabBillDialog(
+                                            req,
+                                            consolidatedReqs: groupReqs,
+                                          ),
                                         )
-                                      : ElevatedButton.icon(
+                                      else
+                                        ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: isPaid
                                                 ? const Color(0xFF16A34A)
                                                 : AppTheme.primaryColor,
                                             foregroundColor: Colors.white,
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
+                                              horizontal: 16,
                                               vertical: 10,
                                             ),
                                             shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
+                                              borderRadius: BorderRadius.circular(8),
                                             ),
                                             elevation: 0,
                                           ),
@@ -4241,125 +4240,35 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                           ),
                                           label: Text(
                                             isPaid
-                                                ? 'View Receipt'
-                                                : 'View Receipt & Pay Fees',
+                                                ? 'View Consolidated Receipt'
+                                                : 'Pay Consolidated Fees',
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 12.5,
                                             ),
                                           ),
                                           onPressed: () {
-                                            if (req['invoice_id'] != null) {
-                                              _showInvoiceReceiptDialog(
-                                                req['invoice_id'],
-                                              );
+                                            if (invoiceId != null) {
+                                              _showInvoiceReceiptDialog(invoiceId);
                                             } else {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
+                                              ScaffoldMessenger.of(context).showSnackBar(
                                                 const SnackBar(
                                                   content: Text(
-                                                    'No invoice receipt found for this lab order.',
+                                                    'No invoice receipt found for this consolidated lab order.',
                                                   ),
-                                                  backgroundColor:
-                                                      Colors.orange,
+                                                  backgroundColor: Colors.orange,
                                                 ),
                                               );
                                             }
                                           },
                                         ),
-                                )
-                              else
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    if (!isBilled)
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              AppTheme.primaryColor,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 18,
-                                            vertical: 10,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                        ),
-                                        icon: const Icon(
-                                          Icons.receipt_long,
-                                          size: 16,
-                                        ),
-                                        label: const Text(
-                                          'Generate Lab Bill',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                        onPressed: () =>
-                                            _showGenerateLabBillDialog(req),
-                                      )
-                                    else
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: isPaid
-                                              ? const Color(0xFF16A34A)
-                                              : AppTheme.primaryColor,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 10,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                          elevation: 0,
-                                        ),
-                                        icon: Icon(
-                                          isPaid
-                                              ? Icons.receipt_long
-                                              : Icons.payments_outlined,
-                                          size: 16,
-                                        ),
-                                        label: Text(
-                                          isPaid
-                                              ? 'View Receipt'
-                                              : 'View Receipt & Pay Fees',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 12.5,
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          if (req['invoice_id'] != null) {
-                                            _showInvoiceReceiptDialog(
-                                              req['invoice_id'],
-                                            );
-                                          } else {
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'No invoice receipt found for this lab order.',
-                                                ),
-                                                backgroundColor: Colors.orange,
-                                              ),
-                                            );
-                                          }
-                                        },
-                                      ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
@@ -4370,32 +4279,42 @@ class _BillingManagementViewState extends State<BillingManagementView>
   }
 
   // ─── LAB BILLING CONFIRMATION DIALOG ───────────────────────────────────────
-  void _showGenerateLabBillDialog(Map<String, dynamic> req) {
+  void _showGenerateLabBillDialog(
+    Map<String, dynamic> req, {
+    List<Map<String, dynamic>>? consolidatedReqs,
+  }) {
     final patientId = int.tryParse((req['patient_id'] ?? '').toString());
     if (patientId == null || patientId <= 0) return;
 
-    final tName = req['test_name'] ?? 'Diagnostic Test';
-    double catalogPrice = 350.0;
-    final match = _catalogServices.firstWhere(
-      (s) =>
-          s['category'] == 'Lab' &&
-          (s['name'] ?? '').toString().toLowerCase().contains(
-            tName.toString().toLowerCase(),
-          ),
-      orElse: () => {},
-    );
-    if (match.isNotEmpty && match['price'] != null) {
-      catalogPrice = double.tryParse(match['price'].toString()) ?? 350.0;
-    }
+    final targetReqs = (consolidatedReqs != null && consolidatedReqs.isNotEmpty)
+        ? consolidatedReqs
+        : [req];
+    final List<int> consolidatedLabRequestIds = targetReqs
+        .map((r) => int.tryParse(r['id']?.toString() ?? '') ?? 0)
+        .where((id) => id > 0)
+        .toList();
 
-    final List<Map<String, dynamic>> billItems = [
-      {
+    final List<Map<String, dynamic>> billItems = targetReqs.map((r) {
+      final tName = r['test_name'] ?? 'Diagnostic Test';
+      double catalogPrice = 350.0;
+      final match = _catalogServices.firstWhere(
+        (s) =>
+            s['category'] == 'Lab' &&
+            (s['name'] ?? '').toString().toLowerCase().contains(
+                  tName.toString().toLowerCase(),
+                ),
+        orElse: () => {},
+      );
+      if (match.isNotEmpty && match['price'] != null) {
+        catalogPrice = double.tryParse(match['price'].toString()) ?? 350.0;
+      }
+      return {
         'service_id': match['id'],
         'item_name': tName,
         'quantity': 1,
         'unit_price': catalogPrice,
-      },
-    ];
+      };
+    }).toList();
 
     double discount = 0.0;
     String payMode = 'Cash';
@@ -4836,12 +4755,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                             req['appointment_id']?.toString() ??
                                                 '',
                                           ),
-                                          labRequestIds: [
-                                            int.tryParse(
-                                                  req['id']?.toString() ?? '',
-                                                ) ??
-                                                0,
-                                          ],
+                                          labRequestIds: consolidatedLabRequestIds,
                                           doctorName: req['doctor_name']
                                               ?.toString(),
                                           items: billItems,
@@ -4951,12 +4865,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     appointmentId: int.tryParse(
                                       req['appointment_id']?.toString() ?? '',
                                     ),
-                                    labRequestIds: [
-                                      int.tryParse(
-                                            req['id']?.toString() ?? '',
-                                          ) ??
-                                          0,
-                                    ],
+                                    labRequestIds: consolidatedLabRequestIds,
                                     doctorName: req['doctor_name']?.toString(),
                                     items: billItems,
                                     discount: discount + coinDiscount,

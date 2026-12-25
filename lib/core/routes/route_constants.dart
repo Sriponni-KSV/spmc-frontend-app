@@ -108,6 +108,7 @@ class AppRoutes {
 
   // Lab Routes
   static const String labDashboard = '/lab/dashboard';
+  static const String radiologyDashboard = '/radiology/dashboard';
   static const String labPending = '/lab/pending-tests';
   static const String labCompleted = '/lab/completed-tests';
   static const String labProfile = '/lab/profile';

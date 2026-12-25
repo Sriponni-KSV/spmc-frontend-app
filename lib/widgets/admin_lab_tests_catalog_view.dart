@@ -88,6 +88,25 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
       text: item != null ? (item['processing_duration_minutes']?.toString() ?? '30') : '30',
     );
     final descCtrl = TextEditingController(text: item?['description']?.toString() ?? '');
+    final sampleTypeCtrl = TextEditingController(text: item?['sample_type']?.toString() ?? '');
+    const categories = [
+      'Blood Tests',
+      'Urine Tests',
+      'Hematology',
+      'Biochemistry',
+      'Serology',
+      'Hormone Tests',
+      'Clinical Pathology',
+      'Microbiology',
+      'X-Ray',
+      'Ultrasound Scan',
+      'CT Scan',
+      'MRI Scan',
+    ];
+    String selectedCategory = (item?['category'] ?? 'Blood Tests').toString();
+    if (!categories.contains(selectedCategory)) {
+      selectedCategory = 'Blood Tests';
+    }
 
     final formKey = GlobalKey<FormState>();
 
@@ -168,6 +187,29 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
                       ],
                     ),
                     const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedCategory,
+                      decoration: const InputDecoration(
+                        labelText: 'Investigation Category *',
+                        prefixIcon: Icon(Icons.category_outlined),
+                      ),
+                      items: categories
+                          .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) selectedCategory = v;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: sampleTypeCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Sample / Modality Type',
+                        hintText: 'e.g. Whole Blood, Urine, Serum, Imaging',
+                        prefixIcon: Icon(Icons.biotech_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     TextFormField(
                       controller: descCtrl,
                       maxLines: 2,
@@ -196,6 +238,8 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
                 await _saveTest(
                   id: item?['id'],
                   testName: nameCtrl.text.trim(),
+                  category: selectedCategory,
+                  sampleType: sampleTypeCtrl.text.trim(),
                   targetTatMinutes: int.parse(tatCtrl.text.trim()),
                   processingDurationMinutes: int.parse(durationCtrl.text.trim()),
                   description: descCtrl.text.trim(),
@@ -212,6 +256,8 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
   Future<void> _saveTest({
     int? id,
     required String testName,
+    required String category,
+    required String sampleType,
     required int targetTatMinutes,
     required int processingDurationMinutes,
     required String description,
@@ -226,6 +272,8 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
 
       final body = json.encode({
         'test_name': testName,
+        'category': category,
+        'sample_type': sampleType.isEmpty ? null : sampleType,
         'target_tat_minutes': targetTatMinutes,
         'processing_duration_minutes': processingDurationMinutes,
         'description': description,

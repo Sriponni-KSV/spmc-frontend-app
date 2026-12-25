@@ -161,6 +161,8 @@ class AppRouter {
             return AppRoutes.receptionDashboard;
           } else if (role == 'Lab') {
             return AppRoutes.labDashboard;
+          } else if (role == 'Radiology') {
+            return AppRoutes.radiologyDashboard;
           } else if (role == 'Pharmacy') {
             return AppRoutes.pharmacyDashboard;
           } else if (role == 'Patient') {
@@ -925,6 +927,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('lab_dashboard'),
             child: LabDashboardScreen(initialIndex: 0),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.radiologyDashboard,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('radiology_dashboard'),
+            child: LabDashboardScreen(initialIndex: 0, departmentMode: 'Radiology'),
           ),
         ),
         GoRoute(

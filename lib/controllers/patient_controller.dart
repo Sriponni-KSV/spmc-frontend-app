@@ -10,7 +10,7 @@ class PatientController {
   String get baseUrl => ApiEndpoints.baseUrl;
 
   /// Register a new patient
-  Future<void> registerPatient(PatientModel patient) async {
+  Future<Map<String, dynamic>> registerPatient(PatientModel patient) async {
     try {
       final response = await ApiService.post(
         '$baseUrl/patients/register',
@@ -20,8 +20,9 @@ class PatientController {
       final body = jsonDecode(response.body);
 
       if (response.statusCode != 201) {
-        throw Exception(body['message'] ?? 'Failed to register patient');
+        throw Exception(body['message'] ?? body['error'] ?? 'Failed to register patient');
       }
+      return body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{};
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }

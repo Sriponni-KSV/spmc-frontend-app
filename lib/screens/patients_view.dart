@@ -27,6 +27,7 @@ import '../providers/language_provider.dart';
 import '../widgets/consultation_documents_view.dart';
 import '../widgets/bed_room_request_dialog.dart';
 import '../widgets/sample_barcode_widget.dart';
+import '../widgets/patient_barcode_sheet_dialog.dart';
 
 class PatientsView extends StatefulWidget {
   final List<PatientModel> patients;
@@ -2603,10 +2604,11 @@ class _PatientsViewState extends State<PatientsView> {
                                                         isQuickRegister: true,
                                                       );
 
-                                                  await patientController
-                                                      .registerPatient(
-                                                        newPatient,
-                                                      );
+                                                  final created =
+                                                      await patientController
+                                                          .registerPatient(
+                                                            newPatient,
+                                                          );
 
                                                   setState(
                                                     () => isSaving = false,
@@ -2624,6 +2626,30 @@ class _PatientsViewState extends State<PatientsView> {
                                                             Colors.green,
                                                       ),
                                                     );
+                                                    final createdId =
+                                                        (created['patient_id'] ?? '')
+                                                            .toString();
+                                                    final createdBarcode =
+                                                        (created['barcode'] ?? createdId)
+                                                            .toString();
+                                                    if (createdId.isNotEmpty ||
+                                                        createdBarcode.isNotEmpty) {
+                                                      await PatientBarcodeSheetDialog.show(
+                                                        context,
+                                                        patientName:
+                                                            (created['name'] ??
+                                                                    newPatient.name)
+                                                                .toString(),
+                                                        patientId: createdId.isNotEmpty
+                                                            ? createdId
+                                                            : createdBarcode,
+                                                        barcodeValue:
+                                                            createdBarcode.isNotEmpty
+                                                            ? createdBarcode
+                                                            : createdId,
+                                                        isNewRegistration: true,
+                                                      );
+                                                    }
                                                   }
                                                   if (widget.onRefresh !=
                                                       null) {
@@ -3807,67 +3833,12 @@ class _PatientDetailViewState extends State<PatientDetailView>
                           message: 'View Patient Barcode',
                           child: InkWell(
                             borderRadius: BorderRadius.circular(20),
-                            onTap: () => showDialog(
-                              context: context,
-                              builder: (dCtx) => Dialog(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Container(
-                                  width: 360,
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          const Icon(Icons.qr_code_2_rounded,
-                                              color: AppTheme.primaryColor, size: 22),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              p.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 15,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          IconButton(
-                                            onPressed: () => Navigator.pop(dCtx),
-                                            icon: const Icon(Icons.close, size: 18),
-                                            visualDensity: VisualDensity.compact,
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.all(14),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF8FAFC),
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                                        ),
-                                        child: Code128BarcodeWidget(
-                                          data: p.barcode!.trim(),
-                                          height: 54,
-                                          showText: true,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        'Patient ID: ${p.patientId ?? "N/A"}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.textSecondaryColor,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                            onTap: () => PatientBarcodeSheetDialog.show(
+                              context,
+                              patientName: p.name,
+                              patientId: p.patientId ?? p.barcode!.trim(),
+                              barcodeValue: p.barcode!.trim(),
+                              isNewRegistration: false,
                             ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

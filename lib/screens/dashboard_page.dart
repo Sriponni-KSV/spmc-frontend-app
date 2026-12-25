@@ -8570,8 +8570,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               }).length;
 
               final int pending = _labReports.where((r) {
-                final s = r['status'] ?? '';
-                return s == 'Pending' || s == 'Sample Collected';
+                final s = (r['status'] ?? '').toString();
+                return s != 'Completed';
               }).length;
               final int completed = _labReports
                   .where((r) => r['status'] == 'Completed')
