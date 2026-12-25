@@ -557,7 +557,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                 physics: _isSigningSignature
                     ? const NeverScrollableScrollPhysics()
                     : const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 36, top: 10),
+                padding: EdgeInsets.only(bottom: 36, top: isMobile ? 0 : 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -594,7 +594,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       ),
                       icon: Icons.medical_services_outlined,
                       iconColor: const Color(0xFF0284C7),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: _buildKitsAndConsumablesSection(
                         carriedItems,
                         consumables,
@@ -614,7 +614,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                           : context.hv('No vitals logged yet', 'உயிர் அறிகுறிகள் இன்னும் பதிவு செய்யப்படவில்லை'),
                       icon: Icons.monitor_heart_outlined,
                       iconColor: const Color(0xFF16A34A),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: _buildVitalsSection(vitalsList, prevVitals),
                     ),
                   ),
@@ -630,7 +630,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       ),
                       icon: Icons.health_and_safety_outlined,
                       iconColor: const Color(0xFF7C3AED),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -729,7 +729,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       ),
                       icon: Icons.medication_liquid_outlined,
                       iconColor: const Color(0xFFEA580C),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -813,7 +813,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       ),
                       icon: Icons.insert_photo_outlined,
                       iconColor: const Color(0xFF9333EA),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: HomeVisitInlinePhotosSection(
                         visitId: widget.visitId,
                         isReadOnly: widget.isReadOnlyView,
@@ -835,7 +835,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       ),
                       icon: Icons.fact_check_outlined,
                       iconColor: const Color(0xFF0F766E),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: HomeVisitInlineBillingSection(
                         visitId: widget.visitId,
                         isReadOnly: widget.isReadOnlyView,
@@ -872,7 +872,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       ),
                       icon: Icons.timeline_rounded,
                       iconColor: const Color(0xFF0D9488),
-                      initiallyExpanded: false,
+                      initiallyExpanded: true,
                       child: _buildTimelineSection(timeline),
                     ),
                   ),
@@ -998,9 +998,9 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
     return Container(
       padding: EdgeInsets.fromLTRB(
         isMobile ? 10 : 18,
-        isMobile ? 10 : 12,
+        isMobile ? 4 : 12,
         isMobile ? 10 : 18,
-        12,
+        isMobile ? 2 : 12,
       ),
       decoration: const BoxDecoration(
         color: Colors.transparent,
@@ -1032,6 +1032,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                                     visit['patient_name'].toString().trim().isNotEmpty
                                 ? context.hvName(visit['patient_name'].toString())
                                 : context.hv('Patient', 'நோயாளி'),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 16,
@@ -1059,21 +1060,24 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${visit['visit_number'] ?? ''} • ${context.hv('Scheduled', 'திட்டமிட்ட நேரம்')}: ${visit['scheduled_date'] ?? ''} (${_formatShiftWindow(visit['scheduled_time']?.toString(), visit['shift_name']?.toString())}) • ${context.hv('Nurse', 'செவிலியர்')}: ${visit['nurse_name'] != null && visit['nurse_name'].toString().trim().isNotEmpty ? context.hvName(visit['nurse_name'].toString()) : context.hv('Unassigned', 'ஒதுக்கப்படவில்லை')}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 11.5, color: Colors.grey.shade600),
-                    ),
+                    if (!isMobile) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '${visit['visit_number'] ?? ''} • ${context.hv('Scheduled', 'திட்டமிட்ட நேரம்')}: ${visit['scheduled_date'] ?? ''} (${_formatShiftWindow(visit['scheduled_time']?.toString(), visit['shift_name']?.toString())}) • ${context.hv('Nurse', 'செவிலியர்')}: ${visit['nurse_name'] != null && visit['nurse_name'].toString().trim().isNotEmpty ? context.hvName(visit['nurse_name'].toString()) : context.hv('Unassigned', 'ஒதுக்கப்படவில்லை')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11.5, color: Colors.grey.shade600),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-              if (isMobile)
-                syncBadge
-              else
+              if (isMobile) ...[
+                const SizedBox(width: 6),
+                syncBadge,
+              ] else ...[
+                const SizedBox(width: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -1083,13 +1087,15 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                     ...actionButtons,
                   ],
                 ),
+              ],
             ],
           ),
           if (isMobile && actionButtons.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Wrap(
               spacing: 8,
               runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: actionButtons,
             ),
           ],
@@ -1113,12 +1119,14 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
     final nurseName = rawNurseName.isNotEmpty
         ? context.hvName(rawNurseName)
         : context.hv('Unassigned', 'ஒதுக்கப்படவில்லை');
+    final statusStr = (visit['status'] ?? '').toString().toLowerCase();
+    final isVisitEnded = statusStr == 'completed' || statusStr == 'verified';
     final startTime = (visit['start_time'] ?? '').toString();
-    final endTime = (visit['end_time'] ?? '').toString();
+    final endTime = isVisitEnded ? (visit['end_time'] ?? '').toString() : '';
 
     return Container(
       margin: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20),
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
+      padding: EdgeInsets.all(isMobile ? 10 : 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -1187,55 +1195,138 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 14,
-            runSpacing: 6,
-            children: [
-              if (address.isNotEmpty)
+          const SizedBox(height: 6),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 6),
+          if (isMobile)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (address.isNotEmpty) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(Icons.location_on_outlined,
+                            size: 14, color: Color(0xFF64748B)),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          address,
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFF334155)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                ],
                 Row(
-                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.location_on_outlined,
-                        size: 14, color: Color(0xFF64748B)),
-                    const SizedBox(width: 4),
-                    Flexible(
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(Icons.person_pin_outlined,
+                          size: 14, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
                       child: Text(
-                        address,
+                        '${context.hv('Nurse', 'செவிலியர்')}: $nurseName',
                         style: const TextStyle(
                             fontSize: 12, color: Color(0xFF334155)),
                       ),
                     ),
                   ],
                 ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.person_pin_outlined,
-                      size: 14, color: Color(0xFF64748B)),
-                  const SizedBox(width: 4),
-                  Text('${context.hv('Nurse', 'செவிலியர்')}: $nurseName',
-                      style: const TextStyle(
-                          fontSize: 12, color: Color(0xFF334155))),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.schedule_outlined,
-                      size: 14, color: Color(0xFF64748B)),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${context.hv('Scheduled', 'திட்டமிட்டது')}: ${visit['scheduled_date'] ?? ''} ${visit['scheduled_time'] ?? ''}'
-                    '${startTime.isNotEmpty ? ' • ${context.hv('Started', 'தொடக்கம்')}: $startTime' : ''}'
-                    '${endTime.isNotEmpty ? ' • ${context.hv('Ended', 'முடிவு')}: $endTime' : ''}',
-                    style: const TextStyle(
-                        fontSize: 12, color: Color(0xFF334155)),
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(Icons.schedule_outlined,
+                          size: 14, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${context.hv('Scheduled', 'திட்டமிட்டது')}: ${visit['scheduled_date'] ?? ''} ${visit['scheduled_time'] ?? ''}'
+                        '${startTime.isNotEmpty ? ' • ${context.hv('Started', 'தொடக்கம்')}: $startTime' : ''}'
+                        '${endTime.isNotEmpty ? ' • ${context.hv('Ended', 'முடிவு')}: $endTime' : ''}',
+                        style: const TextStyle(
+                            fontSize: 12, height: 1.3, color: Color(0xFF334155)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              children: [
+                if (address.isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.location_on_outlined,
+                          size: 14, color: Color(0xFF64748B)),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          address,
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFF334155)),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ],
-          ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(Icons.person_pin_outlined,
+                          size: 14, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '${context.hv('Nurse', 'செவிலியர்')}: $nurseName',
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFF334155)),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(Icons.schedule_outlined,
+                          size: 14, color: Color(0xFF64748B)),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '${context.hv('Scheduled', 'திட்டமிட்டது')}: ${visit['scheduled_date'] ?? ''} ${visit['scheduled_time'] ?? ''}'
+                        '${startTime.isNotEmpty ? ' • ${context.hv('Started', 'தொடக்கம்')}: $startTime' : ''}'
+                        '${endTime.isNotEmpty ? ' • ${context.hv('Ended', 'முடிவு')}: $endTime' : ''}',
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFF334155)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
         ],
       ),
     );

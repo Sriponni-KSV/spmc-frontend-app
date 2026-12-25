@@ -48,10 +48,9 @@ class _HomeVisitVoiceAssistantPanelState
   bool _isParsing = false;
   bool _isConfirming = false;
   bool _consentConfirmed = false;
-  String _selectedLang = 'ta-IN';
+  String _selectedLang = 'en-IN';
   String _modeLabel = 'Mixed (EN/TA)';
   String _baseTranscript = '';
-  bool _userPickedVoiceLang = false;
   bool? _lastAppIsTamil;
   String? _statusText;
   String? _errorText;
@@ -103,9 +102,12 @@ class _HomeVisitVoiceAssistantPanelState
     final isTa = context.hvIsTamil;
     if (_lastAppIsTamil != isTa) {
       _lastAppIsTamil = isTa;
-      if (!_userPickedVoiceLang) {
+      if (isTa) {
         _selectedLang = 'ta-IN';
-        _modeLabel = isTa ? 'தமிழ்' : 'Mixed (EN/TA)';
+        _modeLabel = 'தமிழ்';
+      } else {
+        _selectedLang = 'en-IN';
+        _modeLabel = 'Mixed (EN/TA)';
       }
       if (!_isListening && !_isParsing && _extracted == null) {
         _statusText = null;
@@ -475,7 +477,7 @@ class _HomeVisitVoiceAssistantPanelState
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _buildLangChip('Mixed (EN/TA)', 'ta-IN'),
+                _buildLangChip('Mixed (EN/TA)', 'en-IN'),
                 _buildLangChip('English', 'en-IN'),
                 _buildLangChip('தமிழ்', 'ta-IN'),
               ],
@@ -620,7 +622,6 @@ class _HomeVisitVoiceAssistantPanelState
       ),
       visualDensity: VisualDensity.compact,
       onSelected: (_) => setState(() {
-        _userPickedVoiceLang = true;
         _modeLabel = label;
         _selectedLang = langCode;
       }),
