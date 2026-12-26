@@ -1,0 +1,585 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../controllers/notification_controller.dart';
+import '../utils/app_theme.dart';
+import '../utils/modal_history_helper.dart';
+
+/// Unified modal displaying hospital & clinical notifications across all roles.
+class NotificationsDialog extends StatefulWidget {
+  final String title;
+  final String subtitle;
+  final List<Map<String, dynamic>>? initialNotifications;
+  final ValueChanged<List<Map<String, dynamic>>>? onNotificationsUpdated;
+  final ValueChanged<Map<String, dynamic>>? onNotificationTap;
+  final Widget? noticeBanner;
+
+  const NotificationsDialog({
+    super.key,
+    this.title = 'Notifications & Alerts',
+    this.subtitle = 'Hospital updates, clinical alerts & system logs',
+    this.initialNotifications,
+    this.onNotificationsUpdated,
+    this.onNotificationTap,
+    this.noticeBanner,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    String title = 'Notifications & Alerts',
+    String subtitle = 'Hospital updates, clinical alerts & system logs',
+    List<Map<String, dynamic>>? initialNotifications,
+    ValueChanged<List<Map<String, dynamic>>>? onNotificationsUpdated,
+    ValueChanged<Map<String, dynamic>>? onNotificationTap,
+    Widget? noticeBanner,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => NotificationsDialog(
+        title: title,
+        subtitle: subtitle,
+        initialNotifications: initialNotifications,
+        onNotificationsUpdated: onNotificationsUpdated,
+        onNotificationTap: onNotificationTap,
+        noticeBanner: noticeBanner,
+      ),
+    );
+  }
+
+  @override
+  State<NotificationsDialog> createState() => _NotificationsDialogState();
+}
+
+class _NotificationsDialogState extends State<NotificationsDialog> {
+  final NotificationController _controller = NotificationController();
+  late List<Map<String, dynamic>> _items;
+  bool _isLoading = false;
+  bool _isMutating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<Map<String, dynamic>>.from(widget.initialNotifications ?? []);
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    try {
+      final list = await _controller.fetchNotifications();
+      if (!mounted) return;
+      setState(() {
+        _items = list;
+        _isLoading = false;
+      });
+      widget.onNotificationsUpdated?.call(list);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _markOneAsRead(dynamic rawId) async {
+    final int? id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+    if (id == null || _isMutating) return;
+    setState(() => _isMutating = true);
+    try {
+      await _controller.markAsRead(id);
+      await _refresh();
+    } catch (e) {
+      _showError('Failed to update notification: $e');
+    } finally {
+      if (mounted) setState(() => _isMutating = false);
+    }
+  }
+
+  Future<void> _markAllAsRead() async {
+    if (_isMutating) return;
+    setState(() => _isMutating = true);
+    try {
+      await _controller.markAllAsRead();
+      await _refresh();
+    } catch (e) {
+      _showError('Failed to mark all as read: $e');
+    } finally {
+      if (mounted) setState(() => _isMutating = false);
+    }
+  }
+
+  Future<void> _clearAll() async {
+    if (_isMutating) return;
+    setState(() => _isMutating = true);
+    try {
+      await _controller.clearAllNotifications();
+      if (!mounted) return;
+      setState(() => _items = []);
+      widget.onNotificationsUpdated?.call(const []);
+    } catch (e) {
+      _showError('Failed to clear notifications: $e');
+    } finally {
+      if (mounted) setState(() => _isMutating = false);
+    }
+  }
+
+  void _showError(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: AppTheme.dangerColor),
+    );
+  }
+
+  void _close() {
+    ModalHistoryHelper.skipNextHistoryBack();
+    Navigator.of(context).pop();
+  }
+
+  String _formatDate(String? raw) {
+    if (raw == null || raw.isEmpty) return '-';
+    try {
+      final dt = DateTime.parse(raw).toLocal();
+      return DateFormat('dd MMM yyyy, hh:mm a').format(dt);
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = _items.where((n) => n['is_read'] != true).toList();
+    final read = _items.where((n) => n['is_read'] == true).toList();
+    final bool isMobile = MediaQuery.of(context).size.width < 600;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 14 : 32,
+        vertical: 24,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: isMobile ? double.maxFinite : 520,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
+        ),
+        padding: EdgeInsets.all(isMobile ? 16 : 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_active_outlined,
+                    color: AppTheme.primaryColor,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimaryColor,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.subtitle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: _close,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+
+            if (unread.isNotEmpty || _items.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (unread.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _isMutating ? null : _markAllAsRead,
+                      icon: const Icon(Icons.done_all, size: 15, color: AppTheme.primaryColor),
+                      label: const Text(
+                        'Mark all as read',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.primaryColor,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  if (_items.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _isMutating ? null : _clearAll,
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 16, color: AppTheme.logoRed),
+                      label: const Text(
+                        'Clear All',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.logoRed,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+
+            const SizedBox(height: 8),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+
+            if (widget.noticeBanner != null) ...[
+              widget.noticeBanner!,
+              const SizedBox(height: 10),
+            ],
+
+            // Notification list / Empty / Loading
+            Expanded(
+              child: _isLoading && _items.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : _items.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.notifications_off_outlined,
+                                size: 54,
+                                color: Colors.grey.shade400,
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                'No Notifications Right Now',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: AppTheme.textPrimaryColor,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                "You're all caught up! New updates, alerts,\nand system notices will appear here.",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondaryColor,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView(
+                          children: [
+                            if (unread.isNotEmpty) ...[
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6.0),
+                                child: Row(
+                                  children: [
+                                    const Text(
+                                      'NEW ALERTS',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11,
+                                        color: AppTheme.dangerColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.dangerBg,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${unread.length}',
+                                        style: const TextStyle(
+                                          color: AppTheme.dangerColor,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ...unread.map(_buildNotificationCard),
+                            ],
+                            if (read.isNotEmpty) ...[
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 6.0),
+                                child: Text(
+                                  'EARLIER',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11,
+                                    color: AppTheme.textSecondaryColor,
+                                  ),
+                                ),
+                              ),
+                              ...read.map(_buildNotificationCard),
+                            ],
+                          ],
+                        ),
+            ),
+
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+
+            // Footer
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton.icon(
+                  onPressed: _isLoading ? null : _refresh,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+                ),
+                OutlinedButton(
+                  onPressed: _close,
+                  style: AppTheme.cancelButton,
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationCard(Map<String, dynamic> n) {
+    final bool isUnread = n['is_read'] != true;
+    final String title = n['title']?.toString() ?? 'Hospital Notification';
+    final String message = n['message']?.toString() ?? '';
+    final String formattedDate = _formatDate(n['created_at']?.toString());
+
+    final cardContent = Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isUnread
+            ? AppTheme.primaryColor.withValues(alpha: 0.05)
+            : Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isUnread
+              ? AppTheme.primaryColor.withValues(alpha: 0.25)
+              : Colors.grey.shade200,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: isUnread ? AppTheme.dangerBg : Colors.grey.shade200,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isUnread ? Icons.notifications_active : Icons.notifications_none,
+              color: isUnread ? AppTheme.dangerColor : AppTheme.textSecondaryColor,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 13,
+                    color: AppTheme.textPrimaryColor,
+                  ),
+                ),
+                if (message.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    message,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondaryColor,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 5),
+                Text(
+                  formattedDate,
+                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                ),
+              ],
+            ),
+          ),
+          if (isUnread) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              icon: const Icon(
+                Icons.check_circle_outline,
+                size: 18,
+                color: AppTheme.primaryColor,
+              ),
+              tooltip: 'Mark as read',
+              onPressed: _isMutating ? null : () => _markOneAsRead(n['id']),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (widget.onNotificationTap == null) return cardContent;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        _close();
+        if (isUnread && n['id'] != null) {
+          final id = n['id'] is int ? n['id'] as int : int.tryParse(n['id'].toString()) ?? 0;
+          _controller.markAsRead(id).then((_) async {
+            final updated = await _controller.fetchNotifications();
+            widget.onNotificationsUpdated?.call(updated);
+          });
+        }
+        widget.onNotificationTap!(n);
+      },
+      child: cardContent,
+    );
+  }
+}
+
+/// Consistent top-bar notification bell with live unread badge opening [NotificationsDialog].
+class NotificationBellButton extends StatefulWidget {
+  final List<Map<String, dynamic>>? notifications;
+  final ValueChanged<List<Map<String, dynamic>>>? onNotificationsUpdated;
+  final ValueChanged<Map<String, dynamic>>? onNotificationTap;
+  final String subtitle;
+
+  const NotificationBellButton({
+    super.key,
+    this.notifications,
+    this.onNotificationsUpdated,
+    this.onNotificationTap,
+    this.subtitle = 'Hospital updates, clinical alerts & system logs',
+  });
+
+  @override
+  State<NotificationBellButton> createState() => _NotificationBellButtonState();
+}
+
+class _NotificationBellButtonState extends State<NotificationBellButton> {
+  final NotificationController _controller = NotificationController();
+  List<Map<String, dynamic>> _localNotifications = [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.notifications == null) {
+      _loadNotifications();
+    }
+  }
+
+  Future<void> _loadNotifications() async {
+    final list = await _controller.fetchNotifications();
+    if (mounted) {
+      setState(() => _localNotifications = list);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = widget.notifications ?? _localNotifications;
+    final unreadCount = list.where((n) => n['is_read'] != true).length;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          icon: Icon(
+            unreadCount > 0
+                ? Icons.notifications_active_outlined
+                : Icons.notifications_none_outlined,
+            color: unreadCount > 0
+                ? AppTheme.logoRed
+                : AppTheme.getTextSecondaryColor(context),
+          ),
+          tooltip: 'Notifications',
+          onPressed: () {
+            NotificationsDialog.show(
+              context,
+              subtitle: widget.subtitle,
+              initialNotifications: list,
+              onNotificationTap: widget.onNotificationTap,
+              onNotificationsUpdated: (updated) {
+                if (widget.onNotificationsUpdated != null) {
+                  widget.onNotificationsUpdated!(updated);
+                } else if (mounted) {
+                  setState(() => _localNotifications = updated);
+                }
+              },
+            );
+          },
+        ),
+        if (unreadCount > 0)
+          Positioned(
+            right: 4,
+            top: 4,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppTheme.dangerColor,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                child: Center(
+                  child: Text(
+                    unreadCount > 99 ? '99+' : '$unreadCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      height: 1.0,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

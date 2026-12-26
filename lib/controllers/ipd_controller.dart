@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../services/api_service.dart';
+import '../services/bed_sync_service.dart';
 
 import '../config/api_config.dart';
 
@@ -13,7 +14,10 @@ class IpdController {
       final body = jsonDecode(response.body);
       if (response.statusCode == 200 && body['success'] == true) {
         final List data = body['data'] ?? [];
-        return data.map((e) => Map<String, dynamic>.from(e)).toList();
+        final parsed = data.map((e) => Map<String, dynamic>.from(e)).toList();
+        final int? ver = (body['version'] as num?)?.toInt();
+        BedSyncService.instance.updateBeds(parsed, version: ver);
+        return parsed;
       } else {
         throw Exception(body['message'] ?? 'Failed to fetch beds');
       }
@@ -39,6 +43,7 @@ class IpdController {
       );
       final body = jsonDecode(response.body);
       if ((response.statusCode == 200 || response.statusCode == 201) && body['success'] == true) {
+        BedSyncService.instance.refreshNow();
         return Map<String, dynamic>.from(body['data'] ?? {});
       } else {
         throw Exception(body['message'] ?? 'Failed to add bed');
@@ -66,6 +71,7 @@ class IpdController {
       );
       final body = jsonDecode(response.body);
       if (response.statusCode == 200 && body['success'] == true) {
+        BedSyncService.instance.refreshNow();
         return Map<String, dynamic>.from(body['data'] ?? {});
       } else {
         throw Exception(body['message'] ?? 'Failed to update bed');
@@ -87,6 +93,7 @@ class IpdController {
       );
       final body = jsonDecode(response.body);
       if (response.statusCode == 200 && body['success'] == true) {
+        BedSyncService.instance.refreshNow();
         return Map<String, dynamic>.from(body['data'] ?? {});
       } else {
         throw Exception(body['message'] ?? 'Failed to update bed status');
@@ -102,6 +109,7 @@ class IpdController {
       final response = await ApiService.delete('$baseUrl/ipd/beds/$id');
       final body = jsonDecode(response.body);
       if (response.statusCode == 200 && body['success'] == true) {
+        BedSyncService.instance.refreshNow();
         return;
       } else {
         throw Exception(body['message'] ?? 'Failed to delete bed');
@@ -183,6 +191,7 @@ class IpdController {
       if (response.statusCode != 201) {
         throw Exception(body['message'] ?? 'Failed to create admission');
       }
+      BedSyncService.instance.refreshNow();
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
@@ -217,6 +226,7 @@ class IpdController {
       if (response.statusCode != 201) {
         throw Exception(body['message'] ?? 'Failed to create admission record');
       }
+      BedSyncService.instance.refreshNow();
       return Map<String, dynamic>.from(body['data'] ?? {});
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
@@ -297,6 +307,7 @@ class IpdController {
       if (response.statusCode != 200) {
         throw Exception(respBody['message'] ?? 'Failed to discharge patient');
       }
+      BedSyncService.instance.refreshNow();
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
@@ -648,6 +659,36 @@ class IpdController {
         return Map<String, dynamic>.from(body['data'] ?? {});
       } else {
         throw Exception(body['message'] ?? 'Failed to fetch discharge summary data');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Check whether a patient already has an active IPD admission
+  Future<Map<String, dynamic>?> fetchActiveAdmissionForPatient(int patientId) async {
+    try {
+      final response = await ApiService.get('$baseUrl/ipd/patient/$patientId/active-admission');
+      final body = jsonDecode(response.body);
+      if (response.statusCode == 200 && body['success'] == true && body['has_active_admission'] == true) {
+        return Map<String, dynamic>.from(body['data'] ?? {});
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Dismiss duplicate / redundant IPD admission request retaining existing bed
+  Future<void> dismissPendingRequest(int appointmentId, {String? reason}) async {
+    try {
+      final response = await ApiService.post(
+        '$baseUrl/ipd/pending-requests/$appointmentId/dismiss',
+        {'reason': reason ?? 'Patient already has active IPD admission. Retained existing bed.'},
+      );
+      final body = jsonDecode(response.body);
+      if (response.statusCode != 200 || body['success'] != true) {
+        throw Exception(body['message'] ?? 'Failed to dismiss admission request');
       }
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));

@@ -29,8 +29,11 @@ import '../utils/modal_history_helper.dart';
 import '../utils/sidebar_state.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import '../widgets/notifications_dialog.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../providers/language_provider.dart';
+import 'my_attendance_view.dart';
+import 'insurance_management_screen.dart';
 
 class FrontDeskDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -62,6 +65,10 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
   PatientModel? _selectedPatientForBooking;
   UserModel? _selectedDoctorForBooking;
   final FocusNode _mainFocusNode = FocusNode();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
   List<PatientModel> _dbPatients = [];
   String? _patientError;
   final PatientController _patientController = PatientController();
@@ -90,6 +97,13 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         widget.existingPatient != oldWidget.existingPatient ||
         widget.viewPatient != oldWidget.viewPatient) {
       setState(() {
+        if (!_isRestoringHistory && widget.initialIndex != oldWidget.initialIndex) {
+          if (_tabHistory.isEmpty || _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
         _isRegisteringPatient = widget.isRegisteringPatient;
         _patientToComplete = widget.existingPatient;
@@ -224,6 +238,12 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
       case 5:
         context.go(AppRoutes.frontDeskProfile);
         break;
+      case 7:
+        context.go(AppRoutes.frontDeskAttendance);
+        break;
+      case 8:
+        context.go(AppRoutes.frontDeskInsurance);
+        break;
       default:
         context.go(AppRoutes.receptionDashboard);
     }
@@ -279,16 +299,84 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
     return false;
   }
 
+  void _handleFrontDeskBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_isRegisteringPatient) {
+        final patientToReturn = _patientToComplete;
+        setState(() {
+          _isRegisteringPatient = false;
+          _patientToComplete = null;
+          if (patientToReturn != null && patientToReturn.id != null) {
+            _viewPatient = patientToReturn;
+          }
+        });
+        if (patientToReturn != null && patientToReturn.id != null) {
+          context.go(AppRoutes.frontDeskViewPatient, extra: patientToReturn);
+        } else {
+          context.go(AppRoutes.frontDeskPatients);
+        }
+        return;
+      }
+      if (_viewPatient != null) {
+        setState(() => _viewPatient = null);
+        context.go(AppRoutes.frontDeskPatients);
+        return;
+      }
+      if (_forceBookingForm || widget.forceBooking) {
+        setState(() => _forceBookingForm = false);
+        context.go(AppRoutes.frontDeskAppointments);
+        return;
+      }
+      if (widget.isEditingProfile) {
+        context.go(AppRoutes.frontDeskProfile);
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _changePage(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _changePage(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     final bool isFormActive = _isFormActive();
+    final bool isAtRootDashboard = _selectedIndex == 0 &&
+        !isFormActive &&
+        _viewPatient == null;
 
-    return Scaffold(
+    return PopScope(
       key: const ValueKey('front_desk_dashboard'),
-      resizeToAvoidBottomInset: false,
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
+      canPop: isAtRootDashboard,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handleFrontDeskBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
       floatingActionButton: null,
       body: SafeArea(
         child: Stack(
@@ -338,6 +426,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
               ],
             ),
         ],
+      ),
       ),
       ),
     );
@@ -430,6 +519,10 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
           return const BillingManagementView();
         }
         return const AccessDeniedWidget();
+      case 7:
+        return MyAttendanceView(isMobile: isMobile);
+      case 8:
+        return const InsuranceManagementScreen();
       default:
         return _buildDashboardView(isMobile);
     }
@@ -457,16 +550,16 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildGreeting(),
-                const SizedBox(height: 24),
+                _buildGreeting(isMobile),
+                SizedBox(height: isMobile ? 16 : 24),
                 _buildStatsRow(isMobile),
-                const SizedBox(height: 24),
+                SizedBox(height: isMobile ? 16 : 24),
                 if (isMobile) ...[
-                  _buildAlertsSection(),
-                  const SizedBox(height: 24),
-                  _buildRecentPatients(),
-                  const SizedBox(height: 24),
-                  _buildUpcomingAppointments(),
+                  _buildAlertsSection(isMobile),
+                  const SizedBox(height: 16),
+                  _buildRecentPatients(isMobile),
+                  const SizedBox(height: 16),
+                  _buildUpcomingAppointments(isMobile),
                 ] else
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,16 +568,18 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                         flex: 2,
                         child: Column(
                           children: [
-                            _buildAlertsSection(),
+                            _buildAlertsSection(isMobile),
                             const SizedBox(height: 24),
-                            _buildRecentPatients(),
+                            _buildRecentPatients(isMobile),
                           ],
                         ),
                       ),
                       const SizedBox(width: 24),
                       Expanded(
                         flex: 1,
-                        child: Column(children: [_buildUpcomingAppointments()]),
+                        child: Column(
+                          children: [_buildUpcomingAppointments(isMobile)],
+                        ),
                       ),
                     ],
                   ),
@@ -660,6 +755,14 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                                   6,
                                   Icons.receipt_long_outlined,
                                   context.tr('billing', fallback: 'Billing & Invoices'),
+                                  isMobile: isMobile,
+                                  isCollapsed: showCollapsed,
+                                ),
+                              if (false) // Insurance & TPA hidden for now
+                                _buildSidebarItem(
+                                  8,
+                                  Icons.verified_user_outlined,
+                                  'Insurance & TPA',
                                   isMobile: isMobile,
                                   isCollapsed: showCollapsed,
                                 ),
@@ -990,43 +1093,11 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
           ),
         ),
 
-        const SizedBox(width: 16),
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              Icons.notifications_none_outlined,
-              color: AppTheme.getTextPrimaryColor(context),
-              size: 22,
-            ),
-            Positioned(
-              right: -2,
-              top: -2,
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE53E3E),
-                  shape: BoxShape.circle,
-                ),
-                constraints: const BoxConstraints(
-                  minWidth: 14,
-                  minHeight: 14,
-                ),
-                child: const Text(
-                  '3',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ],
+        SizedBox(width: isMobile ? 10 : 12),
+        const NotificationBellButton(
+          subtitle: 'Appointment, admission & billing updates',
         ),
-
-        const SizedBox(width: 16),
+        SizedBox(width: isMobile ? 8 : 10),
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),
@@ -1035,7 +1106,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
     );
   }
 
-  Widget _buildGreeting() {
+  Widget _buildGreeting(bool isMobile) {
     final user = Provider.of<AuthProvider>(context, listen: false).user;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1045,7 +1116,9 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
             Expanded(
               child: Text(
                 user != null ? '${context.tr('welcome', fallback: 'Hello')}, ${user.rawFullname ?? ''}' : context.tr('dashboard', fallback: 'Dashboard'),
-                style: Theme.of(context).textTheme.displayLarge,
+                style: isMobile
+                    ? Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 22)
+                    : Theme.of(context).textTheme.displayLarge,
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
@@ -1055,7 +1128,10 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         const SizedBox(height: 4),
         Text(
           context.tr('system_overview', fallback: 'Welcome back! Here\'s your front desk overview'),
-          style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 14),
+          style: TextStyle(
+            color: AppTheme.getTextSecondaryColor(context),
+            fontSize: isMobile ? 13 : 14,
+          ),
         ),
       ],
     );
@@ -1085,33 +1161,44 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         .length;
 
     if (isMobile) {
-      return Wrap(
-        spacing: 16,
-        runSpacing: 16,
+      return Column(
         children: [
-          _buildStatCard(
-            'Total Patients',
-            totalPatients.toString(),
-            'Registered registry',
-            Icons.people_outline,
-            Colors.blue,
-            isMobile,
+          Row(
+            children: [
+              Expanded(
+                child: _buildStatCard(
+                  'Total Patients',
+                  totalPatients.toString(),
+                  'Registered registry',
+                  Icons.people_outline,
+                  Colors.blue,
+                  isMobile,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildStatCard(
+                  'Today\'s Appointments',
+                  todaysApptsCount.toString(),
+                  'Scheduled today',
+                  Icons.calendar_today_outlined,
+                  Colors.indigo,
+                  isMobile,
+                ),
+              ),
+            ],
           ),
-          _buildStatCard(
-            'Today\'s Appointments',
-            todaysApptsCount.toString(),
-            'Scheduled today',
-            Icons.calendar_today_outlined,
-            Colors.indigo,
-            isMobile,
-          ),
-          _buildStatCard(
-            'Checked In',
-            checkedInToday.toString(),
-            'Arrived at clinic',
-            Icons.check_circle_outline,
-            Colors.green,
-            isMobile,
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: _buildStatCard(
+              'Checked In',
+              checkedInToday.toString(),
+              'Arrived at clinic',
+              Icons.check_circle_outline,
+              Colors.green,
+              isMobile,
+            ),
           ),
         ],
       );
@@ -1181,10 +1268,10 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
     );
   }
 
-  Widget _buildAlertsSection() {
+  Widget _buildAlertsSection(bool isMobile) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(12),
@@ -1201,24 +1288,27 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                 size: 20,
               ),
               const SizedBox(width: 8),
-              Text(
-                'Front Desk Notifications',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: AppTheme.getTextPrimaryColor(context),
+              Expanded(
+                child: Text(
+                  'Front Desk Notifications',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: isMobile ? 16 : 17,
+                    color: AppTheme.getTextPrimaryColor(context),
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           _buildAlertItem(
             AppTheme.infoBgColor,
             AppTheme.infoColor,
             'Check doctor slot schedules for updates before booking.',
             'Just now',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildAlertItem(
             AppTheme.alertBgColor,
             AppTheme.alertTextColor,
@@ -1232,10 +1322,11 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
 
   Widget _buildAlertItem(Color bg, Color textColor, String text, String time) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1246,21 +1337,23 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
               color: textColor,
               fontWeight: FontWeight.w600,
               fontSize: 13,
+              height: 1.35,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             time,
-            style: TextStyle(color: textColor.withOpacity(0.7), fontSize: 11),
+            style: TextStyle(color: textColor.withOpacity(0.75), fontSize: 11),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRecentPatients() {
+  Widget _buildRecentPatients(bool isMobile) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(12),
@@ -1276,7 +1369,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                   'Recent Patients',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 18,
+                    fontSize: isMobile ? 16 : 18,
                     color: AppTheme.getTextPrimaryColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -1284,11 +1377,19 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
               ),
               TextButton(
                 onPressed: () => _changePage(1),
-                child: const Text('View All'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'View All',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           if (_isLoadingPatients)
             const Center(
               child: Padding(
@@ -1334,8 +1435,11 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
       isTamil: isTamil,
       showBoth: true,
     );
+    final String initial = name.trim().isNotEmpty
+        ? name.trim().substring(0, 1).toUpperCase()
+        : 'P';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16.0),
+      padding: const EdgeInsets.only(bottom: 14.0),
       child: Row(
         children: [
           Container(
@@ -1346,7 +1450,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
             child: CircleAvatar(
               backgroundColor: AppTheme.getAvatarColors(name)['bg'],
               child: Text(
-                name.substring(0, 1).toUpperCase(),
+                initial,
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: AppTheme.getAvatarColors(name)['text'],
@@ -1354,7 +1458,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1369,16 +1473,20 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                 ),
+                const SizedBox(height: 2),
                 Text(
                   info,
                   style: TextStyle(
                     color: AppTheme.getTextSecondaryColor(context),
                     fontSize: 12,
                   ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
@@ -1399,7 +1507,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
     );
   }
 
-  Widget _buildUpcomingAppointments() {
+  Widget _buildUpcomingAppointments(bool isMobile) {
     final isTamil = Provider.of<LanguageProvider>(context).isTamil;
     final String today = DateFormat('dd/MM/yyyy').format(DateTime.now());
     final upcoming = _dbAppointments
@@ -1412,7 +1520,8 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         .toList();
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       decoration: BoxDecoration(
         color: AppTheme.getCardColor(context),
         borderRadius: BorderRadius.circular(12),
@@ -1429,7 +1538,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                   context.tr('upcoming_appointments', fallback: "Today's Queue"),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 18,
+                    fontSize: isMobile ? 16 : 18,
                     color: AppTheme.getTextPrimaryColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -1437,11 +1546,19 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
               ),
               TextButton(
                 onPressed: () => _changePage(2),
-                child: Text(context.tr('view_all', fallback: 'View All')),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  context.tr('view_all', fallback: 'View All'),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           if (_isLoadingAppointments)
             const Center(
               child: Padding(
@@ -1484,7 +1601,7 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                   ? 'மரு. ${TamilTransliterationHelper.transliterate(appt.doctorName)}'
                   : 'Dr. ${appt.doctorName}';
               return Padding(
-                padding: const EdgeInsets.only(bottom: 16.0),
+                padding: const EdgeInsets.only(bottom: 14.0),
                 child: Row(
                   children: [
                     Expanded(
@@ -1500,16 +1617,20 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             '$doctorDisplayName • ${appt.appointmentTime}',
                             style: TextStyle(
                               color: AppTheme.getTextSecondaryColor(context),
                               fontSize: 12,
                             ),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -1815,8 +1936,16 @@ class _FrontDeskProfileViewState extends State<FrontDeskProfileView> {
                         ],
                       ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 24),
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                 const SizedBox(height: 20),

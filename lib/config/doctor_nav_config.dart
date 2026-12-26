@@ -48,6 +48,9 @@ class DoctorNavConfig {
   /// My Profile (Visible)
   static const bool showProfile = true;
 
+  /// Insurance & TPA Management (Hidden for now)
+  static const bool showInsuranceTpa = false;
+
   // =========================================================================
   // HELPER METHOD TO FILTER AND RETURN ACTIVE MENU ITEMS
   // =========================================================================
@@ -96,6 +99,12 @@ class DoctorNavConfig {
           label: 'Appointments',
           permissionRequired: 'book_appointment',
           isVisible: true,
+        ),
+        const DoctorNavItem(
+          index: 10,
+          icon: Icons.verified_user_outlined,
+          label: 'Insurance & TPA',
+          isVisible: showInsuranceTpa,
         ),
         const DoctorNavItem(
           index: 2,
@@ -175,6 +184,12 @@ class DoctorNavConfig {
         label: 'Appointments',
         permissionRequired: 'book_appointment',
         isVisible: true,
+      ),
+      const DoctorNavItem(
+        index: 10,
+        icon: Icons.verified_user_outlined,
+        label: 'Insurance & TPA',
+        isVisible: showInsuranceTpa,
       ),
       const DoctorNavItem(
         index: 2,

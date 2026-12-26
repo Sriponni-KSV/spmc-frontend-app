@@ -30,14 +30,14 @@ class AdminModuleItem {
 class AdminGlobalSearchOverlay extends StatefulWidget {
   final List<PatientModel> patients;
   final List<UserModel> staff;
-  final Function(String route, int index) onNavigate;
+  final void Function(String route, int index, {Object? extra}) onNavigate;
 
   const AdminGlobalSearchOverlay({
-    Key? key,
+    super.key,
     required this.patients,
     required this.staff,
     required this.onNavigate,
-  }) : super(key: key);
+  });
 
   @override
   State<AdminGlobalSearchOverlay> createState() => _AdminGlobalSearchOverlayState();
@@ -48,6 +48,29 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
   final FocusNode _focusNode = FocusNode();
 
   static const List<AdminModuleItem> _allModules = [
+    AdminModuleItem(
+      title: 'Attendance Management',
+      category: 'Staff Management',
+      route: AppRoutes.adminAttendance,
+      index: 25,
+      icon: Icons.fact_check_outlined,
+      keywords: [
+        'attendance',
+        'present',
+        'absent',
+        'leave',
+        'half day',
+        'weekly off',
+        'overtime',
+        'shift',
+        'morning',
+        'evening',
+        'night',
+        'late',
+        'reports',
+      ],
+      description: 'Mark 24/7 shift attendance, working hours, audit logs, and export reports',
+    ),
     AdminModuleItem(
       title: 'Regional Address Master',
       category: 'Master Catalog',
@@ -121,7 +144,7 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
       title: 'Department Master',
       category: 'Master Catalog',
       route: AppRoutes.adminDepartments,
-      index: 17,
+      index: 21,
       icon: Icons.apartment_rounded,
       keywords: [
         'department',
@@ -329,10 +352,23 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => _focusNode.requestFocus());
+    Future.microtask(() {
+      if (mounted) _focusNode.requestFocus();
+    });
     _searchController.addListener(() {
       setState(() {});
     });
+  }
+
+  bool _shouldShowKeyboardHints(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    final bool isTouchPlatform =
+        platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    final media = MediaQuery.of(context);
+    final bool isCompactViewport =
+        media.size.width < 768 || media.size.shortestSide < 600;
+    final bool isSoftwareKeyboardOpen = media.viewInsets.bottom > 0;
+    return !isTouchPlatform && !isCompactViewport && !isSoftwareKeyboardOpen;
   }
 
   @override
@@ -412,84 +448,124 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
         matchingStaff.isNotEmpty ||
         matchingPatients.isNotEmpty;
 
+    final media = MediaQuery.of(context);
+    final bool showKeyboardHints = _shouldShowKeyboardHints(context);
+    final bool isCompact =
+        media.size.width < 768 || media.size.shortestSide < 600;
+    final double availableHeight = (media.size.height -
+            media.viewInsets.bottom -
+            media.padding.vertical)
+        .clamp(220.0, media.size.height);
+    final double maxModalHeight =
+        (availableHeight * (isCompact ? 0.90 : 0.82)).clamp(200.0, 760.0);
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.of(context).pop(),
       },
-      child: Material(
-        color: Colors.transparent,
-        child: Center(
-          child: Container(
-            width: 680,
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.82,
-            ),
-            margin: const EdgeInsets.symmetric(horizontal: 24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.2),
-                  blurRadius: 32,
-                  offset: const Offset(0, 16),
+      child: AnimatedPadding(
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        child: SafeArea(
+          child: Material(
+            color: Colors.transparent,
+            child: Center(
+              child: Container(
+                width: 680,
+                constraints: BoxConstraints(
+                  maxHeight: maxModalHeight,
                 ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Search Input Header
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.search,
-                        color: AppTheme.primaryColor,
-                        size: 26,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          focusNode: _focusNode,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            fontFamily: AppTheme.fontFamily,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: context.tr(
-                              'search_admin_global_placeholder',
-                              fallback:
-                                  'Search modules, IPD beds, staff, patients (e.g. IPD Beds, Rice, Doctor)...',
-                            ),
-                            hintStyle: const TextStyle(
-                              color: AppTheme.textSecondaryColor,
-                              fontSize: 14,
-                            ),
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ),
-                      if (query.isNotEmpty)
-                        IconButton(
-                          icon: const Icon(Icons.clear, size: 20, color: AppTheme.textSecondaryColor),
-                          onPressed: () {
-                            _searchController.clear();
-                          },
-                        ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 22, color: AppTheme.iconColor),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
+                margin: EdgeInsets.symmetric(
+                  horizontal: isCompact ? 12 : 24,
+                  vertical: isCompact ? 8 : 16,
                 ),
-                const Divider(height: 1, color: AppTheme.borderColor),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.2),
+                      blurRadius: 32,
+                      offset: const Offset(0, 16),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Search Input Header
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 14 : 20,
+                        vertical: isCompact ? 12 : 16,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.search,
+                            color: AppTheme.primaryColor,
+                            size: 26,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: _searchController,
+                              focusNode: _focusNode,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                fontFamily: AppTheme.fontFamily,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: context.tr(
+                                  'search_admin_global_placeholder',
+                                  fallback:
+                                      'Search modules, master catalogs, staff, or patients (e.g. IPD Beds, Doctor)...',
+                                ),
+                                hintStyle: const TextStyle(
+                                  color: AppTheme.textSecondaryColor,
+                                  fontSize: 14,
+                                ),
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ),
+                          if (query.isNotEmpty)
+                            IconButton(
+                              tooltip: context.tr('clear_search', fallback: 'Clear search'),
+                              icon: const Icon(Icons.clear, size: 20, color: AppTheme.textSecondaryColor),
+                              onPressed: () {
+                                _searchController.clear();
+                              },
+                            ),
+                          IconButton(
+                            tooltip: context.tr('close', fallback: 'Close'),
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
+                            style: !showKeyboardHints
+                                ? IconButton.styleFrom(
+                                    backgroundColor: const Color(0xFFF1F5F9),
+                                    shape: const CircleBorder(),
+                                  )
+                                : null,
+                            icon: Icon(
+                              Icons.close,
+                              size: 22,
+                              color: !showKeyboardHints
+                                  ? AppTheme.textPrimaryColor
+                                  : AppTheme.iconColor,
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: AppTheme.borderColor),
 
                 // Content Area
                 Flexible(
@@ -522,6 +598,35 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
                                   ),
                                 ],
                               ),
+                            ),
+                          ),
+
+                        if (query.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AppTheme.primaryColor.withValues(alpha: 0.18),
+                              ),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.info_outline_rounded, size: 16, color: AppTheme.primaryColor),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Quickly jump to Admin modules, Master Catalogs, Staff profiles, or Patient records.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textPrimaryColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
 
@@ -561,43 +666,62 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
                   ),
                 ),
 
-                // Footer
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
-                    ),
-                    border: Border(top: BorderSide(color: AppTheme.borderColor)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: AppTheme.borderColor),
-                            ),
-                            child: const Text('Esc', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
+                    // Footer
+                    if (showKeyboardHints || availableHeight >= 320)
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isCompact ? 16 : 20,
+                          vertical: showKeyboardHints ? 12 : 10,
+                        ),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.only(
+                            bottomLeft: Radius.circular(16),
+                            bottomRight: Radius.circular(16),
                           ),
-                          const SizedBox(width: 6),
-                          const Text('to close', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor)),
-                        ],
+                          border: Border(top: BorderSide(color: AppTheme.borderColor)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: showKeyboardHints
+                              ? MainAxisAlignment.spaceBetween
+                              : MainAxisAlignment.start,
+                          children: [
+                            if (showKeyboardHints) ...[
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(color: AppTheme.borderColor),
+                                    ),
+                                    child: const Text('Esc', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textSecondaryColor)),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Text('to close', style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor)),
+                                ],
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: Text(
+                                showKeyboardHints
+                                    ? 'Click any result to jump directly to that module'
+                                    : 'Tap any result to jump directly to that module',
+                                textAlign: showKeyboardHints
+                                    ? TextAlign.end
+                                    : TextAlign.start,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const Text(
-                        'Click any result to jump directly to that module',
-                        style: TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -744,7 +868,7 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
           ),
           trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppTheme.textSecondaryColor),
           onTap: () {
-            widget.onNavigate(AppRoutes.adminUsers, 1);
+            widget.onNavigate(AppRoutes.adminViewStaff, 1, extra: staff);
           },
         ),
       ),
@@ -780,9 +904,12 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
           ),
           title: Row(
             children: [
-              Text(
-                patient.name,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimaryColor),
+              Flexible(
+                child: Text(
+                  patient.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimaryColor),
+                ),
               ),
               if (pid.isNotEmpty) ...[
                 const SizedBox(width: 8),
@@ -807,7 +934,7 @@ class _AdminGlobalSearchOverlayState extends State<AdminGlobalSearchOverlay> {
           ),
           trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppTheme.textSecondaryColor),
           onTap: () {
-            widget.onNavigate(AppRoutes.adminPatients, 2);
+            widget.onNavigate(AppRoutes.adminViewPatient, 2, extra: patient);
           },
         ),
       ),

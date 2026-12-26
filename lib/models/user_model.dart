@@ -42,14 +42,14 @@ class UserModel {
   String? get specialization => doctorProfile?.specialization;
   String? get experience => doctorProfile?.experience;
   int? get numberPatientsAttended => doctorProfile?.numberPatientsAttended;
-  String? get qualification => role == 'Nurse' ? nurseProfile?.qualification : doctorProfile?.qualification;
-  String? get bio => role == 'Nurse' ? nurseProfile?.bio : doctorProfile?.bio;
+  String? get qualification => (role == 'Nurse' || role == 'Home Care Nurse') ? nurseProfile?.qualification : doctorProfile?.qualification;
+  String? get bio => (role == 'Nurse' || role == 'Home Care Nurse') ? nurseProfile?.bio : doctorProfile?.bio;
   List<String>? get availableDays => doctorProfile?.availableDays;
   String? get slotStartTime => doctorProfile?.slotStartTime;
   String? get slotEndTime => doctorProfile?.slotEndTime;
   String? get slotDuration => doctorProfile?.slotDuration;
-  List<String>? get weeklyOffDays => role == 'Nurse' ? nurseProfile?.weeklyOffDays : doctorProfile?.weeklyOffDays;
-  List<String>? get specificLeaveDates => role == 'Nurse' ? nurseProfile?.specificLeaveDates : doctorProfile?.specificLeaveDates;
+  List<String>? get weeklyOffDays => (role == 'Nurse' || role == 'Home Care Nurse') ? nurseProfile?.weeklyOffDays : doctorProfile?.weeklyOffDays;
+  List<String>? get specificLeaveDates => (role == 'Nurse' || role == 'Home Care Nurse') ? nurseProfile?.specificLeaveDates : doctorProfile?.specificLeaveDates;
   String? get clinicName => doctorProfile?.clinicName;
   String? get clinicLocation => doctorProfile?.clinicLocation;
   String? get consultationFee => doctorProfile?.consultationFee;
@@ -134,7 +134,7 @@ class UserModel {
       doctorProfile: (json['role'] == 'Doctor' || json['medical_license'] != null || json['specialization_id'] != null) 
           ? DoctorModel.fromJson(json) 
           : null,
-      nurseProfile: (json['role'] == 'Nurse' || json['nursing_registration_number'] != null)
+      nurseProfile: (json['role'] == 'Nurse' || json['role'] == 'Home Care Nurse' || json['nursing_registration_number'] != null)
           ? NurseModel.fromJson(json)
           : null,
       departmentId: json['department_id'] != null

@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/app_notification.dart';
+import '../utils/modal_history_helper.dart';
 import '../controllers/ipd_controller.dart';
 import '../providers/auth_provider.dart';
+import '../utils/modal_history_helper.dart';
 import '../widgets/custom_dropdown_search.dart';
 
 /// Modal dialog allowing a Nurse or Doctor to raise an emergency or standard Bed/Room Request
 /// for a patient and attach all necessary patient, clinical, and bed/room information.
 class BedRoomRequestDialog extends StatefulWidget {
   final Map<String, dynamic>? initialPatient;
+  final int? appointmentId;
   final int? patientId;
   final String? patientName;
   final String? patientDisplayId;
@@ -22,6 +25,7 @@ class BedRoomRequestDialog extends StatefulWidget {
   const BedRoomRequestDialog({
     Key? key,
     this.initialPatient,
+    this.appointmentId,
     this.patientId,
     this.patientName,
     this.patientDisplayId,
@@ -35,6 +39,7 @@ class BedRoomRequestDialog extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     Map<String, dynamic>? initialPatient,
+    int? appointmentId,
     int? patientId,
     String? patientName,
     String? patientDisplayId,
@@ -47,8 +52,10 @@ class BedRoomRequestDialog extends StatefulWidget {
     return showDialog(
       context: context,
       barrierDismissible: false,
+      useRootNavigator: true,
       builder: (ctx) => BedRoomRequestDialog(
         initialPatient: initialPatient,
+        appointmentId: appointmentId,
         patientId: patientId,
         patientName: patientName,
         patientDisplayId: patientDisplayId,
@@ -77,7 +84,6 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
   String _selectedPatientPhone = '';
 
   String _selectedWardType = 'General';
-  String _selectedBedType = 'Standard Bed';
   bool _isEmergency = false;
 
   final TextEditingController _emergencyDetailsController =
@@ -88,27 +94,39 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
   bool _isSubmitting = false;
   String? _errorMessage;
 
-  final List<String> _wardOptions = [
-    'General',
-    'Semi-Private',
-    'Private',
-    'ICU',
-  ];
-
-  final List<String> _bedTypeOptions = [
-    'Standard Bed',
-    'Oxygen Support Bed',
-    'ICU / Critical Care Bed',
-    'Ventilator Bed',
-    'Cardiac Monitor Bed',
-    'Isolation Bed',
-    'Deluxe / Suite Bed',
-  ];
+  static const Map<String, String> _wardMap = {
+    'General': 'General Ward',
+    'Semi-Private': 'Semi-Private Ward',
+    'Private': 'Private Ward',
+    'ICU': 'ICU Ward',
+  };
 
   @override
   void initState() {
     super.initState();
     _initPatientData();
+  }
+
+  Map<String, dynamic>? _activeAdmission;
+  bool _isLoadingActiveAdmission = false;
+
+  void _checkActiveAdmissionForPatient(int? patientId) async {
+    if (patientId == null || patientId <= 0) {
+      if (mounted) setState(() => _activeAdmission = null);
+      return;
+    }
+    setState(() => _isLoadingActiveAdmission = true);
+    try {
+      final adm = await _ipdController.fetchActiveAdmissionForPatient(patientId);
+      if (mounted) {
+        setState(() {
+          _activeAdmission = adm;
+          _isLoadingActiveAdmission = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingActiveAdmission = false);
+    }
   }
 
   void _initPatientData() {
@@ -127,6 +145,9 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
       _selectedPatientGender = widget.patientGender ?? '';
       _selectedPatientAge = widget.patientAge?.toString() ?? '';
       _selectedPatientPhone = widget.patientPhone ?? '';
+    }
+    if (_selectedPatientId != null) {
+      _checkActiveAdmissionForPatient(_selectedPatientId);
     }
   }
 
@@ -165,12 +186,12 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
     }
 
     return _ipdController.createPendingAdmission({
+      if (widget.appointmentId != null) 'appointment_id': widget.appointmentId,
       'patient_id': _selectedPatientId,
       'doctor_name': userRole.toLowerCase().contains('nurse')
           ? 'Nurse $requesterName'
           : (requesterName.startsWith('Dr.') ? requesterName : 'Dr. $requesterName'),
       'bed_type_requirement': _selectedWardType,
-      'bed_type': _selectedBedType,
       'is_emergency': _isEmergency,
       'priority': _isEmergency ? 'Emergency' : 'Normal',
       'triage_priority': _isEmergency ? 'Emergency' : 'Normal',
@@ -179,9 +200,10 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
       'reason_for_admission': reason,
     }).then((_) {
       if (!mounted) return;
+      ModalHistoryHelper.skipNextHistoryBack();
       Navigator.of(context).pop(true);
       final msg = _isEmergency
-          ? 'Emergency Bed/Room request submitted successfully. Priority flagged for Admission Counter.'
+          ? 'Emergency admission created directly (no Front Desk approval needed). Displayed in Front Desk for remaining formalities.'
           : 'Bed/Room request submitted successfully. Sent to Admission Counter.';
       AppNotification.showSuccess(context, msg, atTop: true);
       widget.onSuccess?.call();
@@ -207,7 +229,14 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
     final userRole = authProvider.user?.role ?? 'Clinician';
     final staffName = authProvider.user?.fullname ?? 'Staff';
 
-    return Dialog(
+    void closeDialog() {
+      ModalHistoryHelper.skipNextHistoryBack();
+      Navigator.of(context).pop();
+    }
+
+    return PopScope(
+      canPop: false,
+      child: Dialog(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -282,7 +311,7 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                       ),
                     ),
                   IconButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _isSubmitting ? null : closeDialog,
                     icon: const Icon(Icons.close, color: Colors.white, size: 20),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
@@ -351,7 +380,6 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                                   _isEmergency = val;
                                   if (val && _selectedWardType != 'ICU') {
                                     _selectedWardType = 'ICU';
-                                    _selectedBedType = 'ICU / Critical Care Bed';
                                   }
                                 });
                               },
@@ -426,6 +454,12 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                         CustomDropdownSearch(
                           label: 'Select Patient',
                           hint: 'Search & select patient',
+                          fillColor: const Color(0xFFF8FAFC),
+                          borderColor: const Color(0xFFCBD5E1),
+                          borderWidth: 1.0,
+                          focusedBorderColor: AppTheme.primaryColor,
+                          focusedBorderWidth: 1.5,
+                          height: 48,
                           dropdownMap: {
                             for (var p in (widget.availablePatients ?? []))
                               p['id'].toString(): '${p['name']} (${p['patient_id'] ?? p['id']})',
@@ -445,6 +479,7 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                                   _selectedPatientAge = match['age']?.toString() ?? '';
                                   _selectedPatientPhone = match['phone']?.toString() ?? '';
                                 });
+                                _checkActiveAdmissionForPatient(_selectedPatientId);
                               }
                             }
                           },
@@ -453,74 +488,69 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                       ],
                       const SizedBox(height: 16),
 
-                      // Bed / Room Specifications Row
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Ward / Room Type
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text.rich(
-                                  TextSpan(
-                                    text: 'Required Ward / Room',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                    children: [
-                                      TextSpan(text: ' *', style: TextStyle(color: Colors.red)),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                DropdownButtonFormField<String>(
-                                  value: _selectedWardType,
-                                  decoration: _inputDecoration('Ward / Room'),
-                                  items: _wardOptions.map((w) {
-                                    return DropdownMenuItem(
-                                      value: w,
-                                      child: Text('$w Ward', style: const TextStyle(fontSize: 13)),
-                                    );
-                                  }).toList(),
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _selectedWardType = val);
-                                  },
-                                ),
-                              ],
-                            ),
+                      if (_activeAdmission != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFF59E0B)),
                           ),
-                          const SizedBox(width: 12),
-                          // Bed Type
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text.rich(
-                                  TextSpan(
-                                    text: 'Required Bed Type',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                    children: [
-                                      TextSpan(text: ' *', style: TextStyle(color: Colors.red)),
-                                    ],
-                                  ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.hotel_rounded, size: 18, color: Color(0xFFD97706)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Patient is Already Admitted',
+                                      style: TextStyle(
+                                        color: Color(0xFF92400E),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Currently admitted in ${_activeAdmission!['ward_type']} Ward, Bed ${_activeAdmission!['bed_number']} (Status: ${_activeAdmission!['status']}). Duplicate bed/room requests are restricted.',
+                                      style: const TextStyle(
+                                        color: Color(0xFF92400E),
+                                        fontSize: 12,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 6),
-                                DropdownButtonFormField<String>(
-                                  value: _selectedBedType,
-                                  decoration: _inputDecoration('Bed Type'),
-                                  items: _bedTypeOptions.map((b) {
-                                    return DropdownMenuItem(
-                                      value: b,
-                                      child: Text(b, style: const TextStyle(fontSize: 13)),
-                                    );
-                                  }).toList(),
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _selectedBedType = val);
-                                  },
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
+                      ],
+
+                      // Required Ward / Room
+                      CustomDropdownSearch(
+                        label: 'Required Ward / Room',
+                        requiredMark: true,
+                        hint: 'Select Ward / Room',
+                        fillColor: const Color(0xFFF8FAFC),
+                        borderColor: const Color(0xFFCBD5E1),
+                        borderWidth: 1.0,
+                        focusedBorderColor: AppTheme.primaryColor,
+                        focusedBorderWidth: 1.5,
+                        height: 48,
+                        readOnly: true,
+                        value: _selectedWardType,
+                        dropdownMap: _wardMap,
+                        onChanged: (val) {
+                          if (val != null) setState(() => _selectedWardType = val);
+                        },
+                        validator: (val) =>
+                            (val == null || val.isEmpty) ? 'Please select ward / room' : null,
                       ),
                       const SizedBox(height: 16),
 
@@ -614,9 +644,12 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                           children: [
                             Icon(Icons.badge_outlined, size: 16, color: Colors.blueGrey.shade700),
                             const SizedBox(width: 8),
-                            Text(
-                              'Requesting Clinician: $staffName ($userRole)',
-                              style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade800, fontWeight: FontWeight.w600),
+                            Expanded(
+                              child: Text(
+                                'Requesting Clinician: $staffName ($userRole)',
+                                style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade800, fontWeight: FontWeight.w600),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ],
                         ),
@@ -657,17 +690,18 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
               decoration: const BoxDecoration(
                 border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                    onPressed: _isSubmitting ? null : closeDialog,
                     style: AppTheme.cancelButton,
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
                   ElevatedButton.icon(
-                    onPressed: _isSubmitting ? null : _submitRequest,
+                    onPressed: (_isSubmitting || _activeAdmission != null) ? null : _submitRequest,
                     icon: _isSubmitting
                         ? const SizedBox(
                             width: 16,
@@ -677,12 +711,16 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
                         : Icon(_isEmergency ? Icons.warning_rounded : Icons.send_rounded, size: 16, color: Colors.white),
                     label: Text(
                       _isSubmitting
-                          ? 'Submitting...'
-                          : (_isEmergency ? 'Submit Emergency Request' : 'Submit Bed Request'),
+                          ? (_isEmergency ? 'Admitting...' : 'Submitting...')
+                          : (_activeAdmission != null
+                              ? 'Patient Already Admitted'
+                              : (_isEmergency ? 'Admit Emergency Patient' : 'Submit Bed Request')),
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: _isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor,
+                      backgroundColor: _activeAdmission != null
+                          ? Colors.grey.shade400
+                          : (_isEmergency ? const Color(0xFFDC2626) : AppTheme.primaryColor),
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
@@ -692,6 +730,7 @@ class _BedRoomRequestDialogState extends State<BedRoomRequestDialog> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

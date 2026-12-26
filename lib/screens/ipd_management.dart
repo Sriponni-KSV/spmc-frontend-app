@@ -19,6 +19,8 @@ import '../utils/app_localizations.dart';
 import '../widgets/interactive_ward_bed_grid.dart';
 import '../services/api_service.dart';
 import '../utils/discard_dialog_helper.dart';
+import '../services/bed_sync_service.dart';
+import '../widgets/live_available_bed_picker.dart';
 
 class IPDManagementScreen extends StatefulWidget {
   final bool isMobile;
@@ -59,7 +61,21 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     _loadData();
+  }
+
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isNotEmpty) {
+      setState(() => _beds = live);
+      _ipdController.fetchAdmissions().then((freshAdmissions) {
+        if (!mounted) return;
+        setState(() => _admissions = freshAdmissions);
+      }).catchError((_) {});
+    }
   }
 
   /// didChangeDependencies is the first place Provider.of(context) is safe.
@@ -69,8 +85,8 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     super.didChangeDependencies();
     final role =
         Provider.of<AuthProvider>(context).user?.role ?? '';
-    _isDoctor = role == 'Doctor';
-    final isNurse = role == 'Nurse';
+    _isDoctor = role == 'Doctor' || role == 'Anaesthetist';
+    final isNurse = role == 'Nurse' || role == 'Head Nurse';
     int length = 3;
     if (_isDoctor) {
       length = 4;
@@ -89,6 +105,8 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
 
   @override
   void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
     _admissionsSearchController.dispose();
     if (_tabControllerReady) {
       _tabController.dispose();
@@ -193,7 +211,18 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
       if (errorMsg != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Warning: $errorMsg'),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            content: Text(
+              'Warning: $errorMsg',
+              textAlign: TextAlign.center,
+              softWrap: true,
+              style: const TextStyle(color: Colors.white, fontSize: 13.5),
+            ),
             backgroundColor: Colors.orange,
           ),
         );
@@ -234,14 +263,14 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               children: [
                 _buildHeader(userRole),
                 if (_activeIcuAlerts.isNotEmpty) _buildCriticalIcuAlertBanner(),
-                _buildStatsRow(),
+                _buildStatsRow(userRole == 'Nurse'),
                 _buildTabBar(_isDoctor),
                 Expanded(
                   child: TabBarView(
                     controller: _tabController,
                     children: [
                       _buildActiveAdmissionsTab(userRole),
-                      _buildBedAvailabilityTab(),
+                      _buildBedAvailabilityTab(userRole == 'Nurse'),
                       _buildDischargeHistoryTab(),
                       if (_isDoctor) _buildICUDashboardTab(),
                       if (userRole == 'Nurse') ...[
@@ -373,12 +402,15 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     );
   }
 
-  Widget _buildStatsRow() {
+  Widget _buildStatsRow([bool isNurse = false]) {
     if (widget.isMobile) {
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: isNurse ? 8 : 12,
+        ),
         child: Row(
           children: [
             SizedBox(
@@ -389,6 +421,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 context.tr('patients_in_wards', fallback: 'Patients in Wards'),
                 Icons.bedroom_child_outlined,
                 Colors.blue,
+                isNurse: isNurse,
               ),
             ),
             const SizedBox(width: 12),
@@ -400,6 +433,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 context.tr('ready_for_intake', fallback: 'Ready for intake'),
                 Icons.hotel_outlined,
                 Colors.green,
+                isNurse: isNurse,
               ),
             ),
             const SizedBox(width: 12),
@@ -411,6 +445,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 context.tr('critical_cases', fallback: 'Critical cases'),
                 Icons.local_hospital_outlined,
                 Colors.red,
+                isNurse: isNurse,
               ),
             ),
           ],
@@ -419,7 +454,10 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: 24,
+        vertical: isNurse ? 16 : 12,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -429,6 +467,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               context.tr('patients_in_wards', fallback: 'Patients in Wards'),
               Icons.bedroom_child_outlined,
               Colors.blue,
+              isNurse: isNurse,
             ),
           ),
           const SizedBox(width: 16),
@@ -439,6 +478,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               context.tr('ready_for_intake', fallback: 'Ready for intake'),
               Icons.hotel_outlined,
               Colors.green,
+              isNurse: isNurse,
             ),
           ),
           const SizedBox(width: 16),
@@ -449,6 +489,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               context.tr('critical_cases', fallback: 'Critical cases'),
               Icons.local_hospital_outlined,
               Colors.red,
+              isNurse: isNurse,
             ),
           ),
         ],
@@ -461,8 +502,69 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     String value,
     String sub,
     IconData icon,
-    Color color,
-  ) {
+    Color color, {
+    bool isNurse = false,
+  }) {
+    if (isNurse) {
+      return Container(
+        padding: EdgeInsets.all(widget.isMobile ? 12 : 20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: AppTheme.cardShadow,
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: EdgeInsets.all(widget.isMobile ? 8 : 12),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: widget.isMobile ? 20 : 24),
+            ),
+            SizedBox(width: widget.isMobile ? 12 : 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: widget.isMobile ? 22 : 28,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: widget.isMobile ? 12 : 14,
+                    ),
+                  ),
+                  Text(
+                    sub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppTheme.textSecondaryColor,
+                      fontSize: widget.isMobile ? 10 : 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: EdgeInsets.all(widget.isMobile ? 12 : 20),
       decoration: BoxDecoration(
@@ -938,12 +1040,13 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
 
   // Pending admissions are handled directly by the Admission Counter
 
-  Widget _buildBedAvailabilityTab() {
+  Widget _buildBedAvailabilityTab([bool isNurse = false]) {
     return SingleChildScrollView(
       padding: EdgeInsets.all(widget.isMobile ? 16 : 24),
       child: InteractiveWardBedGrid(
         beds: _beds,
         isMobile: widget.isMobile,
+        compactMode: isNurse,
         onRefresh: _loadData,
         onStatusChanged: (bed, newStatus) async {
           final bedId = bed['id'];
@@ -999,12 +1102,19 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                 'admission_date': bed['admission_date'],
               },
             );
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => IPDPatientDetailPage(admission: adm),
-              ),
-            ).then((_) => _loadData());
+            final role = Provider.of<AuthProvider>(context, listen: false).user?.role ?? '';
+            if (role == 'Doctor' || role == 'Anaesthetist') {
+              GoRouter.of(context).go(AppRoutes.doctorIpdMonitoring, extra: adm);
+            } else if (role == 'Nurse' || role == 'Head Nurse') {
+              GoRouter.of(context).go(AppRoutes.nurseIpdMonitoring, extra: adm);
+            } else {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => IPDPatientDetailPage(admission: adm),
+                ),
+              ).then((_) => _loadData());
+            }
           }
         },
       ),
@@ -2509,19 +2619,32 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
 
   Widget _buildEmptyState(String text, IconData icon) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 48, color: Colors.grey.shade300),
-          const SizedBox(height: 16),
-          Text(
-            text,
-            style: const TextStyle(
-              color: AppTheme.textSecondaryColor,
-              fontSize: 14,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 48, color: Colors.grey.shade300),
+                const SizedBox(height: 16),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  softWrap: true,
+                  style: const TextStyle(
+                    color: AppTheme.textSecondaryColor,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -2547,7 +2670,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     String? selectedWardType;
     String? selectedBedNumber;
     String? selectedNurseName;
-    List<String> availableBeds = [];
     bool isSubmitting = false;
     final TextEditingController reasonController = TextEditingController();
     final formKey = GlobalKey<FormState>();
@@ -2571,16 +2693,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               setDialogState(() {
                 selectedWardType = ward;
                 selectedBedNumber = null;
-                availableBeds = ward == null
-                    ? []
-                    : _beds
-                          .where(
-                            (b) =>
-                                b['ward_type'] == ward &&
-                                b['status'] == 'Available',
-                          )
-                          .map((b) => b['bed_number'].toString())
-                          .toList();
               });
             }
 
@@ -3028,6 +3140,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                               'Semi-Private',
                               'Private',
                               'ICU',
+                              'Recovery Room',
                             ],
                             onChanged: updateBeds,
                             validator: allocateNow
@@ -3053,24 +3166,18 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                             ),
                           ),
                           const SizedBox(height: 8),
-                          CustomDropdownSearch(
+                          LiveAvailableBedPicker(
                             label: 'Available Beds',
-                            hint: selectedWardType == null
-                                ? 'Select ward first'
-                                : availableBeds.isEmpty
-                                ? 'No beds available in the selected ward.'
-                                : 'Select bed',
-                            value: selectedBedNumber,
-                            emptyMessage: selectedWardType == null
-                                ? 'Please select a ward first'
-                                : 'No beds available in the selected ward.',
-                            dropdownMap: {
-                              for (var b in availableBeds) b: 'Bed $b',
-                            },
+                            wardType: selectedWardType,
+                            selectedBedNumber: selectedBedNumber,
+                            fallbackBeds: _beds,
+                            useBedPrefix: true,
                             onChanged: (v) =>
                                 setDialogState(() => selectedBedNumber = v),
+                            onBedConflictCleared: (_) =>
+                                setDialogState(() => selectedBedNumber = null),
                             validator: allocateNow
-                                ? (v) => (v == null || v.isEmpty)
+                                ? (v, _) => (v == null || v.isEmpty)
                                       ? 'Please select a bed'
                                       : null
                                 : null,
@@ -3196,8 +3303,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
     final TextEditingController reasonController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    List<String> availableBeds = [];
-
     showDialog(
       context: context,
       builder: (context) {
@@ -3217,18 +3322,6 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
               setDialogState(() {
                 selectedWardType = ward;
                 selectedBedNumber = null;
-                if (ward != null) {
-                  availableBeds = _beds
-                      .where(
-                        (b) =>
-                            b['ward_type'] == ward &&
-                            b['status'] == 'Available',
-                      )
-                      .map((b) => b['bed_number'].toString())
-                      .toList();
-                } else {
-                  availableBeds = [];
-                }
               });
             }
 
@@ -3428,6 +3521,7 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                             'Semi-Private',
                             'Private',
                             'ICU',
+                            'Recovery Room',
                           ],
                           validator: (val) {
                             if (val == null || val.isEmpty) {
@@ -3458,24 +3552,22 @@ class _IPDManagementScreenState extends State<IPDManagementScreen>
                           ),
                         ),
                         const SizedBox(height: 10),
-                        CustomDropdownSearch(
+                        LiveAvailableBedPicker(
                           label: 'Available Beds',
-                          hint: (selectedWardType != null && availableBeds.isEmpty)
-                              ? 'No beds available in the selected ward.'
-                              : 'Select Available Bed',
-                          value: selectedBedNumber,
-                          emptyMessage: (selectedWardType != null && availableBeds.isEmpty)
-                              ? 'No beds available in the selected ward.'
-                              : (selectedWardType == null ? 'Please select a ward first' : 'No beds available in the selected ward.'),
-                          dropdownItems: availableBeds,
-                          validator: (val) {
+                          wardType: selectedWardType,
+                          selectedBedNumber: selectedBedNumber,
+                          fallbackBeds: _beds,
+                          useBedPrefix: false,
+                          onChanged: (val) =>
+                              setDialogState(() => selectedBedNumber = val),
+                          onBedConflictCleared: (_) =>
+                              setDialogState(() => selectedBedNumber = null),
+                          validator: (val, _) {
                             if (val == null || val.isEmpty) {
                               return 'Please select an available bed';
                             }
                             return null;
                           },
-                          onChanged: (val) =>
-                              setDialogState(() => selectedBedNumber = val),
                         ),
                         const SizedBox(height: 16),
                         const Align(

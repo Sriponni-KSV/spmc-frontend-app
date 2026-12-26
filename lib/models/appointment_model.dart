@@ -44,6 +44,10 @@ class AppointmentModel {
   final String? billingPaymentStatus;
   final int? opInvoiceId;
   final String? opInvoiceNumber;
+  final bool isRewardsConsultation;
+  final String? rewardsConsultationType;
+  final int? rewardsCoinsRedeemed;
+  final String? rewardsRedemptionStatus;
 
   AppointmentModel({
     this.id,
@@ -89,6 +93,10 @@ class AppointmentModel {
     this.billingPaymentStatus,
     this.opInvoiceId,
     this.opInvoiceNumber,
+    this.isRewardsConsultation = false,
+    this.rewardsConsultationType,
+    this.rewardsCoinsRedeemed,
+    this.rewardsRedemptionStatus,
   });
 
   factory AppointmentModel.fromJson(Map<String, dynamic> json) {
@@ -181,6 +189,14 @@ class AppointmentModel {
           ? json['op_invoice_id']
           : int.tryParse(json['op_invoice_id']?.toString() ?? ''),
       opInvoiceNumber: json['op_invoice_number']?.toString(),
+      isRewardsConsultation:
+          json['is_rewards_consultation'] == true ||
+          json['is_rewards_consultation'] == 'true',
+      rewardsConsultationType: json['rewards_consultation_type']?.toString(),
+      rewardsCoinsRedeemed: json['rewards_coins_redeemed'] is int
+          ? json['rewards_coins_redeemed']
+          : int.tryParse(json['rewards_coins_redeemed']?.toString() ?? ''),
+      rewardsRedemptionStatus: json['rewards_redemption_status']?.toString(),
     );
   }
 
@@ -245,6 +261,10 @@ class AppointmentModel {
     String? triageNotes,
     String? status,
     String? appointmentType,
+    bool? isRewardsConsultation,
+    String? rewardsConsultationType,
+    int? rewardsCoinsRedeemed,
+    String? rewardsRedemptionStatus,
     int? tokenNumber,
     String? doctorDisplayId,
     String? cancellationReason,
@@ -280,6 +300,13 @@ class AppointmentModel {
       triageNotes: triageNotes ?? this.triageNotes,
       status: status ?? this.status,
       appointmentType: appointmentType ?? this.appointmentType,
+      isRewardsConsultation:
+          isRewardsConsultation ?? this.isRewardsConsultation,
+      rewardsConsultationType:
+          rewardsConsultationType ?? this.rewardsConsultationType,
+      rewardsCoinsRedeemed: rewardsCoinsRedeemed ?? this.rewardsCoinsRedeemed,
+      rewardsRedemptionStatus:
+          rewardsRedemptionStatus ?? this.rewardsRedemptionStatus,
       tokenNumber: tokenNumber ?? this.tokenNumber,
       doctorDisplayId: doctorDisplayId ?? this.doctorDisplayId,
       cancellationReason: cancellationReason ?? this.cancellationReason,

@@ -8,14 +8,17 @@ import '../core/routes/route_constants.dart';
 import '../utils/logout_helper.dart';
 import '../utils/app_theme.dart';
 import '../controllers/ipd_controller.dart';
+import '../controllers/ot_controller.dart';
 import '../controllers/nurse_shift_controller.dart';
+import '../controllers/patient_controller.dart';
 import '../providers/auth_provider.dart';
-import '../widgets/nurse_widgets.dart';
+import '../widgets/nurse_widgets.dart' hide PatientModel;
 import '../widgets/custom_dropdown_search.dart';
 import '../services/api_service.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../config/api_config.dart';
 import '../utils/app_localizations.dart';
+import '../utils/vitals_validator.dart';
 import '../widgets/app_top_bar_actions.dart';
 import '../widgets/tpr_charts_widget.dart';
 import '../widgets/ipd_mar_widget.dart';
@@ -26,6 +29,12 @@ import '../widgets/bed_room_request_dialog.dart';
 import '../utils/discard_dialog_helper.dart';
 import '../utils/sidebar_state.dart';
 import '../widgets/user_profile_dialog.dart';
+import '../config/doctor_nav_config.dart';
+import '../config/nurse_nav_config.dart';
+import '../config/admin_nav_config.dart';
+import '../providers/language_provider.dart';
+import '../widgets/sample_barcode_widget.dart';
+import '../utils/receipt_printer.dart';
 
 class IPDPatientDetailPage extends StatefulWidget {
   final Map<String, dynamic> admission;
@@ -40,6 +49,7 @@ class IPDPatientDetailPage extends StatefulWidget {
 class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     with TickerProviderStateMixin {
   final IpdController _ipdController = IpdController();
+  final OtController _otController = OtController();
   static int _activeDoctorTabIndex = 0;
   static int _activeNurseTabIndex = 0;
   late TabController _tabController;
@@ -48,6 +58,21 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   bool _isSimulating = false;
   String _userRole = 'Nurse';
   String _staffName = '';
+  late Map<String, dynamic> _admissionData;
+
+  Map<String, dynamic> _normalizeAdmission(Map<String, dynamic> raw) {
+    final copy = Map<String, dynamic>.from(raw);
+    if (copy['id'] == null && copy['admission_id'] != null) {
+      copy['id'] = copy['admission_id'];
+    }
+    return copy;
+  }
+
+  int? get _admissionId {
+    final raw = _admissionData['id'] ?? _admissionData['admission_id'];
+    if (raw is int) return raw;
+    return int.tryParse(raw?.toString() ?? '');
+  }
 
   // Data Lists
   List<Map<String, dynamic>> _prescriptions = [];
@@ -58,6 +83,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   List<Map<String, dynamic>> _labOrders = [];
   List<Map<String, dynamic>> _fluidRecords = [];
   Map<String, dynamic> _fluidSummary = {};
+  List<Map<String, dynamic>> _otRecoveryCases = [];
   List<String> _medicineCatalog = [];
   final Set<int> _expandedLabOrderIds = {};
   bool _hasCheckedInitialShift = false;
@@ -106,17 +132,22 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   @override
   void initState() {
     super.initState();
+    _admissionData = _normalizeAdmission(widget.admission);
     final auth = Provider.of<AuthProvider>(context, listen: false);
     _userRole = auth.user?.role ?? 'Nurse';
     _staffName = auth.user?.fullname ?? 'Staff Member';
 
     final isDoctorView = _userRole == 'Doctor' || _userRole == 'Admin' || _userRole == 'Super Admin';
     final tabCount = isDoctorView ? 9 : 6;
-    final initTab = (isDoctorView && _activeDoctorTabIndex >= 0 && _activeDoctorTabIndex < tabCount)
-        ? _activeDoctorTabIndex
-        : (_activeNurseTabIndex >= 0 && _activeNurseTabIndex < tabCount)
-            ? _activeNurseTabIndex
-            : 0;
+    final bool openedFromIcuAlert =
+        _admissionData['alert_id'] != null || _admissionData['alert_type'] != null;
+    final int initTab = openedFromIcuAlert
+        ? (isDoctorView ? 7 : 5)
+        : (isDoctorView && _activeDoctorTabIndex >= 0 && _activeDoctorTabIndex < tabCount)
+            ? _activeDoctorTabIndex
+            : (_activeNurseTabIndex >= 0 && _activeNurseTabIndex < tabCount)
+                ? _activeNurseTabIndex
+                : 0;
     _tabController = TabController(length: tabCount, vsync: this, initialIndex: initTab);
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
@@ -130,6 +161,18 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
 
     _loadAllData();
     _loadMedicineCatalog();
+  }
+
+  @override
+  void didUpdateWidget(covariant IPDPatientDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldId = oldWidget.admission['id'] ?? oldWidget.admission['admission_id'];
+    final newId = widget.admission['id'] ?? widget.admission['admission_id'];
+    if (oldId != newId) {
+      _admissionData = _normalizeAdmission(widget.admission);
+      _hasCheckedInitialShift = false;
+      _loadAllData();
+    }
   }
 
   @override
@@ -173,14 +216,34 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     if (!isSilent || (_prescriptions.isEmpty && _vitalsHistory.isEmpty && _fluidRecords.isEmpty)) {
       if (mounted) setState(() => _isLoading = true);
     }
-    final admissionIdRaw = widget.admission['id'];
-    final int? admissionId = admissionIdRaw is int ? admissionIdRaw : int.tryParse(admissionIdRaw?.toString() ?? '');
+    final int? admissionId = _admissionId;
     if (admissionId == null) {
       if (mounted) {
         setState(() => _isLoading = false);
       }
       return;
     }
+
+    // Hydrate full admission record when navigated from notification metadata
+    if (_admissionData['status'] == null || _admissionData['admission_date'] == null) {
+      try {
+        final admissions = await _ipdController.fetchAdmissions();
+        final match = admissions.where(
+          (a) => a['id']?.toString() == admissionId.toString(),
+        );
+        if (match.isNotEmpty && mounted) {
+          setState(() {
+            _admissionData = {
+              ..._admissionData,
+              ...match.first,
+            };
+          });
+        }
+      } catch (e) {
+        debugPrint('Error hydrating admission details: $e');
+      }
+    }
+
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final user = auth.user;
 
@@ -204,7 +267,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         }
 
         // Parse assigned nurse from reason_for_admission
-        final String rawReason = widget.admission['reason_for_admission'] ?? '';
+        final String rawReason = _admissionData['reason_for_admission'] ?? '';
         String? assignedNurse;
         if (rawReason.startsWith('[Assigned Nurse: ')) {
           final endIdx = rawReason.indexOf(']');
@@ -216,12 +279,31 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
             assignedNurse == user.fullname.trim().toLowerCase();
 
         // Only restrict if shifts are active and nurse is assigned to a different ward
-        if (assignedWards.isNotEmpty && !assignedWards.contains(widget.admission['ward_type']) && !isAssignedToMe) {
+        if (assignedWards.isNotEmpty && !assignedWards.contains(_admissionData['ward_type']) && !isAssignedToMe) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
+                behavior: SnackBarBehavior.floating,
+                margin: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 content: Text(
-                  'Access Denied: You are assigned to ${assignedWards.join(", ")}, but this patient is in ${widget.admission['ward_type']}. (Active Shift is applicable only for IPD)'
+                  'Access Denied: You are assigned to ${assignedWards.join(", ")}, but this patient is in ${_admissionData['ward_type']}. (Active Shift is applicable only for IPD)',
+                  textAlign: TextAlign.center,
+                  softWrap: true,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
                 ),
                 backgroundColor: Colors.red,
               ),
@@ -236,6 +318,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     }
 
     try {
+      final int? patientId = int.tryParse((_admissionData['patient_id'] ?? '').toString());
       final futures = await Future.wait([
         _ipdController.fetchPrescriptions(admissionId),
         _ipdController.fetchMedicationLogs(admissionId),
@@ -244,6 +327,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         _ipdController.fetchProgressNotes(admissionId),
         _ipdController.fetchLabOrders(admissionId),
         _ipdController.fetchFluidBalance(admissionId),
+        patientId != null ? _otController.fetchPatientOtCasesRaw(patientId) : Future.value(<Map<String, dynamic>>[]),
       ]);
 
       if (mounted) {
@@ -257,6 +341,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
           final fluidData = futures[6] is Map ? Map<String, dynamic>.from(futures[6] as Map) : <String, dynamic>{};
           _fluidRecords = List<Map<String, dynamic>>.from((fluidData['records'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
           _fluidSummary = Map<String, dynamic>.from(fluidData['summary'] as Map? ?? {});
+          _otRecoveryCases = (futures[7] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
           _isLoading = false;
         });
       }
@@ -907,20 +992,24 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   void _goBack() {
     try {
       final path = GoRouterState.of(context).matchedLocation;
-      if (path == '/nurse/ipd-management/nursing-station' || path.startsWith('/nurse/ipd-management')) {
-        context.go('/nurse/ipd-management');
-      } else if (path == '/doctor/ipd-management/monitoring' || path.startsWith('/doctor/ipd-management')) {
-        context.go('/doctor/ipd-management');
+      if (path == AppRoutes.nurseIpdMonitoring) {
+        context.go(AppRoutes.nurseIpd);
+      } else if (path == AppRoutes.doctorIpdMonitoring) {
+        context.go(AppRoutes.doctorIpd);
       } else if (Navigator.of(context).canPop()) {
         Navigator.pop(context, true);
+      } else if (path.startsWith('/nurse')) {
+        context.go(AppRoutes.nurseIpd);
+      } else if (path.startsWith('/doctor')) {
+        context.go(AppRoutes.doctorIpd);
       } else {
-        context.go('/nurse/ipd-management');
+        context.go(AppRoutes.adminIpd);
       }
     } catch (_) {
       if (Navigator.of(context).canPop()) {
         Navigator.pop(context, true);
       } else {
-        context.go('/nurse/ipd-management');
+        context.go(AppRoutes.nurseIpd);
       }
     }
   }
@@ -960,15 +1049,182 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
 
   // --- RENDER METHODS ---
 
+  bool _isCatalogMenuExpanded = false;
+
+  String _translateRoleSidebarLabel(BuildContext context, String label, {bool isDoctor = false, bool isAdmin = false, bool isSubItem = false}) {
+    if (isDoctor) {
+      final lower = label.toLowerCase();
+      if (lower == 'dashboard') return context.tr('dashboard', fallback: label);
+      if (lower == 'patients' || lower.contains('patient')) return context.tr('patients', fallback: label);
+      if (lower == 'profile' || lower.contains('profile')) return context.tr('profile', fallback: label);
+      if (lower.contains('ipd')) return context.tr('ipd_management', fallback: label);
+      if (lower.contains('speech') || lower.contains('dictation')) return 'Speech-to-Text (OT)';
+      if (lower.contains('ot')) return context.tr('ot_management', fallback: label);
+      if (lower.contains('lab')) return context.tr('laboratory', fallback: label);
+      if (lower.contains('home visit') || lower.contains('home care')) return context.tr('home_visit_care', fallback: label);
+      return label;
+    }
+    if (isAdmin) {
+      if (isSubItem) return label;
+      final lower = label.trim().toLowerCase();
+      if (lower.contains('billing') || lower.contains('invoice')) return label;
+      if (lower == 'home visit care' || lower.contains('home visit')) {
+        final isTamil = Provider.of<LanguageProvider>(context).isTamil;
+        return isTamil ? 'வீட்டுப் பராமரிப்பு சேவை' : label;
+      }
+      return label;
+    }
+    final lower = label.toLowerCase();
+    if (lower.contains('home visit')) {
+      final isTamil = Provider.of<LanguageProvider>(context).isTamil;
+      return isTamil ? 'வீட்டுப் பராமரிப்பு வருகை' : label;
+    }
+    return label;
+  }
+
+  String _doctorRouteForIndex(int index) {
+    switch (index) {
+      case 0:
+        return AppRoutes.doctorDashboard;
+      case 1:
+        return AppRoutes.doctorPatients;
+      case 2:
+        return AppRoutes.doctorProfile;
+      case 3:
+        return AppRoutes.doctorIpd;
+      case 4:
+        return AppRoutes.doctorOt;
+      case 5:
+        return AppRoutes.doctorOt;
+      case 6:
+        return AppRoutes.doctorLabReports;
+      case 7:
+        return AppRoutes.doctorPatientRegistry;
+      case 8:
+        return AppRoutes.doctorAppointments;
+      default:
+        return AppRoutes.doctorDashboard;
+    }
+  }
+
+  String _nurseRouteForIndex(int index) {
+    switch (index) {
+      case 0:
+        return AppRoutes.nurseDashboard;
+      case 1:
+        return AppRoutes.nursePatients;
+      case 2:
+        return AppRoutes.nurseAppointments;
+      case 3:
+        return AppRoutes.nurseDoctors;
+      case 4:
+        return AppRoutes.nurseProfile;
+      case 5:
+        return AppRoutes.nurseOpd;
+      case 6:
+        return AppRoutes.nurseIpd;
+      case 7:
+        return AppRoutes.nurseOt;
+      case 8:
+        return AppRoutes.nurseDocAppointments;
+      case 9:
+        return AppRoutes.nurseHomeVisits;
+      default:
+        return AppRoutes.nurseDashboard;
+    }
+  }
+
+  String _adminRouteForIndex(int index) {
+    switch (index) {
+      case 0:
+        return AppRoutes.adminDashboard;
+      case 1:
+        return AppRoutes.adminUsers;
+      case 2:
+        return AppRoutes.adminPatients;
+      case 3:
+        return AppRoutes.adminSettings;
+      case 4:
+        return AppRoutes.adminAppointments;
+      case 5:
+        return AppRoutes.adminOpd;
+      case 6:
+        return AppRoutes.adminIpd;
+      case 7:
+        return AppRoutes.adminOt;
+      case 8:
+        return AppRoutes.adminShifts;
+      case 9:
+        return AppRoutes.adminIcu;
+      case 10:
+        return AppRoutes.adminBilling;
+      case 11:
+        return AppRoutes.adminInventory;
+      case 12:
+        return AppRoutes.adminHomeVisits;
+      case 13:
+        return AppRoutes.adminMedicationCatalog;
+      case 14:
+        return AppRoutes.adminHomeVisitConsumables;
+      case 15:
+        return AppRoutes.adminCarriedKitItems;
+      case 16:
+        return AppRoutes.adminIpdBeds;
+      case 17:
+        return AppRoutes.adminBillingServices;
+      case 18:
+        return AppRoutes.adminLabTestsMaster;
+      case 19:
+        return AppRoutes.adminSpecializations;
+      case 20:
+        return AppRoutes.adminDbInitialization;
+      case 21:
+        return AppRoutes.adminDepartments;
+      case 22:
+        return AppRoutes.adminOperationTheatres;
+      case 23:
+        return AppRoutes.adminNurseShifts;
+      case 24:
+        return AppRoutes.adminRegionalAddress;
+      default:
+        return AppRoutes.adminDashboard;
+    }
+  }
+
+  void _navigateSidebarRoute(String routePath, {bool isMobile = false}) {
+    final router = GoRouter.of(context);
+    final scaffoldState = Scaffold.maybeOf(context);
+    if (isMobile && scaffoldState != null && scaffoldState.isDrawerOpen) {
+      Navigator.of(context).pop();
+    }
+    if (ModalRoute.of(context) is PageRoute && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    router.go(routePath);
+  }
+
   Widget _buildSidebarItem(
     IconData icon,
     String label,
     String routePath,
     bool isSelected, {
     bool isCollapsed = false,
+    bool isMobile = false,
+    bool isSubItem = false,
+    bool isDoctor = false,
+    bool isNurse = false,
+    bool isAdmin = false,
   }) {
+    final displayLabel = _translateRoleSidebarLabel(
+      context,
+      label,
+      isDoctor: isDoctor,
+      isAdmin: isAdmin,
+      isSubItem: isSubItem,
+    );
+
     return Tooltip(
-      message: label,
+      message: displayLabel,
       waitDuration: const Duration(milliseconds: 200),
       preferBelow: false,
       verticalOffset: 20,
@@ -989,64 +1245,50 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         fontWeight: FontWeight.w500,
       ),
       child: InkWell(
-        onTap: () {
-          final router = GoRouter.of(context);
-          final scaffoldState = Scaffold.maybeOf(context);
-          if (scaffoldState != null && scaffoldState.isDrawerOpen) {
-            Navigator.of(context).pop(); // Close drawer
-          }
-          if (Navigator.of(context).canPop()) {
-            Navigator.of(context).pop(); // Pop IPDPatientDetailPage
-          }
-          router.go(routePath);
-        },
-        child: Container(
-          margin: EdgeInsets.only(
-            bottom: 8,
-            left: isCollapsed ? 8 : 16,
-            right: isCollapsed ? 8 : 16,
+        onTap: () => _navigateSidebarRoute(routePath, isMobile: isMobile),
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: EdgeInsets.symmetric(
+            horizontal: isCollapsed ? 8 : (isSubItem ? 16 : 12),
+            vertical: isCollapsed ? 3 : (isSubItem ? 1 : 2),
           ),
           padding: EdgeInsets.symmetric(
-            horizontal: isCollapsed ? 0 : 16,
-            vertical: 12,
+            horizontal: isCollapsed ? 0 : (isSubItem ? 12 : 14),
+            vertical: isCollapsed ? 10 : (isSubItem ? 9 : 11),
           ),
           decoration: BoxDecoration(
-            color: isSelected
-                ? AppTheme.primaryColor.withValues(alpha: 0.1)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            color: isSelected ? AppTheme.primaryColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
           child: isCollapsed
               ? Center(
                   child: Icon(
                     icon,
-                    color: isSelected
-                        ? AppTheme.primaryColor
-                        : AppTheme.textSecondaryColor,
-                    size: 22,
+                    color: isSelected ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                    size: 20,
                   ),
                 )
               : Row(
                   children: [
+                    if (isSubItem) const SizedBox(width: 12),
                     Icon(
                       icon,
-                      color: isSelected
-                          ? AppTheme.primaryColor
-                          : AppTheme.textSecondaryColor,
-                      size: 22,
+                      color: isSelected ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                      size: isSubItem ? 18 : 20,
                     ),
-                    const SizedBox(width: 16),
+                    SizedBox(width: isNurse ? 12 : (isAdmin ? 14 : 16)),
                     Expanded(
                       child: Text(
-                        label,
+                        displayLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: isSelected
-                              ? AppTheme.primaryColor
-                              : AppTheme.textSecondaryColor,
-                          fontWeight:
-                              isSelected ? FontWeight.bold : FontWeight.normal,
+                          color: isSelected ? Colors.white : AppTheme.getTextPrimaryColor(context),
+                          fontSize: isDoctor ? 15 : (isSubItem ? 13 : (isNurse ? 13.5 : 14)),
+                          fontWeight: isDoctor
+                              ? (isSelected ? FontWeight.bold : FontWeight.w500)
+                              : (isSelected ? FontWeight.bold : (isSubItem ? FontWeight.w600 : FontWeight.bold)),
                         ),
                       ),
                     ),
@@ -1057,12 +1299,112 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     );
   }
 
+  Widget _buildAdminCatalogParentMenu({bool isMobile = false, bool isCollapsed = false}) {
+    if (isCollapsed) {
+      return Tooltip(
+        message: 'Master Catalog',
+        preferBelow: false,
+        child: InkWell(
+          onTap: () {
+            setState(() {
+              SidebarState.setCollapsed(false);
+              _isCatalogMenuExpanded = true;
+            });
+          },
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Center(
+              child: Icon(
+                Icons.menu_book_outlined,
+                color: AppTheme.getTextSecondaryColor(context),
+                size: 20,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: () {
+            setState(() {
+              _isCatalogMenuExpanded = !_isCatalogMenuExpanded;
+            });
+          },
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.menu_book_outlined,
+                  color: AppTheme.getTextSecondaryColor(context),
+                  size: 20,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Master Catalog',
+                    style: TextStyle(
+                      color: AppTheme.getTextPrimaryColor(context),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                Icon(
+                  _isCatalogMenuExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                  color: AppTheme.getTextSecondaryColor(context),
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_isCatalogMenuExpanded)
+          Column(
+            children: AdminNavConfig.getVisibleCatalogSubItems()
+                .map(
+                  (subItem) => _buildSidebarItem(
+                    subItem.icon,
+                    subItem.label,
+                    _adminRouteForIndex(subItem.index),
+                    false,
+                    isMobile: isMobile,
+                    isCollapsed: false,
+                    isSubItem: true,
+                    isAdmin: true,
+                  ),
+                )
+                .toList(),
+          ),
+      ],
+    );
+  }
+
   Widget _buildRoleSidebar({bool isMobile = false}) {
+    final user = Provider.of<AuthProvider>(context).user;
+    final role = user?.role ?? _userRole;
     final bool isAdmin =
-        _userRole == 'Admin' ||
-        _userRole == 'Supervisor' ||
-        _userRole == 'Super Admin';
-    final bool isDoctor = _userRole == 'Doctor';
+        role == 'Admin' || role == 'Supervisor' || role == 'Super Admin';
+    final bool isDoctor = role == 'Doctor' || role == 'Anaesthetist';
+    final bool isDark = AppTheme.isDark(context);
 
     return ValueListenableBuilder<bool>(
       valueListenable: SidebarState.isCollapsed,
@@ -1075,11 +1417,24 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeInOut,
           width: width,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(
-              right: BorderSide(color: AppTheme.borderColor, width: 1),
-            ),
+          margin: isMobile
+              ? EdgeInsets.zero
+              : (effectiveCollapsed
+                  ? const EdgeInsets.fromLTRB(10, 16, 6, 16)
+                  : const EdgeInsets.fromLTRB(16, 16, 8, 16)),
+          decoration: BoxDecoration(
+            color: AppTheme.getCardColor(context),
+            borderRadius: isMobile ? BorderRadius.zero : BorderRadius.circular(20),
+            border: isMobile ? null : Border.all(color: AppTheme.getBorderColor(context)),
+            boxShadow: isDark || isMobile
+                ? []
+                : [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.06),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
           ),
           child: ClipRect(
             child: LayoutBuilder(
@@ -1087,21 +1442,71 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                 final showCollapsed =
                     effectiveCollapsed || (!isMobile && sidebarBox.maxWidth < 210);
 
+                List<Widget> navWidgets;
+                if (isDoctor) {
+                  navWidgets = DoctorNavConfig.getVisibleNavItems(user)
+                      .map(
+                        (item) => _buildSidebarItem(
+                          item.icon,
+                          item.label,
+                          _doctorRouteForIndex(item.index),
+                          item.index == 3, // IPD Management
+                          isMobile: isMobile,
+                          isCollapsed: showCollapsed,
+                          isDoctor: true,
+                        ),
+                      )
+                      .toList();
+                } else if (isAdmin) {
+                  navWidgets = [
+                    ...AdminNavConfig.getVisibleNavItems(user).map(
+                      (item) => _buildSidebarItem(
+                        item.icon,
+                        item.label,
+                        _adminRouteForIndex(item.index),
+                        item.index == 6, // IPD Management
+                        isMobile: isMobile,
+                        isCollapsed: showCollapsed,
+                        isAdmin: true,
+                      ),
+                    ),
+                    if (AdminNavConfig.showMasterCatalog && (user?.hasPermission('manage_rbac') ?? false))
+                      _buildAdminCatalogParentMenu(
+                        isMobile: isMobile,
+                        isCollapsed: showCollapsed,
+                      ),
+                  ];
+                } else {
+                  navWidgets = NurseNavConfig.getVisibleNavItems(user)
+                      .map(
+                        (item) => _buildSidebarItem(
+                          item.icon,
+                          item.label,
+                          _nurseRouteForIndex(item.index),
+                          item.index == 6, // IPD Management
+                          isMobile: isMobile,
+                          isCollapsed: showCollapsed,
+                          isNurse: true,
+                        ),
+                      )
+                      .toList();
+                }
+
                 return Column(
                   children: [
-                    // Logo Section
+                    // Brand Header (matching Doctor / Nurse / Admin dashboards)
                     Container(
-                      padding: EdgeInsets.only(
-                        left: showCollapsed ? 8 : 24,
-                        top: 0,
-                        bottom: 0,
-                        right: showCollapsed ? 8 : 16,
+                      constraints: const BoxConstraints(minHeight: 70),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: showCollapsed ? 8 : 16,
+                        vertical: 12,
                       ),
-                      constraints: const BoxConstraints(minHeight: 89),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         border: Border(
-                          bottom:
-                              BorderSide(color: AppTheme.borderColor, width: 1),
+                          bottom: BorderSide(
+                            color: AppTheme.getBorderColor(context).withOpacity(0.6),
+                            width: 1,
+                          ),
                         ),
                       ),
                       child: showCollapsed
@@ -1130,20 +1535,24 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                             )
                           : Row(
                               children: [
-                                Image.asset(
-                                  'assets/image/full_logo.png',
-                                  width: 100,
-                                  height: 89,
+                                Expanded(
+                                  child: Center(
+                                    child: Image.asset(
+                                      'assets/image/full_logo.png',
+                                      width: 110,
+                                      height: 80,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
                                 ),
-                                const Spacer(),
                                 if (!isMobile)
                                   IconButton(
                                     onPressed: () =>
                                         SidebarState.setCollapsed(true),
                                     tooltip: 'Collapse Sidebar',
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.chevron_left_rounded,
-                                      color: AppTheme.textSecondaryColor,
+                                      color: AppTheme.getTextSecondaryColor(context),
                                       size: 20,
                                     ),
                                     visualDensity: VisualDensity.compact,
@@ -1160,185 +1569,24 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                     // Navigation Items (Scrollable)
                     Expanded(
                       child: ListView(
-                          physics: const ClampingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          children: [
-                            if (isDoctor) ...[
-                              _buildSidebarItem(
-                                Icons.grid_view_outlined,
-                                'Dashboard',
-                                AppRoutes.doctorDashboard,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.history_edu_outlined,
-                                'My Consultations',
-                                AppRoutes.doctorPatients,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.local_hospital_outlined,
-                                'IPD Management',
-                                AppRoutes.doctorIpd,
-                                true,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.healing_outlined,
-                                'OT Management',
-                                AppRoutes.doctorOt,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.person_outline,
-                                'My Profile',
-                                AppRoutes.doctorProfile,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                            ] else if (isAdmin) ...[
-                              _buildSidebarItem(
-                                Icons.dashboard_outlined,
-                                'Dashboard',
-                                AppRoutes.adminDashboard,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.people_outline,
-                                'Staff Management',
-                                AppRoutes.adminUsers,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.people_outline,
-                                'Patients',
-                                AppRoutes.adminPatients,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              if (_userRole == 'Super Admin')
-                                _buildSidebarItem(
-                                  Icons.settings_suggest_outlined,
-                                  'RBAC Settings',
-                                  AppRoutes.adminSettings,
-                                  false,
-                                  isCollapsed: showCollapsed,
-                                ),
-                              _buildSidebarItem(
-                                Icons.calendar_today_outlined,
-                                'Appointments',
-                                AppRoutes.adminAppointments,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.local_hospital_outlined,
-                                'OPD Assistance',
-                                AppRoutes.adminOpd,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.bedroom_child_outlined,
-                                'IPD Management',
-                                AppRoutes.adminIpd,
-                                true,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.healing_outlined,
-                                'OT Management',
-                                AppRoutes.adminOt,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                            ] else ...[
-                              // Nurse
-                              _buildSidebarItem(
-                                Icons.dashboard_outlined,
-                                context.tr('dashboard', fallback: 'Dashboard'),
-                                AppRoutes.nurseDashboard,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.people_outline,
-                                context.tr('patients', fallback: 'Patients'),
-                                AppRoutes.nursePatients,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.calendar_today_outlined,
-                                context.tr(
-                                  'appointments',
-                                  fallback: 'Appointments',
-                                ),
-                                AppRoutes.nurseAppointments,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.medical_services_outlined,
-                                context.tr('doctors', fallback: 'Doctors'),
-                                AppRoutes.nurseDoctors,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.local_hospital_outlined,
-                                context.tr(
-                                  'opd_assistance',
-                                  fallback: 'OPD Assistance',
-                                ),
-                                AppRoutes.nurseOpd,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.bedroom_child_outlined,
-                                context.tr(
-                                  'ipd_management',
-                                  fallback: 'IPD Management',
-                                ),
-                                AppRoutes.nurseIpd,
-                                true,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.healing_outlined,
-                                context.tr(
-                                  'ot_management',
-                                  fallback: 'OT Management',
-                                ),
-                                AppRoutes.nurseOt,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                              _buildSidebarItem(
-                                Icons.person_outline,
-                                context.tr('profile', fallback: 'Profile'),
-                                AppRoutes.nurseProfile,
-                                false,
-                                isCollapsed: showCollapsed,
-                              ),
-                            ],
-                          ],
+                        physics: const ClampingScrollPhysics(),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: showCollapsed ? 4 : 0,
+                          vertical: 10,
                         ),
+                        children: navWidgets,
                       ),
+                    ),
 
                     // Expand button when collapsed on desktop
                     if (showCollapsed && !isMobile)
                       Container(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           border: Border(
-                            top: BorderSide(color: AppTheme.borderColor),
+                            top: BorderSide(
+                              color: AppTheme.getBorderColor(context).withOpacity(0.6),
+                            ),
                           ),
                         ),
                         child: Center(
@@ -1358,158 +1606,145 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         ),
                       ),
 
-                    // User Profile Footer
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Divider(
-                          color: AppTheme.borderColor,
-                          height: 1,
-                          thickness: 1,
-                        ),
-                        Padding(
-                          padding: EdgeInsets.all(showCollapsed ? 12.0 : 24.0),
-                          child: Consumer<AuthProvider>(
-                            builder: (context, auth, _) {
-                              final user = auth.user;
-                              if (user == null) return const SizedBox.shrink();
-                              return showCollapsed
-                                  ? Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Tooltip(
-                                          message:
-                                              '${user.fullname} (${user.role})',
-                                          preferBelow: false,
-                                          child: InkWell(
-                                            onTap: () =>
-                                                UserProfileDialog.show(
-                                                  context,
-                                                  user,
-                                                ),
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            child: CircleAvatar(
-                                              backgroundColor:
-                                                  AppTheme.getAvatarColors(
-                                                    user.fullname,
-                                                  )['bg'],
-                                              radius: 18,
-                                              child: Text(
-                                                user.fullname.isNotEmpty
-                                                    ? user.fullname[0]
-                                                        .toUpperCase()
-                                                    : '?',
-                                                style: TextStyle(
-                                                  color:
-                                                      AppTheme.getAvatarColors(
-                                                        user.fullname,
-                                                      )['text'],
-                                                  fontWeight:
-                                                      FontWeight.bold,
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.logout,
-                                            size: 18,
-                                            color: AppTheme.textSecondaryColor,
-                                          ),
-                                          onPressed: () =>
-                                              LogoutHelper.showLogoutConfirmation(
-                                                context,
-                                                auth,
-                                              ),
-                                          visualDensity: VisualDensity.compact,
-                                          constraints: const BoxConstraints(
-                                            minWidth: 32,
-                                            minHeight: 32,
-                                          ),
-                                          padding: EdgeInsets.zero,
-                                        ),
-                                      ],
-                                    )
-                                  : Row(
-                                      children: [
-                                        Container(
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: AppTheme.borderColor,
-                                            ),
-                                          ),
-                                          child: CircleAvatar(
-                                            backgroundColor:
-                                                AppTheme.getAvatarColors(
-                                                  user.fullname,
-                                                )['bg'],
-                                            radius: 18,
-                                            child: Text(
-                                              user.fullname.isNotEmpty
-                                                  ? user.fullname[0]
-                                                      .toUpperCase()
-                                                  : '?',
-                                              style: TextStyle(
-                                                color:
-                                                    AppTheme.getAvatarColors(
-                                                      user.fullname,
-                                                    )['text'],
-                                                fontWeight:
-                                                    FontWeight.bold,
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                user.fullname,
-                                                style: const TextStyle(
-                                                  fontWeight:
-                                                      FontWeight.bold,
-                                                  fontSize: 13,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              Text(
-                                                user.role,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppTheme
-                                                      .textSecondaryColor,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.logout,
-                                            size: 18,
-                                            color: AppTheme.textSecondaryColor,
-                                          ),
-                                          onPressed: () =>
-                                              LogoutHelper.showLogoutConfirmation(
-                                                context,
-                                                auth,
-                                              ),
-                                        ),
-                                      ],
-                                    );
-                            },
+                    // User Profile Footer (matching Doctor / Nurse / Admin dashboards)
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(
+                            color: AppTheme.getBorderColor(context),
+                            width: 1,
                           ),
                         ),
-                      ],
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: showCollapsed ? 8 : 16,
+                        vertical: 14,
+                      ),
+                      child: Consumer<AuthProvider>(
+                        builder: (context, auth, _) {
+                          final u = auth.user;
+                          if (u == null) return const SizedBox.shrink();
+                          final displayName = u.rawFullname ?? u.fullname;
+                          final initial = displayName.isNotEmpty
+                              ? displayName[0].toUpperCase()
+                              : '?';
+
+                          if (showCollapsed) {
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Tooltip(
+                                  message: '$displayName (${context.translateRole(u.role)})',
+                                  preferBelow: false,
+                                  child: InkWell(
+                                    onTap: () => UserProfileDialog.show(context, u),
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: CircleAvatar(
+                                      backgroundColor: AppTheme.primaryColor,
+                                      radius: 18,
+                                      child: Text(
+                                        initial,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Tooltip(
+                                  message: 'Logout',
+                                  preferBelow: false,
+                                  child: IconButton(
+                                    icon: Icon(
+                                      Icons.logout,
+                                      size: 18,
+                                      color: AppTheme.getTextSecondaryColor(context),
+                                    ),
+                                    onPressed: () =>
+                                        LogoutHelper.showLogoutConfirmation(
+                                          context,
+                                          auth,
+                                        ),
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
+
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => UserProfileDialog.show(context, u),
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Row(
+                                    children: [
+                                      CircleAvatar(
+                                        backgroundColor: AppTheme.primaryColor,
+                                        radius: 18,
+                                        child: Text(
+                                          initial,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              displayName,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 13,
+                                                color: AppTheme.getTextPrimaryColor(context),
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            Text(
+                                              context.translateRole(u.role),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: AppTheme.getTextSecondaryColor(context),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: Icon(
+                                  Icons.logout,
+                                  size: 18,
+                                  color: AppTheme.getTextSecondaryColor(context),
+                                ),
+                                onPressed: () =>
+                                    LogoutHelper.showLogoutConfirmation(
+                                      context,
+                                      auth,
+                                    ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ],
                 );
@@ -1521,81 +1756,170 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     );
   }
 
+  Future<void> _showQuickSearchOverlay({
+    required bool isDoctor,
+    required bool isAdmin,
+  }) async {
+    List<Map<String, dynamic>> patientsJson = [];
+    try {
+      final list = await PatientController().fetchPatients();
+      patientsJson = list.map((p) => p.toJson()).toList();
+    } catch (_) {}
+    if (!mounted) return;
+
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Search',
+      barrierColor: Colors.black.withOpacity(0.4),
+      transitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        return SearchOverlay(
+          patients: patientsJson,
+          onNewPatient: () {
+            Navigator.of(dialogCtx).pop();
+            if (isAdmin) {
+              context.go(AppRoutes.adminNewPatient);
+            } else if (!isDoctor) {
+              context.go(AppRoutes.nurseNewPatient);
+            }
+          },
+          onBookAppointment: isDoctor
+              ? null
+              : (patientMap) {
+                  Navigator.of(dialogCtx).pop();
+                  context.go(
+                    isAdmin
+                        ? AppRoutes.adminAppointments
+                        : AppRoutes.nurseBookAppointment,
+                    extra: patientMap,
+                  );
+                },
+        );
+      },
+      transitionBuilder: (dialogCtx, anim1, anim2, child) {
+        return FadeTransition(
+          opacity: anim1,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.95, end: 1.0).animate(anim1),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildTopNavbar(bool isMobile) {
+    final isDark = AppTheme.isDark(context);
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    final role = user?.role ?? _userRole;
+    final bool isAdmin =
+        role == 'Admin' || role == 'Supervisor' || role == 'Super Admin';
+    final bool isDoctor = role == 'Doctor' || role == 'Anaesthetist';
+
     return Container(
-      height: isMobile ? 80 : 90,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: AppTheme.borderColor, width: 1),
-        ),
+      decoration: const BoxDecoration(color: Colors.transparent),
+      padding: EdgeInsets.only(
+        left: isMobile ? 16 : 24,
+        right: isMobile ? 16 : 24,
+        top: isMobile ? (isDoctor ? 8 : 18) : 20,
+        bottom: isMobile ? (isDoctor ? 6 : 8) : (isDoctor ? 8 : 0),
       ),
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
-      child: Row(
-        children: [
-          if (isMobile) ...[
-            Builder(
-              builder: (context) => IconButton(
-                icon: const Icon(
-                  Icons.menu,
-                  color: AppTheme.textSecondaryColor,
-                ),
-                onPressed: () => Scaffold.of(context).openDrawer(),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double width = constraints.maxWidth;
+          final bool isCompact = width < 520;
 
-          Expanded(
-            child: Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.borderColor),
-              ),
-              child: TextFormField(
-                textAlignVertical: TextAlignVertical.center,
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  hintText: isMobile ? 'Search...' : 'Quick search...',
-                  hintStyle: const TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.textSecondaryColor,
+          return Row(
+            children: [
+              if (isMobile) ...[
+                Builder(
+                  builder: (context) => IconButton(
+                    icon: Icon(
+                      Icons.menu,
+                      color: AppTheme.getTextPrimaryColor(context),
+                    ),
+                    onPressed: () => Scaffold.of(context).openDrawer(),
                   ),
-                  prefixIcon: const Icon(
-                    Icons.search,
-                    size: 18,
-                    color: AppTheme.textSecondaryColor,
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 40,
-                  ),
-                  fillColor: Colors.transparent,
-                  filled: true,
-                  contentPadding: const EdgeInsets.only(top: 2),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
                 ),
-                readOnly: true,
-              ),
-            ),
-          ),
+                const SizedBox(width: 4),
+              ],
 
-          const SizedBox(width: 16),
-          AppTopBarActions(
-            showClock: !isMobile,
-            liveClockWidget: const LiveClock(isDark: false),
-          ),
-        ],
+              // Search Pill (matching Dashboard / Nurse / Admin top bar)
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: InkWell(
+                    onTap: () => _showQuickSearchOverlay(
+                      isDoctor: isDoctor,
+                      isAdmin: isAdmin,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      height: 40,
+                      constraints: isDoctor ? const BoxConstraints(maxWidth: 380) : const BoxConstraints(),
+                      decoration: BoxDecoration(
+                        color: AppTheme.getCardColor(context),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppTheme.getBorderColor(context),
+                          width: 1.2,
+                        ),
+                        boxShadow: isDark
+                            ? []
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.04),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search,
+                            size: 18,
+                            color: AppTheme.getTextSecondaryColor(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              context.tr(
+                                'search_anything',
+                                fallback: isCompact ? 'Search...' : 'Search anything...',
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: isDoctor ? 13.5 : 14,
+                                color: AppTheme.getTextSecondaryColor(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              SizedBox(width: isDoctor ? (isCompact ? 4 : 12) : 8),
+              AppTopBarActions(
+                showClock: isDoctor ? !isCompact : !isMobile,
+                liveClockWidget: const LiveClock(isDark: false),
+                showSettings: !isDoctor,
+                showLanguageToggle: false,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   Widget _buildPatientInfoBar() {
-    final adm = widget.admission;
+    final adm = _admissionData;
     final patientName = adm['patient_name'] ?? 'IPD Patient';
     final wardType = adm['ward_type'] ?? '--';
     final bedNumber = adm['bed_number'] ?? '--';
@@ -1750,12 +2074,12 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
           ElevatedButton.icon(
             onPressed: () => BedRoomRequestDialog.show(
               context,
-              initialPatient: widget.admission,
-              patientId: widget.admission['patient_id'],
-              patientName: widget.admission['patient_name'],
-              patientGender: widget.admission['gender'],
-              patientAge: widget.admission['age'],
-              patientPhone: widget.admission['phone'],
+              initialPatient: _admissionData,
+              patientId: _admissionData['patient_id'],
+              patientName: _admissionData['patient_name'],
+              patientGender: _admissionData['gender'],
+              patientAge: _admissionData['age'],
+              patientPhone: _admissionData['phone'],
               onSuccess: _loadAllData,
             ),
             icon: const Icon(Icons.hotel_outlined, size: 17, color: Colors.white),
@@ -1809,10 +2133,10 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
 
-    final admissionIdRaw = widget.admission['id'];
-    if (admissionIdRaw == null) {
+    if (_admissionId == null) {
       return Scaffold(
-        backgroundColor: AppTheme.backgroundColor,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: AppTheme.getBackgroundColor(context),
         drawer: isMobile ? Drawer(child: _buildRoleSidebar(isMobile: true)) : null,
         body: SafeArea(
           bottom: false,
@@ -1930,31 +2254,45 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
       children: [
         // Top Navbar (dashboard style)
         _buildTopNavbar(isMobile),
-        // Patient Info Bar
-        _buildPatientInfoBar(),
+        // Patient Info Bar & Tabs Card
         Container(
-          color: Colors.white,
-          child: TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            labelColor: AppTheme.primaryColor,
-            unselectedLabelColor: AppTheme.textSecondaryColor,
-            indicatorColor: AppTheme.primaryColor,
-            indicatorWeight: 3,
-            labelStyle: const TextStyle(
-              fontFamily: AppTheme.fontFamily,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontFamily: AppTheme.fontFamily,
-              fontSize: 13,
-              fontWeight: FontWeight.normal,
-            ),
-            tabs: (_userRole == 'Doctor' || _userRole == 'Admin' || _userRole == 'Super Admin') ? doctorTabs : nurseTabs,
+          margin: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 8, isMobile ? 16 : 24, 0),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.borderColor),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildPatientInfoBar(),
+              Container(
+                width: double.infinity,
+                color: Colors.white,
+                child: TabBar(
+                  controller: _tabController,
+                  isScrollable: true,
+                  labelColor: AppTheme.primaryColor,
+                  unselectedLabelColor: AppTheme.textSecondaryColor,
+                  indicatorColor: AppTheme.primaryColor,
+                  indicatorWeight: 3,
+                  labelStyle: const TextStyle(
+                    fontFamily: AppTheme.fontFamily,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  unselectedLabelStyle: const TextStyle(
+                    fontFamily: AppTheme.fontFamily,
+                    fontSize: 13,
+                    fontWeight: FontWeight.normal,
+                  ),
+                  tabs: (_userRole == 'Doctor' || _userRole == 'Admin' || _userRole == 'Super Admin') ? doctorTabs : nurseTabs,
+                ),
+              ),
+            ],
           ),
         ),
-        const Divider(height: 1, thickness: 1, color: AppTheme.borderColor),
         // Tab Body
         Expanded(
           child: (_isLoading &&
@@ -1995,7 +2333,8 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     );
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundColor,
+      resizeToAvoidBottomInset: false,
+      backgroundColor: AppTheme.getBackgroundColor(context),
       drawer: isMobile ? Drawer(child: _buildRoleSidebar(isMobile: true)) : null,
       appBar: null,
       body: SafeArea(
@@ -2013,7 +2352,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   // --- DOCTOR & SHARED TABS ---
 
   Widget _buildOverviewTab() {
-    final adm = widget.admission;
+    final adm = _admissionData;
     final bool isMobile = MediaQuery.of(context).size.width < 900;
 
     final dateStr = _safeFormatDate(adm['admission_date']);
@@ -2490,11 +2829,160 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                   ],
                 ),
               ),
+              ..._buildOtRecoveryHandoverSection(),
             ],
           ),
         ),
       ),
     );
+  }
+
+  List<String> _parseStringListField(dynamic raw) {
+    if (raw == null) return [];
+    if (raw is List) return raw.map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList();
+    if (raw is String && raw.trim().startsWith('[')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) return decoded.map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList();
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  Map<String, dynamic> _parsePacJsonNotes(dynamic raw) {
+    if (raw == null) return {};
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return {};
+  }
+
+  List<Widget> _buildOtRecoveryHandoverSection() {
+    final relevantCases = _otRecoveryCases.where((c) {
+      final status = (c['status'] ?? '').toString();
+      final dest = (c['transfer_destination'] ?? '').toString().trim();
+      final vitals = _parseStringListField(c['nurse_care_vitals_logs']);
+      final meds = _parseStringListField(c['nurse_medications_administered']);
+      final notes = _parseStringListField(c['doctor_progress_notes']);
+      return status == 'Post-Op Monitoring' ||
+          status == 'OT Case Closed' ||
+          status == 'Surgery Completed' ||
+          dest.isNotEmpty ||
+          vitals.isNotEmpty ||
+          meds.isNotEmpty ||
+          notes.isNotEmpty;
+    }).toList();
+
+    if (relevantCases.isEmpty) return [];
+
+    return [
+      const SizedBox(height: 24),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.pink.shade50.withOpacity(0.45),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.pink.shade100),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.monitor_heart_outlined, color: Colors.pink.shade700, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'OT & PACU Recovery Handover (${relevantCases.length})',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Colors.pink.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...relevantCases.map((c) {
+              final proc = (c['procedure_performed'] ?? c['surgery_type'] ?? 'Surgical Procedure').toString();
+              final status = (c['status'] ?? '').toString();
+              final dest = (c['transfer_destination'] ?? '').toString().trim();
+              final bed = (c['transfer_details'] ?? '').toString().trim();
+              final handover = (c['nursing_handover_notes'] ?? '').toString().trim();
+              final postOpInst = (c['post_op_instructions'] ?? '').toString().trim();
+              final pacData = _parsePacJsonNotes(c['anaesthesia_notes']);
+              final consciousness = (pacData['consciousnessLevel'] ?? '').toString().trim();
+              final painScore = (pacData['painScore'] ?? '').toString().trim();
+              final pacuObs = (pacData['observations'] ?? '').toString().trim();
+              final pacuInst = (pacData['postAnesthesiaInstructions'] ?? '').toString().trim();
+              final vitals = _parseStringListField(c['nurse_care_vitals_logs']);
+              final meds = _parseStringListField(c['nurse_medications_administered']);
+              final docNotes = _parseStringListField(c['doctor_progress_notes']);
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.pink.shade100),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            proc,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.pink.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            status,
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.pink.shade800),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (dest.isNotEmpty)
+                      _buildDetailRow('Recovery Unit', '$dest${bed.isNotEmpty ? " — Bed $bed" : ""}'),
+                    if (consciousness.isNotEmpty || painScore.isNotEmpty)
+                      _buildDetailRow(
+                        'PACU Status',
+                        '${consciousness.isNotEmpty ? "Consciousness: $consciousness" : ""}${consciousness.isNotEmpty && painScore.isNotEmpty ? " | " : ""}${painScore.isNotEmpty ? "Pain: $painScore/10" : ""}',
+                      ),
+                    if (pacuObs.isNotEmpty) _buildDetailRow('PACU Observations', pacuObs),
+                    if (handover.isNotEmpty) _buildDetailRow('Nursing Handover', handover),
+                    if (pacuInst.isNotEmpty) _buildDetailRow('Post-Anesthesia Inst.', pacuInst),
+                    if (postOpInst.isNotEmpty) _buildDetailRow('Post-Op Instructions', postOpInst),
+                    if (vitals.isNotEmpty)
+                      _buildDetailRow('Recovery Vitals', vitals.map((v) => '• $v').join('\n')),
+                    if (meds.isNotEmpty)
+                      _buildDetailRow('Recovery Medications', meds.map((m) => '• $m').join('\n')),
+                    if (docNotes.isNotEmpty)
+                      _buildDetailRow('Doctor Notes', docNotes.map((n) => '• $n').join('\n')),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _buildOverviewTile(String title, String value, IconData icon, {String? subtitle}) {
@@ -2872,13 +3360,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: tempCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: VitalsValidator.tempFormatters,
                           decoration: buildDeco('Temperature', '98.6', '°F'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Temperature is required';
-                            final n = double.tryParse(val.trim());
-                            if (n == null || n < 90.0 || n > 115.0) return 'Valid range: 90.0 - 115.0 °F';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateTemperature(val, required: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -2886,13 +3370,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: pulseCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.pulseFormatters,
                           decoration: buildDeco('Pulse', '72', 'bpm'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Pulse is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 30 || n > 250) return 'Valid range: 30 - 250 bpm';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validatePulse(val, required: true),
                         ),
                       ),
                     ],
@@ -2904,13 +3384,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: respCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.respFormatters,
                           decoration: buildDeco('Respiration', '16', '/min'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Respiration is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 6 || n > 80) return 'Valid range: 6 - 80 /min';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateRespiration(val, required: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -2918,13 +3394,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: spo2Ctrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.spo2Formatters,
                           decoration: buildDeco('SpO2', '98', '%'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'SpO2 is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 50 || n > 100) return 'Valid range: 50 - 100 %';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateSpo2(val, required: true),
                         ),
                       ),
                     ],
@@ -2936,13 +3408,9 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: sysCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.sysFormatters,
                           decoration: buildDeco('Systolic BP', '120', 'mmHg'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Systolic BP is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 90 || n > 300) return 'Valid range: 90 - 300 mmHg';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateSystolic(val, required: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -2950,15 +3418,13 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                         child: TextFormField(
                           controller: diaCtrl,
                           keyboardType: TextInputType.number,
+                          inputFormatters: VitalsValidator.diaFormatters,
                           decoration: buildDeco('Diastolic BP', '80', 'mmHg'),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Diastolic BP is required';
-                            final n = int.tryParse(val.trim());
-                            if (n == null || n < 50 || n > 180) return 'Valid range: 50 - 180 mmHg';
-                            final sys = int.tryParse(sysCtrl.text.trim());
-                            if (sys != null && n >= sys) return 'Must be < Systolic BP';
-                            return null;
-                          },
+                          validator: (val) => VitalsValidator.validateDiastolic(
+                            val,
+                            systolicText: sysCtrl.text,
+                            required: true,
+                          ),
                         ),
                       ),
                     ],
@@ -3773,7 +4239,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
             children: [
               // Inpatient Medication Administration Record (eMAR)
               IpdMarWidget(
-                admission: widget.admission,
+                admission: _admissionData,
                 prescriptions: _prescriptions,
                 medicationLogs: _medicationLogs,
                 currentNurseName: _staffName,
@@ -4319,8 +4785,79 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
                                   status,
                                   Icons.info_outline,
                                 ),
+
+                                if ((lab['sample_barcode'] ?? '').toString().trim().isNotEmpty) ...[
+                                  _buildLabChip(
+                                    'Barcode',
+                                    lab['sample_barcode'].toString(),
+                                    Icons.qr_code_2,
+                                  ),
+                                  _buildLabChip(
+                                    'Sample',
+                                    '${lab['sample_type'] ?? 'Serum'} (${lab['sample_status'] ?? 'Barcode Generated'})',
+                                    Icons.biotech_outlined,
+                                  ),
+                                ],
                               ],
                             ),
+
+                            if ((lab['sample_barcode'] ?? '').toString().trim().isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      final samplePayload = {
+                                        ...lab,
+                                        'id': lab['lab_request_id'] ?? lab['id'],
+                                        'patient_name': widget.admission['patient_name'] ?? 'Patient',
+                                        'patient_display_id': widget.admission['patient_display_id'] ?? widget.admission['patient_id'] ?? '--',
+                                        'patient_age': widget.admission['age'] ?? widget.admission['patient_age'],
+                                        'patient_gender': widget.admission['gender'] ?? widget.admission['patient_gender'],
+                                        'order_source': 'IPD',
+                                        'ward_type': widget.admission['ward_type'],
+                                        'bed_number': widget.admission['bed_number'],
+                                      };
+                                      printSampleBarcodeLabel(context: context, sample: samplePayload);
+                                    },
+                                    icon: const Icon(Icons.print_outlined, size: 15),
+                                    label: const Text('Print Barcode', style: TextStyle(fontSize: 12)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppTheme.primaryColor,
+                                      side: BorderSide(color: AppTheme.primaryColor.withOpacity(0.45)),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      minimumSize: const Size(0, 32),
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      final samplePayload = {
+                                        ...lab,
+                                        'id': lab['lab_request_id'] ?? lab['id'],
+                                        'patient_name': widget.admission['patient_name'] ?? 'Patient',
+                                        'patient_display_id': widget.admission['patient_display_id'] ?? widget.admission['patient_id'] ?? '--',
+                                        'patient_age': widget.admission['age'] ?? widget.admission['patient_age'],
+                                        'patient_gender': widget.admission['gender'] ?? widget.admission['patient_gender'],
+                                        'order_source': 'IPD',
+                                        'ward_type': widget.admission['ward_type'],
+                                        'bed_number': widget.admission['bed_number'],
+                                      };
+                                      SampleBarcodeLabelDialog.show(context, sample: samplePayload);
+                                    },
+                                    icon: const Icon(Icons.qr_code_scanner, size: 15),
+                                    label: const Text('View Barcode Label', style: TextStyle(fontSize: 12)),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppTheme.textSecondaryColor,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      minimumSize: const Size(0, 32),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
 
                             if (status == 'Completed') ...[
                               const SizedBox(height: 14),
@@ -4431,7 +4968,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   Widget _buildFluidBalanceTab() {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     return IpdFluidBalanceWidget(
-      admission: widget.admission,
+      admission: _admissionData,
       records: _fluidRecords,
       summary: _fluidSummary,
       currentStaffName: _staffName,
@@ -4470,7 +5007,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
     final bool isMobile = MediaQuery.of(context).size.width < 900;
     final latestVitals = _vitalsHistory.isNotEmpty ? _vitalsHistory.first : null;
     return IpdDoctorRoundsSoapWidget(
-      admission: widget.admission,
+      admission: _admissionData,
       rounds: _progressNotes,
       latestVitals: latestVitals,
       fluidSummary: _fluidSummary,
@@ -5064,7 +5601,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
   }
 
   Widget _buildDoctorIcuTab() {
-    if (widget.admission['ward_type'] != 'ICU' && _icuAlerts.isEmpty) {
+    if (_admissionData['ward_type'] != 'ICU' && _icuAlerts.isEmpty) {
       return _buildNonIcuNotice();
     }
 
@@ -5083,7 +5620,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildBedsideMonitor(latestVitals),
-          if (widget.admission['ward_type'] == 'ICU') ...[
+          if (_admissionData['ward_type'] == 'ICU') ...[
             const SizedBox(height: 20),
             _buildSimulationPanel(),
           ],
@@ -5434,16 +5971,16 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
 
   Widget _buildDoctorDischargeTab() {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
-    final isAlreadyDischarged = widget.admission['status'] == 'Discharged' ||
-        (widget.admission['discharge_summary'] != null &&
-            widget.admission['discharge_summary'].toString().isNotEmpty);
+    final isAlreadyDischarged = _admissionData['status'] == 'Discharged' ||
+        (_admissionData['discharge_summary'] != null &&
+            _admissionData['discharge_summary'].toString().isNotEmpty);
 
     return IpdAutomatedDischargeSummaryWidget(
-      admission: widget.admission,
+      admission: _admissionData,
       isMobile: isMobile,
       isAlreadyDischarged: isAlreadyDischarged,
       onFetchDischargeData: () async {
-        return await _ipdController.fetchDischargeSummaryData(widget.admission['id']);
+        return await _ipdController.fetchDischargeSummaryData(_admissionId ?? _admissionData['id']);
       },
       onFinalizeDischarge: ({
         required String finalDiagnosis,
@@ -5453,7 +5990,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         String? followUpDate,
       }) async {
         await _ipdController.dischargePatient(
-          widget.admission['id'],
+          _admissionId ?? _admissionData['id'],
           '',
           finalDiagnosis: finalDiagnosis,
           treatmentSummary: treatmentSummary,
@@ -5898,7 +6435,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
         child: Container(
           constraints: const BoxConstraints(maxWidth: 1300),
           child: IpdMarWidget(
-            admission: widget.admission,
+            admission: _admissionData,
             prescriptions: _prescriptions,
             medicationLogs: _medicationLogs,
             currentNurseName: _staffName,

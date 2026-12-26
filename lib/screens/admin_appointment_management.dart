@@ -331,7 +331,10 @@ class _AdminAppointmentManagementState
   }
 
   List<AppointmentModel> get _filteredAppointments {
-    final list = _appointments.where((a) => a.status.toLowerCase() != 'admitted').toList();
+    final list = _appointments.where((a) {
+      final s = a.status.trim().toLowerCase();
+      return s != 'admitted' && s != 'admission requested';
+    }).toList();
     if (_searchQuery.trim().isEmpty) return list;
     final query = _searchQuery.toLowerCase();
     return list.where((a) {
@@ -506,6 +509,7 @@ class _AdminAppointmentManagementState
       'New Visit',
       'Scheduled',
       'Emergency',
+      'Home Visit',
     ];
 
     // All eligible doctors (active, non-deleted doctors)

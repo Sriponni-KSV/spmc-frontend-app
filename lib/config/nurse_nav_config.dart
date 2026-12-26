@@ -30,6 +30,9 @@ class NurseNavConfig {
   /// Dashboard Overview (Visible)
   static const bool showDashboard = true;
 
+  /// Insurance & TPA Management (Hidden for now)
+  static const bool showInsuranceTpa = false;
+
   /// Patients Directory (Visible)
   static const bool showPatients = true;
 
@@ -51,6 +54,9 @@ class NurseNavConfig {
   /// OT Management (Visible)
   static const bool showOtManagement = true;
 
+  /// Lab Test Barcodes & Sample Collection (Visible)
+  static const bool showLabSampleBarcodes = true;
+
   /// Profile Screen (Visible)
   static const bool showProfile = true;
 
@@ -64,6 +70,13 @@ class NurseNavConfig {
         icon: Icons.dashboard_outlined,
         label: 'Dashboard',
         isVisible: showDashboard,
+      ),
+      const NurseNavItem(
+        index: 9,
+        icon: Icons.home_work_outlined,
+        label: 'Home Visit Care',
+        permissionRequired: 'home_visit_care',
+        isVisible: showHomeVisitCare,
       ),
       const NurseNavItem(
         index: 1,
@@ -108,11 +121,16 @@ class NurseNavConfig {
         isVisible: showOtManagement,
       ),
       const NurseNavItem(
-        index: 9,
-        icon: Icons.home_work_outlined,
-        label: 'Home Visit Care',
-        permissionRequired: 'home_visit_care',
-        isVisible: showHomeVisitCare,
+        index: 11,
+        icon: Icons.qr_code_scanner_outlined,
+        label: 'Lab Samples',
+        isVisible: showLabSampleBarcodes,
+      ),
+      const NurseNavItem(
+        index: 12,
+        icon: Icons.verified_user_outlined,
+        label: 'Insurance & TPA',
+        isVisible: showInsuranceTpa,
       ),
       const NurseNavItem(
         index: 4,
@@ -124,6 +142,10 @@ class NurseNavConfig {
 
     return allItems.where((item) {
       if (!item.isVisible) return false;
+      // Hide Dashboard & hospital-only tabs for Home Care Nurse — they land directly on Home Visit Care
+      if (user?.role == 'Home Care Nurse') {
+        return item.index == 9 || item.index == 1 || item.index == 4;
+      }
       if (user?.role == 'Super Admin') return true;
       if (item.permissionRequired != null) {
         if (item.permissionRequired == 'ot_nursing_consumables') {
@@ -138,5 +160,11 @@ class NurseNavConfig {
       }
       return true;
     }).toList();
+  }
+
+  /// Returns the initial tab index after login for the given nurse user.
+  static int getInitialTabIndex(UserModel? user) {
+    if (user?.role == 'Home Care Nurse') return 9; // Home Visit Care
+    return 0; // Dashboard
   }
 }

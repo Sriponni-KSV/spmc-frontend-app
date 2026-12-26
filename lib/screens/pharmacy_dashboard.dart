@@ -11,20 +11,28 @@ import '../widgets/user_profile_dialog.dart';
 import 'pharmacy_management_view.dart';
 import 'inventory_management_view.dart';
 import 'billing_management_view.dart';
+import 'pharmacy_rewards_unified_view.dart';
 import '../widgets/access_denied_widget.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/app_top_bar_actions.dart';
+import '../widgets/notifications_dialog.dart';
+import 'my_attendance_view.dart';
 
 class PharmacyDashboardScreen extends StatefulWidget {
   final int initialIndex;
   const PharmacyDashboardScreen({super.key, this.initialIndex = 0});
 
   @override
-  State<PharmacyDashboardScreen> createState() => _PharmacyDashboardScreenState();
+  State<PharmacyDashboardScreen> createState() =>
+      _PharmacyDashboardScreenState();
 }
 
 class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
   int _selectedIndex = 0;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final List<int> _tabHistory = [];
+  bool _isRestoringHistory = false;
+  bool _isNavigatingBack = false;
 
   @override
   void initState() {
@@ -37,6 +45,14 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialIndex != oldWidget.initialIndex) {
       setState(() {
+        if (!_isRestoringHistory) {
+          if (_tabHistory.isEmpty ||
+              _tabHistory.last != oldWidget.initialIndex) {
+            _tabHistory.add(oldWidget.initialIndex);
+            if (_tabHistory.length > 15) _tabHistory.removeAt(0);
+          }
+        }
+        _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
       });
     }
@@ -57,8 +73,42 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
       case 3:
         context.go(AppRoutes.pharmacyBilling);
         break;
+      case 4:
+        context.go(AppRoutes.pharmacyAttendance);
+        break;
+      case 5:
+        context.go(AppRoutes.pharmacyLoyalty);
+        break;
       default:
         context.go(AppRoutes.pharmacyDashboard);
+    }
+  }
+
+  void _handlePharmacyBack() {
+    if (_isNavigatingBack || !mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    _isNavigatingBack = true;
+    try {
+      if (Navigator.maybeOf(context)?.canPop() ?? false) {
+        Navigator.of(context).pop();
+        return;
+      }
+      if (_tabHistory.isNotEmpty) {
+        final prev = _tabHistory.removeLast();
+        _isRestoringHistory = true;
+        _changePage(prev);
+        return;
+      }
+      if (_selectedIndex != 0) {
+        _changePage(0);
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isNavigatingBack = false;
+      });
     }
   }
 
@@ -66,22 +116,32 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
   Widget build(BuildContext context) {
     final bool isMobile = MediaQuery.of(context).size.width < 900;
 
-    return Scaffold(
-      backgroundColor: AppTheme.getBackgroundColor(context),
-      drawer: isMobile ? Drawer(child: _buildSidebar(context, isMobile: true)) : null,
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (!isMobile) _buildSidebar(context, isMobile: false),
-            Expanded(
-              child: Column(
-                children: [
-                  _buildHeader(context, isMobile),
-                  Expanded(child: _buildMainContent(isMobile)),
-                ],
+    return PopScope(
+      canPop: _selectedIndex == 0,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        _handlePharmacyBack();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: AppTheme.getBackgroundColor(context),
+        drawer: isMobile
+            ? Drawer(child: _buildSidebar(context, isMobile: true))
+            : null,
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (!isMobile) _buildSidebar(context, isMobile: false),
+              Expanded(
+                child: Column(
+                  children: [
+                    _buildHeader(context, isMobile),
+                    Expanded(child: _buildMainContent(isMobile)),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -94,7 +154,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
       valueListenable: SidebarState.isCollapsed,
       builder: (context, isSidebarCollapsed, _) {
         final effectiveCollapsed = isMobile ? false : isSidebarCollapsed;
-        final width = isMobile ? double.infinity : (effectiveCollapsed ? 76.0 : 275.0);
+        final width = isMobile
+            ? double.infinity
+            : (effectiveCollapsed ? 76.0 : 275.0);
 
         return Consumer<AuthProvider>(
           builder: (context, auth, _) {
@@ -106,12 +168,16 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
               margin: isMobile
                   ? EdgeInsets.zero
                   : (effectiveCollapsed
-                      ? const EdgeInsets.fromLTRB(10, 16, 6, 16)
-                      : const EdgeInsets.fromLTRB(16, 16, 8, 16)),
+                        ? const EdgeInsets.fromLTRB(10, 16, 6, 16)
+                        : const EdgeInsets.fromLTRB(16, 16, 8, 16)),
               decoration: BoxDecoration(
                 color: AppTheme.getCardColor(context),
-                borderRadius: isMobile ? BorderRadius.zero : BorderRadius.circular(20),
-                border: isMobile ? null : Border.all(color: AppTheme.getBorderColor(context)),
+                borderRadius: isMobile
+                    ? BorderRadius.zero
+                    : BorderRadius.circular(20),
+                border: isMobile
+                    ? null
+                    : Border.all(color: AppTheme.getBorderColor(context)),
                 boxShadow: isDark || isMobile
                     ? []
                     : [
@@ -125,7 +191,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
               child: ClipRect(
                 child: LayoutBuilder(
                   builder: (context, sidebarBox) {
-                    final showCollapsed = effectiveCollapsed || (!isMobile && sidebarBox.maxWidth < 210);
+                    final showCollapsed =
+                        effectiveCollapsed ||
+                        (!isMobile && sidebarBox.maxWidth < 210);
 
                     return Column(
                       children: [
@@ -139,7 +207,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                           decoration: BoxDecoration(
                             border: Border(
                               bottom: BorderSide(
-                                color: AppTheme.getBorderColor(context).withOpacity(0.6),
+                                color: AppTheme.getBorderColor(
+                                  context,
+                                ).withOpacity(0.6),
                                 width: 1,
                               ),
                             ),
@@ -150,7 +220,8 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                                     message: 'Expand Sidebar',
                                     preferBelow: false,
                                     child: InkWell(
-                                      onTap: () => SidebarState.setCollapsed(false),
+                                      onTap: () =>
+                                          SidebarState.setCollapsed(false),
                                       borderRadius: BorderRadius.circular(10),
                                       child: Padding(
                                         padding: const EdgeInsets.all(4.0),
@@ -158,11 +229,12 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                                           'assets/image/sriPonniLogo.png',
                                           width: 34,
                                           height: 34,
-                                          errorBuilder: (_, __, ___) => const Icon(
-                                            Icons.local_hospital_rounded,
-                                            color: AppTheme.primaryColor,
-                                            size: 28,
-                                          ),
+                                          errorBuilder: (_, __, ___) =>
+                                              const Icon(
+                                                Icons.local_hospital_rounded,
+                                                color: AppTheme.primaryColor,
+                                                size: 28,
+                                              ),
                                         ),
                                       ),
                                     ),
@@ -182,15 +254,21 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                                     ),
                                     if (!isMobile)
                                       IconButton(
-                                        onPressed: () => SidebarState.setCollapsed(true),
+                                        onPressed: () =>
+                                            SidebarState.setCollapsed(true),
                                         tooltip: 'Collapse Sidebar',
                                         icon: Icon(
                                           Icons.chevron_left_rounded,
-                                          color: AppTheme.getTextSecondaryColor(context),
+                                          color: AppTheme.getTextSecondaryColor(
+                                            context,
+                                          ),
                                           size: 20,
                                         ),
                                         visualDensity: VisualDensity.compact,
-                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
                                         padding: EdgeInsets.zero,
                                       ),
                                   ],
@@ -206,13 +284,60 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                               vertical: 10,
                             ),
                             children: [
-                              if (user?.hasPermission('pharmacy_dispensing') ?? false)
-                                _buildSidebarItem(0, Icons.local_pharmacy_outlined, context.tr('pharmacy', fallback: 'Pharmacy Management'), isMobile: isMobile, isCollapsed: showCollapsed),
-                              if (user?.hasPermission('pharmacy_inventory') ?? false)
-                                _buildSidebarItem(1, Icons.inventory_2_outlined, context.tr('inventory', fallback: 'Inventory Management'), isMobile: isMobile, isCollapsed: showCollapsed),
-                              if (user?.hasPermission('pharmacy_billing') ?? false)
-                                _buildSidebarItem(3, Icons.receipt_long_outlined, context.tr('billing', fallback: 'Pharmacy Billing'), isMobile: isMobile, isCollapsed: showCollapsed),
-                              _buildSidebarItem(2, Icons.person_outline, context.tr('profile', fallback: 'My Profile'), isMobile: isMobile, isCollapsed: showCollapsed),
+                              if (user?.hasPermission('pharmacy_dispensing') ??
+                                  false)
+                                _buildSidebarItem(
+                                  0,
+                                  Icons.local_pharmacy_outlined,
+                                  context.tr(
+                                    'pharmacy',
+                                    fallback: 'Pharmacy Management',
+                                  ),
+                                  isMobile: isMobile,
+                                  isCollapsed: showCollapsed,
+                                ),
+                              if (user?.hasPermission('pharmacy_inventory') ??
+                                  false)
+                                _buildSidebarItem(
+                                  1,
+                                  Icons.inventory_2_outlined,
+                                  context.tr(
+                                    'inventory',
+                                    fallback: 'Inventory Management',
+                                  ),
+                                  isMobile: isMobile,
+                                  isCollapsed: showCollapsed,
+                                ),
+                              if (user?.hasPermission('pharmacy_billing') ??
+                                  false)
+                                _buildSidebarItem(
+                                  3,
+                                  Icons.receipt_long_outlined,
+                                  context.tr(
+                                    'billing',
+                                    fallback: 'Pharmacy Billing',
+                                  ),
+                                  isMobile: isMobile,
+                                  isCollapsed: showCollapsed,
+                                ),
+                              if ((user?.hasPermission('pharmacy_dispensing') ??
+                                      false) ||
+                                  (user?.hasPermission('pharmacy_billing') ??
+                                      false))
+                                _buildSidebarItem(
+                                  5,
+                                  Icons.loyalty_outlined,
+                                  'Membership & Rewards',
+                                  isMobile: isMobile,
+                                  isCollapsed: showCollapsed,
+                                ),
+                              _buildSidebarItem(
+                                2,
+                                Icons.person_outline,
+                                context.tr('profile', fallback: 'My Profile'),
+                                isMobile: isMobile,
+                                isCollapsed: showCollapsed,
+                              ),
                             ],
                           ),
                         ),
@@ -224,16 +349,22 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                             decoration: BoxDecoration(
                               border: Border(
                                 top: BorderSide(
-                                  color: AppTheme.getBorderColor(context).withOpacity(0.6),
+                                  color: AppTheme.getBorderColor(
+                                    context,
+                                  ).withOpacity(0.6),
                                 ),
                               ),
                             ),
                             child: Center(
                               child: IconButton(
-                                onPressed: () => SidebarState.setCollapsed(false),
+                                onPressed: () =>
+                                    SidebarState.setCollapsed(false),
                                 tooltip: 'Expand Sidebar',
                                 visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
                                 icon: const Icon(
                                   Icons.chevron_right_rounded,
                                   color: AppTheme.primaryColor,
@@ -246,7 +377,10 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                         Container(
                           decoration: BoxDecoration(
                             border: Border(
-                              top: BorderSide(color: AppTheme.getBorderColor(context), width: 1),
+                              top: BorderSide(
+                                color: AppTheme.getBorderColor(context),
+                                width: 1,
+                              ),
                             ),
                           ),
                           padding: EdgeInsets.symmetric(
@@ -256,20 +390,83 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                           child: user == null
                               ? const SizedBox.shrink()
                               : showCollapsed
-                                  ? Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Tooltip(
-                                          message: '${user.fullname} (${context.translateRole(user.role)})',
-                                          preferBelow: false,
-                                          child: InkWell(
-                                            onTap: () => UserProfileDialog.show(context, user),
-                                            borderRadius: BorderRadius.circular(18),
-                                            child: CircleAvatar(
-                                              backgroundColor: AppTheme.primaryColor,
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Tooltip(
+                                      message:
+                                          '${user.fullname} (${context.translateRole(user.role)})',
+                                      preferBelow: false,
+                                      child: InkWell(
+                                        onTap: () => UserProfileDialog.show(
+                                          context,
+                                          user,
+                                        ),
+                                        borderRadius: BorderRadius.circular(18),
+                                        child: CircleAvatar(
+                                          backgroundColor:
+                                              AppTheme.primaryColor,
+                                          radius: 18,
+                                          child: Text(
+                                            user.fullname.isNotEmpty
+                                                ? user.fullname[0].toUpperCase()
+                                                : '?',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Tooltip(
+                                      message: 'Logout',
+                                      preferBelow: false,
+                                      child: IconButton(
+                                        icon: Icon(
+                                          Icons.logout,
+                                          size: 18,
+                                          color: AppTheme.getTextSecondaryColor(
+                                            context,
+                                          ),
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
+                                        padding: EdgeInsets.zero,
+                                        onPressed: () =>
+                                            LogoutHelper.showLogoutConfirmation(
+                                              context,
+                                              auth,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(
+                                      child: InkWell(
+                                        onTap: () => UserProfileDialog.show(
+                                          context,
+                                          user,
+                                        ),
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Row(
+                                          children: [
+                                            CircleAvatar(
+                                              backgroundColor:
+                                                  AppTheme.primaryColor,
                                               radius: 18,
                                               child: Text(
-                                                user.fullname.isNotEmpty ? user.fullname[0].toUpperCase() : '?',
+                                                user.fullname.isNotEmpty
+                                                    ? user.fullname[0]
+                                                          .toUpperCase()
+                                                    : '?',
                                                 style: const TextStyle(
                                                   color: Colors.white,
                                                   fontWeight: FontWeight.bold,
@@ -277,91 +474,63 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Tooltip(
-                                          message: 'Logout',
-                                          preferBelow: false,
-                                          child: IconButton(
-                                            icon: Icon(
-                                              Icons.logout,
-                                              size: 18,
-                                              color: AppTheme.getTextSecondaryColor(context),
-                                            ),
-                                            visualDensity: VisualDensity.compact,
-                                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                            padding: EdgeInsets.zero,
-                                            onPressed: () => LogoutHelper.showLogoutConfirmation(
-                                              context,
-                                              auth,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : Row(
-                                      children: [
-                                        Expanded(
-                                          child: InkWell(
-                                            onTap: () => UserProfileDialog.show(context, user),
-                                            borderRadius: BorderRadius.circular(8),
-                                            child: Row(
-                                              children: [
-                                                CircleAvatar(
-                                                  backgroundColor: AppTheme.primaryColor,
-                                                  radius: 18,
-                                                  child: Text(
-                                                    user.fullname.isNotEmpty ? user.fullname[0].toUpperCase() : '?',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 14,
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    user.fullname,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 13,
+                                                      color:
+                                                          AppTheme.getTextPrimaryColor(
+                                                            context,
+                                                          ),
+                                                    ),
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  Text(
+                                                    context.translateRole(
+                                                      user.role,
+                                                    ),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color:
+                                                          AppTheme.getTextSecondaryColor(
+                                                            context,
+                                                          ),
+                                                      fontWeight:
+                                                          FontWeight.w600,
                                                     ),
                                                   ),
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        user.fullname,
-                                                        style: TextStyle(
-                                                          fontWeight: FontWeight.w600,
-                                                          fontSize: 13,
-                                                          color: AppTheme.getTextPrimaryColor(context),
-                                                        ),
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
-                                                      Text(
-                                                        context.translateRole(user.role),
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          color: AppTheme.getTextSecondaryColor(context),
-                                                          fontWeight: FontWeight.w600,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
-                                          ),
+                                          ],
                                         ),
-                                        IconButton(
-                                          icon: Icon(
-                                            Icons.logout,
-                                            size: 18,
-                                            color: AppTheme.getTextSecondaryColor(context),
-                                          ),
-                                          onPressed: () => LogoutHelper.showLogoutConfirmation(
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: Icon(
+                                        Icons.logout,
+                                        size: 18,
+                                        color: AppTheme.getTextSecondaryColor(
+                                          context,
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          LogoutHelper.showLogoutConfirmation(
                                             context,
                                             auth,
                                           ),
-                                        ),
-                                      ],
                                     ),
+                                  ],
+                                ),
                         ),
                       ],
                     );
@@ -375,7 +544,13 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
     );
   }
 
-  Widget _buildSidebarItem(int index, IconData icon, String label, {bool isMobile = false, bool isCollapsed = false}) {
+  Widget _buildSidebarItem(
+    int index,
+    IconData icon,
+    String label, {
+    bool isMobile = false,
+    bool isCollapsed = false,
+  }) {
     bool isSelected = _selectedIndex == index;
     return Tooltip(
       message: label,
@@ -386,11 +561,7 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
         color: const Color(0xFF1E293B),
         borderRadius: BorderRadius.circular(8),
         boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
+          BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2)),
         ],
       ),
       textStyle: const TextStyle(
@@ -419,7 +590,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
               ? Center(
                   child: Icon(
                     icon,
-                    color: isSelected ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                    color: isSelected
+                        ? Colors.white
+                        : AppTheme.getTextSecondaryColor(context),
                     size: 20,
                   ),
                 )
@@ -427,7 +600,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                   children: [
                     Icon(
                       icon,
-                      color: isSelected ? Colors.white : AppTheme.getTextSecondaryColor(context),
+                      color: isSelected
+                          ? Colors.white
+                          : AppTheme.getTextSecondaryColor(context),
                       size: 20,
                     ),
                     const SizedBox(width: 12),
@@ -435,7 +610,9 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                       child: Text(
                         label,
                         style: TextStyle(
-                          color: isSelected ? Colors.white : AppTheme.getTextPrimaryColor(context),
+                          color: isSelected
+                              ? Colors.white
+                              : AppTheme.getTextPrimaryColor(context),
                           fontWeight: FontWeight.bold,
                           fontSize: 13.5,
                         ),
@@ -451,9 +628,7 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
 
   Widget _buildHeader(BuildContext context, bool isMobile) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.transparent,
-      ),
+      decoration: const BoxDecoration(color: Colors.transparent),
       padding: EdgeInsets.only(
         left: isMobile ? 16 : 24,
         right: isMobile ? 16 : 24,
@@ -488,7 +663,10 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
             decoration: BoxDecoration(
               color: AppTheme.getCardColor(context),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppTheme.getBorderColor(context), width: 1.2),
+              border: Border.all(
+                color: AppTheme.getBorderColor(context),
+                width: 1.2,
+              ),
             ),
             child: const Text(
               'SPMC Pharmacy Portal',
@@ -501,43 +679,11 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
           ),
         ),
 
-        const SizedBox(width: 16),
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              Icons.notifications_none_outlined,
-              color: AppTheme.getTextPrimaryColor(context),
-              size: 22,
-            ),
-            Positioned(
-              right: -2,
-              top: -2,
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE53E3E),
-                  shape: BoxShape.circle,
-                ),
-                constraints: const BoxConstraints(
-                  minWidth: 14,
-                  minHeight: 14,
-                ),
-                child: const Text(
-                  '3',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(width: 12),
+        const NotificationBellButton(
+          subtitle: 'Prescriptions, stock alerts & pharmacy updates',
         ),
-
-        const SizedBox(width: 16),
+        const SizedBox(width: 8),
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),
@@ -564,6 +710,14 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
       case 3:
         if (user?.hasPermission('pharmacy_billing') ?? false) {
           return const BillingManagementView();
+        }
+        return const AccessDeniedWidget();
+      case 4:
+        return MyAttendanceView(isMobile: isMobile);
+      case 5:
+        if ((user?.hasPermission('pharmacy_dispensing') ?? false) ||
+            (user?.hasPermission('pharmacy_billing') ?? false)) {
+          return PharmacyRewardsUnifiedView(isMobile: isMobile);
         }
         return const AccessDeniedWidget();
       default:
@@ -595,34 +749,73 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
                       backgroundColor: AppTheme.primaryColor.withOpacity(0.1),
                       radius: 40,
                       child: Text(
-                        user?.fullname.isNotEmpty == true ? user!.fullname[0].toUpperCase() : 'P',
-                        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
+                        user?.fullname.isNotEmpty == true
+                            ? user!.fullname[0].toUpperCase()
+                            : 'P',
+                        style: const TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 24),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.fullname ?? 'Pharmacist',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          user?.role ?? 'Pharmacist',
-                          style: const TextStyle(fontSize: 14, color: AppTheme.logoRed, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.fullname ?? 'Pharmacist',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            user?.role ?? 'Pharmacist',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: AppTheme.logoRed,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (MediaQuery.sizeOf(context).width >= 750) ...[
+                      const SizedBox(width: 12),
+                      const ProfilePunchActionsBar(),
+                    ],
                   ],
                 ),
+                if (MediaQuery.sizeOf(context).width < 750) ...[
+                  const SizedBox(height: 16),
+                  const ProfilePunchActionsBar(),
+                ],
                 const SizedBox(height: 32),
                 const Divider(),
                 const SizedBox(height: 24),
-                _buildProfileRow('Staff Unique ID', user?.staffUniqueId ?? '-', Icons.badge_outlined),
-                _buildProfileRow('Email Address', user?.email ?? '-', Icons.alternate_email),
-                _buildProfileRow('Mobile Number', user?.mobile ?? '-', Icons.phone_android_outlined),
-                _buildProfileRow('Status', user?.status ?? '-', Icons.check_circle_outline),
+                _buildProfileRow(
+                  'Staff Unique ID',
+                  user?.staffUniqueId ?? '-',
+                  Icons.badge_outlined,
+                ),
+                _buildProfileRow(
+                  'Email Address',
+                  user?.email ?? '-',
+                  Icons.alternate_email,
+                ),
+                _buildProfileRow(
+                  'Mobile Number',
+                  user?.mobile ?? '-',
+                  Icons.phone_android_outlined,
+                ),
+                _buildProfileRow(
+                  'Status',
+                  user?.status ?? '-',
+                  Icons.check_circle_outline,
+                ),
               ],
             ),
           ),
@@ -641,9 +834,22 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w600)),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.textSecondaryColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ],
           ),
         ],

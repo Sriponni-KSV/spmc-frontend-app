@@ -6,6 +6,7 @@ import '../utils/app_theme.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/custom_dropdown_search.dart';
 import '../controllers/ipd_controller.dart';
+import '../services/bed_sync_service.dart';
 import '../widgets/interactive_ward_bed_grid.dart';
 
 class IpdBedsCatalogView extends StatefulWidget {
@@ -38,13 +39,25 @@ class _IpdBedsCatalogViewState extends State<IpdBedsCatalogView> {
   @override
   void initState() {
     super.initState();
+    BedSyncService.instance.acquire();
+    BedSyncService.instance.bedsNotifier.addListener(_onLiveBedsChanged);
     _loadBeds();
   }
 
   @override
   void dispose() {
+    BedSyncService.instance.bedsNotifier.removeListener(_onLiveBedsChanged);
+    BedSyncService.instance.release();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onLiveBedsChanged() {
+    if (!mounted) return;
+    final live = BedSyncService.instance.beds;
+    if (live.isNotEmpty) {
+      setState(() => _beds = live);
+    }
   }
 
   Future<void> _loadBeds({bool showFeedback = false}) async {
@@ -112,7 +125,7 @@ class _IpdBedsCatalogViewState extends State<IpdBedsCatalogView> {
   }
 
   List<String> get _availableWards {
-    final Set<String> wards = {'General', 'Semi-Private', 'Private', 'ICU'};
+    final Set<String> wards = {'General', 'Semi-Private', 'Private', 'ICU', 'Recovery Room'};
     for (final b in _beds) {
       final w = (b['ward_type'] ?? '').toString();
       if (w.isNotEmpty) wards.add(w);

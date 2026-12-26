@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../utils/app_theme.dart';
 import '../utils/receipt_printer.dart';
+import '../utils/modal_history_helper.dart';
 import '../controllers/billing_controller.dart';
+import '../controllers/loyalty_coins_controller.dart';
 
 /// Professional, reusable dialog for displaying an official itemized hospital receipt
 /// with hospital branding & logo, detailed clinical demographics, itemized particulars,
@@ -53,11 +55,22 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
   final TextEditingController _collectRefCtrl = TextEditingController();
   final TextEditingController _discountPercentCtrl = TextEditingController(text: '0');
   bool _isSubmittingPayment = false;
+  bool _applyCashback = false;
+  int _availableCoins = 0;
+  double _availableCashbackRupees = 0.0;
+  int _coinsPerRupee = 10;
+  double _maxRedemptionPct = 50.0;
+  int? _loadedWalletPatientId;
 
   @override
   void initState() {
     super.initState();
     _loadInvoice();
+  }
+
+  void _closeDialog() {
+    ModalHistoryHelper.skipNextHistoryBack();
+    Navigator.of(context).pop();
   }
 
   @override
@@ -94,7 +107,24 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
           final double totalAmountVal = double.tryParse((inv['total_amount'] ?? 0.0).toString()) ?? 0.0;
           final double initialPercent = totalAmountVal > 0 ? (initialDiscount / totalAmountVal) * 100.0 : 0.0;
           _discountPercentCtrl.text = initialPercent.toStringAsFixed(0);
+          _applyCashback = false;
         });
+
+        final inv = _invoiceData?['invoice'] ?? {};
+        final int ptId = int.tryParse((inv['patient_id'] ?? '').toString()) ?? 0;
+        if ((inv['admission_type'] ?? '') == 'Pharmacy' && ptId > 0 && _loadedWalletPatientId != ptId) {
+          _loadedWalletPatientId = ptId;
+          LoyaltyCoinsController().fetchWallet(ptId).then((w) {
+            if (mounted) {
+              setState(() {
+                _availableCoins = int.tryParse((w['coin_balance'] ?? 0).toString()) ?? 0;
+                _availableCashbackRupees = double.tryParse((w['rupee_value'] ?? 0).toString()) ?? 0.0;
+                _coinsPerRupee = int.tryParse((w['coins_per_rupee'] ?? 10).toString()) ?? 10;
+                _maxRedemptionPct = double.tryParse((w['max_redemption_percentage'] ?? 50).toString()) ?? 50.0;
+              });
+            }
+          }).catchError((_) {});
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -108,16 +138,20 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
 
   Future<void> _submitPayment(int invoiceId, Map<String, dynamic> inv) async {
     final double amt = double.tryParse(_collectAmtCtrl.text.trim()) ?? 0;
-    if (amt <= 0) {
+    final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
+    final double total = double.tryParse(inv['total_amount']?.toString() ?? '0') ?? 0.0;
+    final double paid = double.tryParse(inv['paid_amount']?.toString() ?? '0') ?? 0.0;
+    final double discAmt = total * (pct / 100.0);
+    final double remainingBeforeCb = (total - discAmt - paid).clamp(0.0, double.infinity);
+    final double cashbackDisc = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+    final int coinsToRedeem = _applyCashback ? (cashbackDisc * _coinsPerRupee).floor() : 0;
+
+    if (amt <= 0 && !(_applyCashback && cashbackDisc >= remainingBeforeCb && remainingBeforeCb > 0)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a valid payment amount greater than zero.')),
       );
       return;
     }
-
-    final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
-    final double total = double.tryParse(inv['total_amount']?.toString() ?? '0') ?? 0.0;
-    final double discAmt = total * (pct / 100.0);
 
     setState(() => _isSubmittingPayment = true);
 
@@ -127,7 +161,8 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         amount: amt,
         paymentMode: _payMode,
         transactionReference: _collectRefCtrl.text.trim(),
-        discount: discAmt,
+        discount: discAmt + cashbackDisc,
+        coinsToRedeem: _applyCashback && coinsToRedeem > 0 ? coinsToRedeem : null,
       );
 
       if (mounted) {
@@ -146,6 +181,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         });
 
         widget.onPaymentSuccess?.call();
+        _loadedWalletPatientId = null;
         await _loadInvoice();
       }
     } catch (e) {
@@ -202,7 +238,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.close, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeDialog,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             tooltip: 'Close',
@@ -554,21 +590,14 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 30,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.tag, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 2),
-                              Text(
-                                '#',
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11),
-                              ),
-                            ],
+                          width: 24,
+                          child: Text(
+                            '#',
+                            style: AppTheme.tableHeadingTextStyle(context, fontSize: 11),
                           ),
                         ),
                         Expanded(
-                          flex: 5,
+                          flex: 4,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -585,19 +614,14 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                           ),
                         ),
                         Expanded(
-                          flex: 1,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.format_list_numbered, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Qty',
-                                textAlign: TextAlign.center,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.center),
-                              ),
-                            ],
+                          flex: 2,
+                          child: Center(
+                            child: Text(
+                              'Qty',
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.center),
+                            ),
                           ),
                         ),
                         Expanded(
@@ -606,12 +630,15 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(Icons.currency_rupee, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
+                              Icon(Icons.currency_rupee, size: 11, color: AppTheme.getTableHeadingIconColor(context)),
                               const SizedBox(width: 2),
-                              Text(
-                                'Rate',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                              Flexible(
+                                child: Text(
+                                  'Rate',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                                ),
                               ),
                             ],
                           ),
@@ -622,12 +649,15 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              Icon(Icons.payments_outlined, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Subtotal',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                              Icon(Icons.payments_outlined, size: 11, color: AppTheme.getTableHeadingIconColor(context)),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  'Subtotal',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.tableHeadingTextStyle(context, fontSize: 11, textAlign: TextAlign.right),
+                                ),
                               ),
                             ],
                           ),
@@ -662,16 +692,16 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                         ),
                         child: Row(
                           children: [
-                            SizedBox(width: 30, child: Text('${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
+                            SizedBox(width: 24, child: Text('${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
                             Expanded(
-                              flex: 5,
+                              flex: 4,
                               child: Text(
                                 itemName,
                                 style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
                               ),
                             ),
                             Expanded(
-                              flex: 1,
+                              flex: 2,
                               child: Text(
                                 '$qty',
                                 textAlign: TextAlign.center,
@@ -871,6 +901,65 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    if ((inv['admission_type'] ?? '') == 'Pharmacy') ...[
+                      Builder(
+                        builder: (_) {
+                          final double pct = double.tryParse(_discountPercentCtrl.text) ?? 0.0;
+                          final double discAmt = totalAmount * (pct / 100.0);
+                          final double remainingBeforeCb = (totalAmount - discAmt - paidAmount).clamp(0.0, double.infinity);
+                          final double cashbackDisc = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+                          final int coinsToRedeem = _applyCashback ? (cashbackDisc * _coinsPerRupee).floor() : 0;
+                          final double finalCollect = (remainingBeforeCb - cashbackDisc).clamp(0.0, double.infinity);
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _availableCashbackRupees > 0 ? Colors.green.shade50 : Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _availableCashbackRupees > 0 ? Colors.green.shade200 : Colors.grey.shade300,
+                              ),
+                            ),
+                            child: CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              activeColor: Colors.green.shade700,
+                              value: _applyCashback,
+                              onChanged: _availableCashbackRupees > 0
+                                  ? (val) {
+                                      setState(() {
+                                        _applyCashback = val ?? false;
+                                        final double nextCb = _applyCashback ? _availableCashbackRupees.clamp(0.0, remainingBeforeCb) : 0.0;
+                                        final double nextCollect = (remainingBeforeCb - nextCb).clamp(0.0, double.infinity);
+                                        _collectAmtCtrl.text = nextCollect.toStringAsFixed(0);
+                                      });
+                                    }
+                                  : null,
+                              title: Text(
+                                'Apply Cashback (Available: $_availableCoins Coins = ₹${_availableCashbackRupees.toStringAsFixed(2)})',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: _availableCashbackRupees > 0 ? Colors.green.shade900 : Colors.grey.shade700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                _availableCashbackRupees <= 0
+                                    ? 'No reward coins available for this patient (10 Coins = ₹1).'
+                                    : (_applyCashback
+                                        ? 'Cashback Discount: -₹${cashbackDisc.toStringAsFixed(2)} ($coinsToRedeem Coins) • Amount to Collect: ₹${finalCollect.toStringAsFixed(2)}'
+                                        : 'Skip cashback to collect full balance (₹${remainingBeforeCb.toStringAsFixed(2)})'),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: _availableCashbackRupees > 0 ? Colors.green.shade800 : Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     _buildLabel('Payment Mode'),
                     Wrap(
                       spacing: 6,
@@ -997,7 +1086,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
     if (_isLoading || _errorMessage != null || _invoiceData == null) {
       return [
         OutlinedButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _closeDialog,
           child: const Text('Close'),
         ),
       ];
@@ -1021,7 +1110,7 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
         runSpacing: 8,
         children: [
           OutlinedButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeDialog,
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF64748B),
               side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),

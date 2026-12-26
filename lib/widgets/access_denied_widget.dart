@@ -13,52 +13,73 @@ class AccessDeniedWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isMobile = MediaQuery.of(context).size.width < 600;
+
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppTheme.alertBgColor,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.lock_person_outlined,
-                size: 64,
-                color: AppTheme.alertTextColor,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              "Access Restricted",
-              style: AppTheme.lightTheme.textTheme.displayLarge?.copyWith(
-                fontSize: 24,
-                color: AppTheme.alertTextColor,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: AppTheme.lightTheme.textTheme.bodyMedium?.copyWith(
-                color: AppTheme.textSecondaryColor,
-              ),
-            ),
-            const SizedBox(height: 32),
-            if (onBack != null)
-              ElevatedButton.icon(
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back),
-                label: const Text("Go Back"),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 20.0 : 32.0,
+          vertical: 24.0,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  padding: EdgeInsets.all(isMobile ? 16 : 20),
+                  decoration: BoxDecoration(
+                    color: AppTheme.alertBgColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.lock_person_outlined,
+                    size: isMobile ? 48 : 64,
+                    color: AppTheme.alertTextColor,
+                  ),
                 ),
-              ),
-          ],
+                SizedBox(height: isMobile ? 18 : 24),
+                Text(
+                  "Access Restricted",
+                  textAlign: TextAlign.center,
+                  softWrap: true,
+                  style: AppTheme.lightTheme.textTheme.displayLarge?.copyWith(
+                    fontSize: isMobile ? 20 : 24,
+                    color: AppTheme.alertTextColor,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  softWrap: true,
+                  style: AppTheme.lightTheme.textTheme.bodyMedium?.copyWith(
+                    fontSize: isMobile ? 13.5 : 14,
+                    height: 1.5,
+                    color: AppTheme.textSecondaryColor,
+                  ),
+                ),
+                SizedBox(height: isMobile ? 24 : 32),
+                if (onBack != null)
+                  ElevatedButton.icon(
+                    onPressed: onBack,
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text("Go Back"),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

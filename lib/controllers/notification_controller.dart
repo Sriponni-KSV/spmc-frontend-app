@@ -41,4 +41,34 @@ class NotificationController {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
   }
+
+  /// Mark all notifications as read for the current logged-in user
+  Future<void> markAllAsRead() async {
+    try {
+      final url = '$baseUrl/notifications/read-all';
+      final response = await ApiService.put(url, {});
+      final body = ApiService.decodeJsonResponse(response);
+
+      if (response.statusCode != 200 || body['success'] != true) {
+        throw Exception(body['message'] ?? 'Failed to update notifications');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Clear all notifications for the current logged-in user
+  Future<void> clearAllNotifications() async {
+    try {
+      final url = '$baseUrl/notifications';
+      final response = await ApiService.delete(url);
+      final body = ApiService.decodeJsonResponse(response);
+
+      if (response.statusCode != 200 || body['success'] != true) {
+        throw Exception(body['message'] ?? 'Failed to clear notifications');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
 }

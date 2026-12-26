@@ -16,7 +16,31 @@ import '../services/live_speech_service.dart';
 
 class OtDictationDashboardView extends StatefulWidget {
   final bool isMobile;
-  const OtDictationDashboardView({Key? key, required this.isMobile}) : super(key: key);
+  final OtCase? initialCase;
+  final VoidCallback? onBackToWorkflow;
+  final void Function(
+    OtCase updatedCase, {
+    String? procedureDetails,
+    String? surgicalFindings,
+    String? complications,
+    String? operationSummary,
+    String? outcome,
+    String? postOpInstructions,
+    String? anesthesiaNotes,
+    String? anesthesiaType,
+    String? bp,
+    int? pulse,
+    double? temp,
+    int? spo2,
+  })? onCaseUpdated;
+
+  const OtDictationDashboardView({
+    Key? key,
+    required this.isMobile,
+    this.initialCase,
+    this.onBackToWorkflow,
+    this.onCaseUpdated,
+  }) : super(key: key);
 
   @override
   State<OtDictationDashboardView> createState() => _OtDictationDashboardViewState();
@@ -45,12 +69,15 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
   bool _isLoadingCases = false;
   bool _isSaving = false;
 
-  bool get _isCaseCompleted => _selectedCase?.status == 'Surgery Completed' || _selectedCase?.status == 'Post-Op Monitoring' || _selectedCase?.status == 'OT Case Closed';
+  bool get _isCaseCompleted => _selectedCase?.status == 'OT Case Closed';
 
   bool get _isDictationLocked {
     if (_selectedCase == null) return false;
-    if (_selectedCase!.surgeryDateTime == null) return false;
-    return DateTime.now().isBefore(_selectedCase!.surgeryDateTime!);
+    // Only lock cancelled or rejected cases; active surgeries, post-op, and scheduled cases remain fully interactive for speech dictation
+    if (_selectedCase!.status == 'Cancelled' || _selectedCase!.status == 'Rejected') {
+      return true;
+    }
+    return false;
   }
 
   // Extracted/Parsed Fields (Active Editor State)
@@ -114,8 +141,23 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
       vsync: this,
       duration: const Duration(seconds: 1),
     )..repeat();
+    if (widget.initialCase != null) {
+      _selectedCase = widget.initialCase;
+      _loadCaseFields(widget.initialCase!);
+    }
     _initSpeech();
     _loadOtCases();
+  }
+
+  @override
+  void didUpdateWidget(covariant OtDictationDashboardView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCase != null && widget.initialCase != oldWidget.initialCase) {
+      setState(() {
+        _selectedCase = widget.initialCase;
+        _loadCaseFields(widget.initialCase!);
+      });
+    }
   }
 
   @override
@@ -177,7 +219,16 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
     });
     try {
       final cases = await _otController.fetchOtCases();
-      final filteredCases = cases.where((c) => c.status != 'OT Case Closed' && c.anaesthesiaCleared == true).toList();
+      final filteredCases = cases.where((c) {
+        if (c.status == 'OT Case Closed') return false;
+        final s = c.status.toLowerCase().trim();
+        final inProgressOrAdvanced = s == 'surgery in progress' ||
+                                     s == 'patient in ot' ||
+                                     s == 'surgery completed' ||
+                                     s == 'post-op monitoring' ||
+                                     s.contains('in progress');
+        return c.anaesthesiaCleared == true || inProgressOrAdvanced;
+      }).toList();
       final user = Provider.of<AuthProvider>(context, listen: false).user;
       setState(() {
         _otCases = filteredCases;
@@ -187,7 +238,18 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
           _activeOtCases = filteredCases;
         }
 
-        if (_activeOtCases.isNotEmpty) {
+        // Priority 1: Select widget.initialCase if passed
+        if (widget.initialCase != null) {
+          final match = filteredCases.firstWhere(
+            (c) => c.dbId == widget.initialCase!.dbId || c.id == widget.initialCase!.id,
+            orElse: () => widget.initialCase!,
+          );
+          if (!_activeOtCases.any((c) => c.dbId == match.dbId || c.id == match.id)) {
+            _activeOtCases.insert(0, match);
+          }
+          _selectedCase = match;
+          _loadCaseFields(match);
+        } else if (_activeOtCases.isNotEmpty) {
           // Keep selection if it already exists and is in the active list
           if (_selectedCase != null) {
             final matchIndex = _activeOtCases.indexWhere((c) => c.dbId == _selectedCase!.dbId);
@@ -195,8 +257,12 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
               _selectedCase = _activeOtCases[matchIndex];
               _loadCaseFields(_selectedCase!);
             } else {
-              _selectedCase = null;
+              _selectedCase = _activeOtCases.first;
+              _loadCaseFields(_selectedCase!);
             }
+          } else {
+            _selectedCase = _activeOtCases.first;
+            _loadCaseFields(_selectedCase!);
           }
         } else {
           _selectedCase = null;
@@ -315,6 +381,27 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
       });
     }
     _runAiParser(_textController.text);
+  }
+
+  void _handleBackToWorkflow() {
+    if (_selectedCase != null) {
+      widget.onCaseUpdated?.call(
+        _selectedCase!,
+        procedureDetails: _procedureDetails,
+        surgicalFindings: _surgicalFindings,
+        complications: _complications,
+        operationSummary: _operationSummary,
+        outcome: _outcome,
+        postOpInstructions: _postOpInstructions,
+        anesthesiaNotes: _anesthesiaNotes,
+        anesthesiaType: _anesthesiaType,
+        bp: _extractedBp,
+        pulse: _extractedPulse,
+        temp: _extractedTemp,
+        spo2: _extractedSpo2,
+      );
+    }
+    widget.onBackToWorkflow?.call();
   }
 
   // Live matching for voice commands
@@ -558,7 +645,7 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
     pacData['userNotes'] = _anesthesiaNotes;
 
     final updates = {
-      'status': 'Surgery Completed',
+      'status': _selectedCase!.status,
       'procedure_details': _procedureDetails,
       'surgical_findings': _surgicalFindings,
       'complications': _complications,
@@ -585,7 +672,7 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
       actorName: user?.fullname ?? 'Surgeon',
       role: user?.role ?? 'Doctor',
       timestamp: now,
-      action: 'AI Dictation Dashboard: Compiled & saved surgery details for ${_selectedCase!.patientName}. Status marked: Surgery Completed.',
+      action: 'AI Dictation Dashboard: Compiled & saved surgery details for ${_selectedCase!.patientName}. Status: ${_selectedCase!.status}.',
     );
     _selectedCase!.auditLogs.insert(0, auditLog);
     updates['audit_logs'] = _selectedCase!.auditLogs.map((l) => {
@@ -596,11 +683,27 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
     }).toList();
 
     try {
-      await _otController.updateOtCase(_selectedCase!.dbId!, updates);
+      final updatedCase = await _otController.updateOtCase(_selectedCase!.dbId!, updates);
+      _selectedCase = updatedCase;
       AppNotification.showSuccess(
         context,
-        'EMR updated successfully for ${_selectedCase!.patientName}! Surgery marked as Completed.',
+        'EMR updated successfully for ${_selectedCase!.patientName}!',
         atTop: true,
+      );
+      widget.onCaseUpdated?.call(
+        updatedCase,
+        procedureDetails: _procedureDetails,
+        surgicalFindings: _surgicalFindings,
+        complications: _complications,
+        operationSummary: _operationSummary,
+        outcome: _outcome,
+        postOpInstructions: _postOpInstructions,
+        anesthesiaNotes: _anesthesiaNotes,
+        anesthesiaType: _anesthesiaType,
+        bp: _extractedBp,
+        pulse: _extractedPulse,
+        temp: _extractedTemp,
+        spo2: _extractedSpo2,
       );
       _loadOtCases(); // Reload cases from backend to capture the saved updates
     } catch (e) {
@@ -763,6 +866,24 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
                 ),
               ),
               const SizedBox(width: 8),
+              if (widget.onBackToWorkflow != null) ...[
+                ElevatedButton.icon(
+                  onPressed: _handleBackToWorkflow,
+                  icon: const Icon(Icons.arrow_back, size: 14),
+                  label: Text(
+                    isMobileLayout ? 'Workflow' : 'Back to Surgery Workflow',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               if (isMobileLayout)
                 IconButton(
                   icon: Icon(
@@ -878,15 +999,15 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
                 border: Border.all(color: Colors.orange.shade200, width: 1.5),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(
+              child: const Row(
                 children: [
-                  const Icon(Icons.lock_clock, color: Colors.orange, size: 20),
-                  const SizedBox(width: 12),
+                  Icon(Icons.block, color: Colors.orange, size: 20),
+                  SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'AI Dictation is locked. It will automatically activate on the scheduled surgery date and time: ${DateFormat('dd/MM/yyyy hh:mm a').format(_selectedCase!.surgeryDateTime!)}.',
+                      'Surgery Case Cancelled or Rejected. Speech dictation is disabled.',
                       style: TextStyle(
-                        color: Colors.orange.shade900,
+                        color: Colors.deepOrange,
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                       ),
@@ -904,13 +1025,13 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
                 border: Border.all(color: AppTheme.logoRed, width: 1.5),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(
+              child: const Row(
                 children: [
-                  const Icon(Icons.lock, color: AppTheme.logoRed, size: 20),
-                  const SizedBox(width: 12),
-                  const Expanded(
+                  Icon(Icons.lock, color: AppTheme.logoRed, size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
                     child: Text(
-                      'EMR Completed & Locked. Further dictation and edits are disabled for this completed case.',
+                      'OT Case Closed & Archived. Further dictation and edits are disabled for this closed case.',
                       style: TextStyle(
                         color: AppTheme.logoRed,
                         fontWeight: FontWeight.bold,
@@ -1291,15 +1412,15 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
                 border: Border.all(color: Colors.orange.shade200, width: 1.5),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(
+              child: const Row(
                 children: [
-                  const Icon(Icons.lock_clock, color: Colors.orange, size: 20),
-                  const SizedBox(width: 12),
+                  Icon(Icons.block, color: Colors.orange, size: 20),
+                  SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'AI Dictation is locked. It will automatically activate on the scheduled surgery date and time: ${DateFormat('dd/MM/yyyy hh:mm a').format(_selectedCase!.surgeryDateTime!)}.',
+                      'Surgery Case Cancelled or Rejected. Speech dictation is disabled.',
                       style: TextStyle(
-                        color: Colors.orange.shade900,
+                        color: Colors.deepOrange,
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
                       ),
@@ -1317,13 +1438,13 @@ class _OtDictationDashboardViewState extends State<OtDictationDashboardView> wit
                 border: Border.all(color: AppTheme.logoRed, width: 1.5),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(
+              child: const Row(
                 children: [
-                  const Icon(Icons.lock, color: AppTheme.logoRed, size: 20),
-                  const SizedBox(width: 12),
-                  const Expanded(
+                  Icon(Icons.lock, color: AppTheme.logoRed, size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
                     child: Text(
-                      'EMR Completed & Locked. Further dictation and edits are disabled for this completed case.',
+                      'OT Case Closed & Archived. Further dictation and edits are disabled for this closed case.',
                       style: TextStyle(
                         color: AppTheme.logoRed,
                         fontWeight: FontWeight.bold,
