@@ -466,6 +466,7 @@ class AppLocalizations {
       'unsaved_form_leave_confirm':
           'Do you want to leave this page? Any unsaved form data or entries will be lost.',
       'stop_discontinue_care': 'Stop / Discontinue Care',
+      'stop_care_short': 'Stop Care',
       'visit_num_label': 'Visit #:',
       'date_label': 'Date:',
       'back_to_patients': 'Back to Patients',
@@ -2126,6 +2127,7 @@ class AppLocalizations {
       'unsaved_form_leave_confirm':
           'இந்தப் பக்கத்தை விட்டு வெளியேற விரும்புகிறீர்களா? சேமிக்கப்படாத படிவத் தரவு அல்லது உள்ளீடுகள் இழக்கப்படும்.',
       'stop_discontinue_care': 'பராமரிப்பை நிறுத்து',
+      'stop_care_short': 'பராமரிப்பை நிறுத்து',
       'visit_num_label': 'வருகை #:',
       'date_label': 'தேதி:',
       'back_to_patients': 'நோயாளிகள் பட்டியலுக்குத் திரும்பு',

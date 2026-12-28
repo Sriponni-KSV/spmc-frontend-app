@@ -969,7 +969,10 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                 ? 1.5
                                 : _searchFocusNode.hasFocus
                                     ? (widget.focusedBorderWidth ?? 1.4)
-                                    : (widget.borderWidth ?? (AppTheme.isDark(context) ? 1.0 : 0)),
+                                    : (widget.borderWidth ??
+                                        (widget.borderColor != null
+                                            ? 1.0
+                                            : (AppTheme.isDark(context) ? 1.0 : 0))),
                             color: field.hasError
                                 ? Colors.red
                                 : _searchFocusNode.hasFocus
@@ -994,6 +997,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                 enabled: widget.isEnabled,
                                 readOnly: widget.readOnly,
                                 enableInteractiveSelection: !widget.readOnly,
+                                textAlignVertical: TextAlignVertical.center,
                                 mouseCursor: widget.readOnly
                                     ? SystemMouseCursors.click
                                     : SystemMouseCursors.text,
@@ -1018,6 +1022,7 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                       ),
                                     ],
                                 decoration: InputDecoration(
+                                  isDense: widget.height < 46,
                                   filled: false,
                                   fillColor: Colors.transparent,
                                   hintText: _effectiveHint,
@@ -1027,7 +1032,8 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                     color: AppTheme.isDark(context)
                                         ? AppTheme.darkTextSecondaryColor.withOpacity(0.7)
                                         : const Color(0xFF9CA3AF),
-                                    fontSize: widget.hintFontSize ?? 14,
+                                    fontSize: widget.hintFontSize ??
+                                        (widget.height < 46 ? 12.5 : 14),
                                   ),
                                   border: InputBorder.none,
                                   enabledBorder: InputBorder.none,
@@ -1035,9 +1041,9 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                   disabledBorder: InputBorder.none,
                                   errorBorder: InputBorder.none,
                                   focusedErrorBorder: InputBorder.none,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 14,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: widget.height < 46 ? 12 : 16,
+                                    vertical: widget.height < 46 ? 8 : 14,
                                   ),
                                 ),
                                 style: TextStyle(
@@ -1049,8 +1055,11 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                       : (AppTheme.isDark(context)
                                           ? AppTheme.darkTextSecondaryColor
                                           : Colors.grey.shade500),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w400,
+                                  fontSize: widget.hintFontSize ??
+                                      (widget.height < 46 ? 12.5 : 14),
+                                  fontWeight: widget.height < 46
+                                      ? FontWeight.w500
+                                      : FontWeight.w400,
                                 ),
                                 onChanged: (val) {
                                   _hasInteracted = true;
@@ -1105,12 +1114,14 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
                                     }
                                   : null,
                               child: Padding(
-                                padding: const EdgeInsets.only(right: 12),
+                                padding: EdgeInsets.only(
+                                  right: widget.height < 46 ? 8 : 12,
+                                ),
                                 child: Icon(
                                   _overlayEntry != null
                                       ? Icons.keyboard_arrow_up_rounded
                                       : Icons.keyboard_arrow_down_rounded,
-                                  size: 22,
+                                  size: widget.height < 46 ? 19 : 22,
                                   color: widget.isEnabled
                                       ? (AppTheme.isDark(context)
                                           ? AppTheme.darkTextSecondaryColor

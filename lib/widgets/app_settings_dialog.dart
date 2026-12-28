@@ -143,7 +143,11 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
     final textSecondary =
         isDark ? AppTheme.darkTextSecondaryColor : AppTheme.textSecondaryColor;
 
-    return Dialog(
+    return Localizations.override(
+      context: context,
+      locale: Locale(languageProvider.isTamil ? 'ta' : 'en'),
+      child: Builder(
+        builder: (context) => Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       elevation: 16,
       backgroundColor: cardBg,
@@ -260,7 +264,9 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Tamil applies to Home Visit Care only. All other sections stay in English.',
+                      languageProvider.isTamil
+                          ? 'தமிழ் வீட்டுப் பராமரிப்புப் பிரிவுக்கு மட்டும் பொருந்தும். மற்ற பிரிவுகள் ஆங்கிலத்தில் இருக்கும்.'
+                          : 'Tamil applies to Home Visit Care only. All other sections stay in English.',
                       style: TextStyle(
                         fontSize: 11,
                         color: textSecondary,
@@ -280,7 +286,9 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                   context: context,
                   code: 'en',
                   title: 'English',
-                  subtitle: 'Default language',
+                  subtitle: languageProvider.isTamil
+                      ? 'இயல்புநிலை மொழி'
+                      : 'Default language',
                   badge: 'EN',
                   isSelected: !languageProvider.isTamil,
                   onTap: () => _confirmLanguageChange(context, 'en'),
@@ -419,7 +427,9 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
         ),
       ),
     ),
-  );
+        ),
+      ),
+    );
   }
 
   Widget _buildLanguageCard({

@@ -332,7 +332,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
         'height': double.tryParse(_heightCtrl.text.trim()),
       if (_painCtrl.text.trim().isNotEmpty)
         'pain_score': int.tryParse(_painCtrl.text.trim()),
-      'activity_at': DateTime.now().toIso8601String(),
+      'activity_at': DateTime.now().toUtc().toIso8601String(),
       'source': 'manual',
       'client_event_id':
           _syncQueue.generateEventId(widget.visitId, 'vitals'),
@@ -397,7 +397,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
     final payload = {
       'kits': List<Map<String, dynamic>>.from(_stagedKits),
       'consumables': List<Map<String, dynamic>>.from(_stagedConsumables),
-      'activity_at': DateTime.now().toIso8601String(),
+      'activity_at': DateTime.now().toUtc().toIso8601String(),
       'source': 'manual',
       'client_event_id':
           _syncQueue.generateEventId(widget.visitId, 'kits_cons'),
@@ -446,7 +446,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
       'follow_up_notes': _followUpCtrl.text.trim(),
       'completion_notes': _completionCtrl.text.trim(),
       'nail_trimming_done': _nailTrimmingDone,
-      'activity_at': DateTime.now().toIso8601String(),
+      'activity_at': DateTime.now().toUtc().toIso8601String(),
       'source': 'manual',
       'client_event_id': _syncQueue.generateEventId(widget.visitId, 'obs'),
     };
@@ -578,6 +578,7 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
                       catalogMedicines: medMasters,
                       medicationScheduleRows: medScheduleRows,
                       onEntriesConfirmed: () => _loadWorkspace(silent: true),
+                      onExtracted: _applyExtractedToFields,
                       onToast: (m) => _showToast(m),
                     ),
                   ),
@@ -968,10 +969,23 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
           style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFF16A34A),
             foregroundColor: Colors.white,
-            visualDensity: VisualDensity.compact,
+            elevation: 0,
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-          icon: const Icon(Icons.play_arrow_rounded, size: 17),
-          label: Text(context.hv('Start Visit', 'வருகையைத் தொடங்கு')),
+          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+          label: Text(
+            context.hv('Start Visit', 'வருகையைத் தொடங்கு'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       if (canStop)
         OutlinedButton.icon(
@@ -987,11 +1001,24 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
           },
           style: OutlinedButton.styleFrom(
             foregroundColor: AppTheme.dangerColor,
-            side: const BorderSide(color: AppTheme.dangerColor),
-            visualDensity: VisualDensity.compact,
+            backgroundColor: const Color(0xFFFEF2F2),
+            side: const BorderSide(color: Color(0xFFFCA5A5)),
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-          icon: const Icon(Icons.do_not_disturb_on_outlined, size: 15),
-          label: Text(context.hv('Stop Care Plan', 'திட்டத்தை நிறுத்து')),
+          icon: const Icon(Icons.do_not_disturb_on_outlined, size: 16),
+          label: Text(
+            context.hv('Stop Care Plan', 'திட்டத்தை நிறுத்து'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
     ];
 
@@ -1091,12 +1118,17 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
             ],
           ),
           if (isMobile && actionButtons.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actionButtons,
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                children: [
+                  for (int i = 0; i < actionButtons.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: actionButtons[i]),
+                  ],
+                ],
+              ),
             ),
           ],
         ],
@@ -1389,6 +1421,122 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
         ),
       ),
     );
+  }
+
+  void _applyExtractedToFields(Map<String, dynamic> extracted) {
+    final vitals = extracted['vitals'] is Map
+        ? Map<String, dynamic>.from(extracted['vitals'])
+        : <String, dynamic>{};
+
+    bool hasVitals = false;
+    if (vitals['systolic_bp'] != null && vitals['diastolic_bp'] != null) {
+      _bpCtrl.text = '${vitals['systolic_bp']}/${vitals['diastolic_bp']}';
+      hasVitals = true;
+    } else if (vitals['systolic_bp'] != null) {
+      _bpCtrl.text = '${vitals['systolic_bp']}';
+      hasVitals = true;
+    }
+    if (vitals['temperature'] != null) {
+      _tempCtrl.text = '${vitals['temperature']}';
+      hasVitals = true;
+    }
+    if (vitals['pulse'] != null) {
+      _pulseCtrl.text = '${vitals['pulse']}';
+      hasVitals = true;
+    }
+    if (vitals['spo2'] != null) {
+      _spo2Ctrl.text = '${vitals['spo2']}';
+      hasVitals = true;
+    }
+    if (vitals['respiratory_rate'] != null) {
+      _rrCtrl.text = '${vitals['respiratory_rate']}';
+      hasVitals = true;
+    }
+    if (vitals['blood_sugar'] != null) {
+      _sugarCtrl.text = '${vitals['blood_sugar']}';
+      hasVitals = true;
+    }
+    if (vitals['weight'] != null) {
+      _weightCtrl.text = '${vitals['weight']}';
+      hasVitals = true;
+    }
+    if (vitals['pain_score'] != null) {
+      _painCtrl.text = '${vitals['pain_score']}';
+      hasVitals = true;
+    }
+
+    String joinList(dynamic list) {
+      if (list is! List) return '';
+      return list
+          .map((e) => e is Map ? (e['text'] ?? e['name'] ?? '').toString() : e.toString())
+          .where((s) => s.trim().isNotEmpty)
+          .join('; ');
+    }
+
+    bool hasCare = false;
+    final obsText = joinList(extracted['observations']);
+    if (obsText.isNotEmpty) {
+      _obsCtrl.text = obsText;
+      hasCare = true;
+    }
+    final compText = joinList(extracted['complaints']);
+    if (compText.isNotEmpty) {
+      _complaintsCtrl.text = compText;
+      hasCare = true;
+    }
+    final woundText = joinList(extracted['wound_assessment']);
+    if (woundText.isNotEmpty) {
+      _woundCtrl.text = woundText;
+      hasCare = true;
+    }
+    final fluidIo = extracted['fluid_io'] is Map
+        ? Map<String, dynamic>.from(extracted['fluid_io'])
+        : <String, dynamic>{};
+    if (fluidIo['intake_ml'] != null) {
+      _intakeCtrl.text = '${fluidIo['intake_ml']}';
+      hasCare = true;
+    }
+    if (fluidIo['output_ml'] != null) {
+      _outputCtrl.text = '${fluidIo['output_ml']}';
+      hasCare = true;
+    }
+
+    final feedbackText = (extracted['feedback'] ?? '').toString().trim();
+    if (feedbackText.isNotEmpty) {
+      _feedbackCtrl.text = feedbackText;
+    }
+    final followUpText = joinList(extracted['follow_up']);
+    if (followUpText.isNotEmpty) {
+      _followUpCtrl.text = followUpText;
+    }
+
+    final hasKits = (extracted['kits'] is List && (extracted['kits'] as List).isNotEmpty) ||
+        (extracted['consumables'] is List && (extracted['consumables'] as List).isNotEmpty);
+
+    setState(() {});
+
+    GlobalKey? targetKey;
+    if (hasVitals) {
+      targetKey = _keyVitals;
+    } else if (hasKits) {
+      targetKey = _keyKits;
+    } else if (hasCare) {
+      targetKey = _keyCare;
+    }
+
+    if (targetKey != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = targetKey?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeInOut,
+            alignment: 0.08,
+          );
+        }
+      });
+    }
   }
 
   Widget _buildVitalsSection(

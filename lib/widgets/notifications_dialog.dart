@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../controllers/notification_controller.dart';
+import '../providers/language_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/modal_history_helper.dart';
 
@@ -144,11 +146,62 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
     }
   }
 
+  String _t(bool isTamil, String en, String ta) => isTamil ? ta : en;
+
+  String _translateNotificationText(String raw, bool isTamil) {
+    if (!isTamil || raw.trim().isEmpty) return raw;
+    String out = raw;
+    const replacements = <List<String>>[
+      ['Notifications & Alerts', 'அறிவிப்புகள் மற்றும் எச்சரிக்கைகள்'],
+      ['Hospital updates, clinical alerts & system logs', 'மருத்துவமனை அறிவிப்புகள், மருத்துவ எச்சரிக்கைகள் & பதிவுகள்'],
+      ['New Home Visit Assigned', 'புதிய வீட்டு வருகை ஒதுக்கப்பட்டது'],
+      ['Home Visit Assigned', 'வீட்டு வருகை ஒதுக்கப்பட்டது'],
+      ['Home Visit Scheduled', 'வீட்டு வருகை திட்டமிடப்பட்டது'],
+      ['Home Visit Completed', 'வீட்டு வருகை முடிந்தது'],
+      ['Home Visit Cancelled', 'வீட்டு வருகை ரத்து செய்யப்பட்டது'],
+      ['Home Visit Discontinued', 'வீட்டு வருகை நிறுத்தப்பட்டது'],
+      ['Home Visit Started', 'வீட்டு வருகை தொடங்கப்பட்டது'],
+      ['Home Visit Care', 'வீட்டுப் பராமரிப்பு வருகை'],
+      ['Home Visit', 'வீட்டு வருகை'],
+      ['Shift Handover', 'ஷிப்ட் ஒப்படைப்பு'],
+      ['Vitals Alert', 'உயிர் அறிகுறி எச்சரிக்கை'],
+      ['Medication Reminder', 'மருந்து நினைவூட்டல்'],
+      ['Invoice Generated', 'கட்டண ரசீது உருவாக்கப்பட்டது'],
+      ['Payment Received', 'கட்டணம் பெறப்பட்டது'],
+      ['Hospital Notification', 'மருத்துவமனை அறிவிப்பு'],
+      ['has been assigned to you', 'உங்களுக்கு ஒதுக்கப்பட்டுள்ளது'],
+      ['is scheduled for', 'திட்டமிடப்பட்டுள்ளது:'],
+      ['has been completed', 'முடிக்கப்பட்டது'],
+      ['has been cancelled', 'ரத்து செய்யப்பட்டது'],
+      ['Morning Shift', 'காலை ஷிப்ட்'],
+      ['Night Shift', 'இரவு ஷிப்ட்'],
+      ['Patient:', 'நோயாளி:'],
+      ['Patient ', 'நோயாளி '],
+    ];
+    for (final pair in replacements) {
+      out = out.replaceAll(pair[0], pair[1]);
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
     final unread = _items.where((n) => n['is_read'] != true).toList();
     final read = _items.where((n) => n['is_read'] == true).toList();
     final bool isMobile = MediaQuery.of(context).size.width < 600;
+    final String displayTitle =
+        widget.title == 'Notifications & Alerts'
+            ? _t(isTamil, 'Notifications & Alerts', 'அறிவிப்புகள் மற்றும் எச்சரிக்கைகள்')
+            : _translateNotificationText(widget.title, isTamil);
+    final String displaySubtitle =
+        widget.subtitle == 'Hospital updates, clinical alerts & system logs'
+            ? _t(
+                isTamil,
+                'Hospital updates, clinical alerts & system logs',
+                'மருத்துவமனை அறிவிப்புகள், மருத்துவ எச்சரிக்கைகள் & பதிவுகள்',
+              )
+            : _translateNotificationText(widget.subtitle, isTamil);
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -190,7 +243,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.title,
+                        displayTitle,
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -199,7 +252,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        widget.subtitle,
+                        displaySubtitle,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.textSecondaryColor,
@@ -213,7 +266,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                   onPressed: _close,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'Close',
+                  tooltip: _t(isTamil, 'Close', 'வெளியேறு'),
                 ),
               ],
             ),
@@ -229,9 +282,9 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                     TextButton.icon(
                       onPressed: _isMutating ? null : _markAllAsRead,
                       icon: const Icon(Icons.done_all, size: 15, color: AppTheme.primaryColor),
-                      label: const Text(
-                        'Mark all as read',
-                        style: TextStyle(
+                      label: Text(
+                        _t(isTamil, 'Mark all as read', 'அனைத்தையும் படித்ததாகக் குறி'),
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.primaryColor,
                           fontWeight: FontWeight.bold,
@@ -242,9 +295,9 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                     TextButton.icon(
                       onPressed: _isMutating ? null : _clearAll,
                       icon: const Icon(Icons.delete_sweep_outlined, size: 16, color: AppTheme.logoRed),
-                      label: const Text(
-                        'Clear All',
-                        style: TextStyle(
+                      label: Text(
+                        _t(isTamil, 'Clear All', 'அனைத்தையும் அழி'),
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.logoRed,
                           fontWeight: FontWeight.bold,
@@ -279,18 +332,22 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                                 color: Colors.grey.shade400,
                               ),
                               const SizedBox(height: 14),
-                              const Text(
-                                'No Notifications Right Now',
-                                style: TextStyle(
+                              Text(
+                                _t(isTamil, 'No Notifications Right Now', 'தற்போது அறிவிப்புகள் இல்லை'),
+                                style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
                                   color: AppTheme.textPrimaryColor,
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              const Text(
-                                "You're all caught up! New updates, alerts,\nand system notices will appear here.",
-                                style: TextStyle(
+                              Text(
+                                _t(
+                                  isTamil,
+                                  "You're all caught up! New updates, alerts,\nand system notices will appear here.",
+                                  'புதிய அறிவிப்புகள், எச்சரிக்கைகள் மற்றும்\nகணினிச் செய்திகள் இங்கே தோன்றும்.',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textSecondaryColor,
                                 ),
@@ -306,9 +363,9 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                                 padding: const EdgeInsets.symmetric(vertical: 6.0),
                                 child: Row(
                                   children: [
-                                    const Text(
-                                      'NEW ALERTS',
-                                      style: TextStyle(
+                                    Text(
+                                      _t(isTamil, 'NEW ALERTS', 'புதிய எச்சரிக்கைகள்'),
+                                      style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 11,
                                         color: AppTheme.dangerColor,
@@ -333,21 +390,21 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                                   ],
                                 ),
                               ),
-                              ...unread.map(_buildNotificationCard),
+                              ...unread.map((n) => _buildNotificationCard(n, isTamil)),
                             ],
                             if (read.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 6.0),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6.0),
                                 child: Text(
-                                  'EARLIER',
-                                  style: TextStyle(
+                                  _t(isTamil, 'EARLIER', 'முந்தையவை'),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 11,
                                     color: AppTheme.textSecondaryColor,
                                   ),
                                 ),
                               ),
-                              ...read.map(_buildNotificationCard),
+                              ...read.map((n) => _buildNotificationCard(n, isTamil)),
                             ],
                           ],
                         ),
@@ -363,12 +420,15 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                 TextButton.icon(
                   onPressed: _isLoading ? null : _refresh,
                   icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    _t(isTamil, 'Refresh', 'புதுப்பி'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 OutlinedButton(
                   onPressed: _close,
                   style: AppTheme.cancelButton,
-                  child: const Text('Close'),
+                  child: Text(_t(isTamil, 'Close', 'வெளியேறு')),
                 ),
               ],
             ),
@@ -378,10 +438,12 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
     );
   }
 
-  Widget _buildNotificationCard(Map<String, dynamic> n) {
+  Widget _buildNotificationCard(Map<String, dynamic> n, bool isTamil) {
     final bool isUnread = n['is_read'] != true;
-    final String title = n['title']?.toString() ?? 'Hospital Notification';
-    final String message = n['message']?.toString() ?? '';
+    final String rawTitle = n['title']?.toString() ?? 'Hospital Notification';
+    final String rawMessage = n['message']?.toString() ?? '';
+    final String title = _translateNotificationText(rawTitle, isTamil);
+    final String message = _translateNotificationText(rawMessage, isTamil);
     final String formattedDate = _formatDate(n['created_at']?.toString());
 
     final cardContent = Container(
@@ -452,7 +514,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                 size: 18,
                 color: AppTheme.primaryColor,
               ),
-              tooltip: 'Mark as read',
+              tooltip: _t(isTamil, 'Mark as read', 'படித்ததாகக் குறி'),
               onPressed: _isMutating ? null : () => _markOneAsRead(n['id']),
             ),
           ],
@@ -535,7 +597,9 @@ class _NotificationBellButtonState extends State<NotificationBellButton> {
                 ? AppTheme.logoRed
                 : AppTheme.getTextSecondaryColor(context),
           ),
-          tooltip: 'Notifications',
+          tooltip: Provider.of<LanguageProvider>(context).isTamil
+              ? 'அறிவிப்புகள்'
+              : 'Notifications',
           onPressed: () {
             NotificationsDialog.show(
               context,

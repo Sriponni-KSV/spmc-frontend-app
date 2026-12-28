@@ -256,7 +256,7 @@ class _HomeVisitMedicationChartState extends State<HomeVisitMedicationChart> {
     final cellKey = '${medId}_$slot';
     final eventId =
         HomeVisitSyncQueueService.instance.generateEventId(widget.visitId, 'med');
-    final activityAt = DateTime.now().toIso8601String();
+    final activityAt = DateTime.now().toUtc().toIso8601String();
     final dateStr = (widget.schedule['date'] ?? DateTime.now().toIso8601String())
         .toString()
         .substring(0, 10);
@@ -392,16 +392,98 @@ class _HomeVisitMedicationChartState extends State<HomeVisitMedicationChart> {
         ),
         const SizedBox(height: 10),
 
-        // Column-wise Matrix Table (horizontally scrollable on small screens)
-        Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Table(
+        // Responsive Medication Matrix: Card + Wrap on mobile (no horizontal scroll), Table on desktop
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 600) {
+              return Column(
+                children: [
+                  for (final row in rows)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.hvMedicine('${row['medicine_name'] ?? ''}'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimaryColor,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if ((row['dosage'] ?? '').toString().isNotEmpty)
+                                Text(
+                                  row['dosage'].toString(),
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Color(0xFF475569)),
+                                ),
+                              if ((row['frequency'] ?? '')
+                                  .toString()
+                                  .isNotEmpty)
+                                Text(
+                                  '• ${row['frequency']}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Color(0xFF475569)),
+                                ),
+                              if (row['source_type'] == 'ipd_prescription' ||
+                                  row['source_type'] == 'opd_consultation')
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE0F2FE),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    row['source_type'] == 'ipd_prescription'
+                                        ? context.hv('IPD Rx', 'IPD Rx')
+                                        : context.hv('Doctor Rx', 'மருத்துவர் Rx'),
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final col in columns)
+                                _buildMobileSlotChip(row, col),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            }
+            return Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Table(
               defaultVerticalAlignment: TableCellVerticalAlignment.middle,
               columnWidths: {
                 0: const FixedColumnWidth(230),
@@ -515,6 +597,8 @@ class _HomeVisitMedicationChartState extends State<HomeVisitMedicationChart> {
               ],
             ),
           ),
+        );
+          },
         ),
 
         // Administration History Accordion
@@ -576,6 +660,63 @@ class _HomeVisitMedicationChartState extends State<HomeVisitMedicationChart> {
             ),
         ],
       ],
+    );
+  }
+
+  Widget _buildMobileSlotChip(Map<String, dynamic> row, String col) {
+    final slotsMap = row['slots'] is Map
+        ? Map<String, dynamic>.from(row['slots'])
+        : <String, dynamic>{};
+    final info = slotsMap[col] is Map
+        ? Map<String, dynamic>.from(slotsMap[col])
+        : <String, dynamic>{'applicable': false, 'status': 'Not Applicable'};
+    final applicable = info['applicable'] == true;
+    if (!applicable) return const SizedBox.shrink();
+
+    final status = (info['status'] ?? 'Pending').toString();
+    final cellKey = '${row['medicine_id']}_$col';
+    final isBusy = _busyCellKey == cellKey;
+    final timeStr = _formatTime(info['activity_at']);
+
+    return InkWell(
+      onTap: (widget.isReadOnly || isBusy)
+          ? null
+          : () => _openSlotStatusDialog(
+                row: row,
+                slot: col,
+                slotInfo: info,
+              ),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: _statusBg(status),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: _statusFg(status).withValues(alpha: 0.3)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isBusy)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(_statusIcon(status), size: 15, color: _statusFg(status)),
+            const SizedBox(width: 5),
+            Text(
+              '${context.hvSlot(col)}: ${context.hvMedStatus(status)}${timeStr.isNotEmpty ? ' ($timeStr)' : ''}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: _statusFg(status),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
