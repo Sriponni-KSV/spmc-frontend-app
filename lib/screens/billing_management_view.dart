@@ -103,6 +103,15 @@ class _BillingManagementViewState extends State<BillingManagementView>
 
   String? _currentRole;
 
+  static final TextInputFormatter _strictDecimalFormatter =
+      TextInputFormatter.withFunction((oldValue, newValue) {
+    if (newValue.text.isEmpty ||
+        RegExp(r'^\d*\.?\d{0,2}$').hasMatch(newValue.text)) {
+      return newValue;
+    }
+    return oldValue;
+  });
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -1906,36 +1915,44 @@ class _BillingManagementViewState extends State<BillingManagementView>
   Widget _buildPharmacyBillingTab(bool isMobile) {
     // Filter prescriptions
     final filtered = _pharmacyPrescriptions.where((p) {
-      final q = _pharmacySearch.toLowerCase();
+      final q = _pharmacySearch.trim().toLowerCase();
       final pName = (p['patient_name'] ?? '').toString().toLowerCase();
       final pUhid = (p['patient_display_id'] ?? '').toString().toLowerCase();
+      final pPhone = (p['patient_phone'] ?? '').toString().toLowerCase();
       final docName = (p['doctor_name'] ?? '').toString().toLowerCase();
       final matchQ =
-          pName.contains(q) || pUhid.contains(q) || docName.contains(q);
+          q.isEmpty ||
+          pName.contains(q) ||
+          pPhone.contains(q) ||
+          pUhid.contains(q) ||
+          docName.contains(q);
       if (!matchQ) return false;
 
       final stat = (p['pharmacy_status'] ?? 'Pending').toString();
       final bool isDispensed = stat == 'Dispensed' || stat == 'Billed';
-      final bool hasInvoice = p['invoice_id'] != null;
-      if (_pharmacyStatusFilter == 'Pending')
-        return !isDispensed && !hasInvoice;
-      if (_pharmacyStatusFilter == 'Dispensed')
-        return isDispensed || hasInvoice;
+      if (_pharmacyStatusFilter == 'Pending') return !isDispensed;
+      if (_pharmacyStatusFilter == 'Dispensed') return isDispensed;
       return true;
     }).toList();
 
     final pendingCount = _pharmacyPrescriptions.where((p) {
       final s = (p['pharmacy_status'] ?? 'Pending').toString();
-      return s != 'Dispensed' && s != 'Billed' && p['invoice_id'] == null;
+      return s != 'Dispensed' && s != 'Billed';
     }).length;
 
     final dispensedCount = _pharmacyPrescriptions.length - pendingCount;
 
-    double pharmacyRev = 0;
+    double pharmacySales = 0;
+    double pharmacyCollected = 0;
+    double pharmacyDue = 0;
     for (var inv in _invoices) {
-      if ((inv['admission_type'] ?? '') == 'Pharmacy') {
-        pharmacyRev +=
-            double.tryParse((inv['net_amount'] ?? 0).toString()) ?? 0.0;
+      if ((inv['admission_type'] ?? '') == 'Pharmacy' &&
+          (inv['billing_status'] ?? '').toString() != 'Cancelled') {
+        final net = double.tryParse((inv['net_amount'] ?? 0).toString()) ?? 0.0;
+        final paid = double.tryParse((inv['paid_amount'] ?? 0).toString()) ?? 0.0;
+        pharmacySales += net;
+        pharmacyCollected += paid.clamp(0.0, net);
+        pharmacyDue += (net - paid).clamp(0.0, double.infinity);
       }
     }
 
@@ -2008,7 +2025,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -2022,11 +2039,59 @@ class _BillingManagementViewState extends State<BillingManagementView>
                         ),
                       ),
                       child: Text(
-                        'Sales: ₹${pharmacyRev.toStringAsFixed(2)}',
+                        'Sales: ₹${pharmacySales.toStringAsFixed(2)}',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.bold,
                           color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDCFCE7),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF86EFAC)),
+                      ),
+                      child: Text(
+                        'Collected: ₹${pharmacyCollected.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF15803D),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pharmacyDue > 0
+                            ? const Color(0xFFFEE2E2)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: pharmacyDue > 0
+                              ? const Color(0xFFFCA5A5)
+                              : const Color(0xFFCBD5E1),
+                        ),
+                      ),
+                      child: Text(
+                        'Due: ₹${pharmacyDue.toStringAsFixed(2)}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: pharmacyDue > 0
+                              ? const Color(0xFFB91C1C)
+                              : const Color(0xFF475569),
                         ),
                       ),
                     ),
@@ -2069,7 +2134,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                   child: TextFormField(
                     onChanged: (val) => setState(() => _pharmacySearch = val),
                     decoration: InputDecoration(
-                      hintText: 'Search by Patient Name, UHID, Doctor...',
+                      hintText: 'Search by Patient Name, Mobile, UHID, Doctor...',
                       hintStyle: const TextStyle(
                         fontSize: 12.5,
                         color: AppTheme.textSecondaryColor,
@@ -2206,13 +2271,13 @@ class _BillingManagementViewState extends State<BillingManagementView>
                           : (isDone
                                 ? AppTheme.primaryColor
                                 : const Color(0xFF7C3AED));
-                      final String badgeLabel = isPaid
-                          ? 'Dispensed & Paid'
-                          : (hasInvoice
-                                ? 'Dispensed • ${invPayStatus.isEmpty ? 'Unpaid' : invPayStatus}'
-                                : (isDispensed
-                                      ? 'Dispensed (Pending Bill)'
-                                      : 'Pending Dispense'));
+                      final String badgeLabel = !isDispensed
+                          ? 'Pending Dispense'
+                          : (isPaid
+                                ? 'Dispensed & Paid'
+                                : (hasInvoice
+                                      ? 'Dispensed • ${invPayStatus.isEmpty ? 'Unpaid' : invPayStatus}'
+                                      : 'Dispensed (Pending Bill)'));
                       final Color badgeBg = isPaid
                           ? const Color(0xFFDCFCE7)
                           : (isDone
@@ -2374,6 +2439,23 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                                     color: Color(0xFF475569),
                                                   ),
                                                 ),
+                                                if ((pres['patient_phone'] ?? '').toString().trim().isNotEmpty) ...[
+                                                  const SizedBox(width: 10),
+                                                  const Icon(
+                                                    Icons.phone_outlined,
+                                                    size: 13.5,
+                                                    color: Colors.grey,
+                                                  ),
+                                                  const SizedBox(width: 3),
+                                                  Text(
+                                                    pres['patient_phone'].toString(),
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: Color(0xFF475569),
+                                                    ),
+                                                  ),
+                                                ],
                                               ],
                                             ),
                                             Row(
@@ -2761,10 +2843,19 @@ class _BillingManagementViewState extends State<BillingManagementView>
         }
       }
 
+      final int? availStock = invMatch.isNotEmpty
+          ? (int.tryParse((invMatch['quantity'] ?? '').toString()) ?? 0)
+          : null;
+      final String unitStr = invMatch.isNotEmpty
+          ? (invMatch['unit'] ?? 'units').toString()
+          : 'units';
+
       billItems.add({
         'item_name': drugName,
         'quantity': qty,
         'unit_price': rate,
+        'available_stock': availStock,
+        'unit': unitStr,
       });
     }
 
@@ -2777,9 +2868,12 @@ class _BillingManagementViewState extends State<BillingManagementView>
     }
 
     double discount = 0.0;
+    double gstRate = 12.0;
     String payMode = 'Cash';
     final TextEditingController discountCtrl = TextEditingController(text: '0');
     final TextEditingController paidCtrl = TextEditingController();
+    final TextEditingController txRefCtrl = TextEditingController();
+    String? discountError;
     bool isSubmitting = false;
     PharmacyLoyaltyBillingSelection loyaltySelection =
         const PharmacyLoyaltyBillingSelection();
@@ -2863,12 +2957,61 @@ class _BillingManagementViewState extends State<BillingManagementView>
                 discount +
                 loyaltySelection.totalLoyaltyDiscount +
                 cashbackDiscount;
-            double net = (subtotal - totalDiscount).clamp(0.0, double.infinity);
+            final double taxableAmount =
+                (subtotal - totalDiscount).clamp(0.0, double.infinity);
+            final double gstAmount =
+                double.parse(((taxableAmount * gstRate) / 100.0).toStringAsFixed(2));
+            double net = double.parse((taxableAmount + gstAmount).toStringAsFixed(2));
             if (paidCtrl.text.isEmpty) {
               paidCtrl.text = net.toStringAsFixed(2);
             }
 
             Future<void> submitBill() async {
+              final rawDisc = discountCtrl.text.trim();
+              final parsedDisc = rawDisc.isEmpty ? 0.0 : double.tryParse(rawDisc);
+              if (parsedDisc == null || parsedDisc < 0) {
+                setDlgState(() {
+                  discountError = 'Enter a valid non-negative discount amount.';
+                });
+                return;
+              }
+              if (parsedDisc > subtotal) {
+                setDlgState(() {
+                  discountError =
+                      'Discount (₹${parsedDisc.toStringAsFixed(2)}) cannot exceed subtotal (₹${subtotal.toStringAsFixed(2)}).';
+                });
+                return;
+              }
+              final rawPaid = paidCtrl.text.trim();
+              if (rawPaid.isNotEmpty) {
+                final parsedPaid = double.tryParse(rawPaid);
+                if (parsedPaid == null || parsedPaid < 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a valid non-negative collected amount.'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+              }
+              final shortageItems = billItems.where((b) {
+                final avail = b['available_stock'] as int?;
+                final qty = b['quantity'] as int;
+                return avail != null && qty > avail;
+              }).toList();
+              if (shortageItems.isNotEmpty) {
+                final first = shortageItems.first;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Insufficient stock for "${first['item_name']}": requested ${first['quantity']}, only ${first['available_stock']} ${first['unit'] ?? 'units'} available.',
+                    ),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+                return;
+              }
               setDlgState(() => isSubmitting = true);
               final double collected =
                   double.tryParse(paidCtrl.text.trim()) ?? net;
@@ -2915,12 +3058,18 @@ class _BillingManagementViewState extends State<BillingManagementView>
                   doctorName: pres['doctor_name']?.toString(),
                   items: billItems,
                   discount: totalDiscount,
+                  gstRate: gstRate,
                   loyalty: loyaltySelection.toApiPayload(),
                   coinsToRedeem: applyCashback && cashbackDiscount > 0
                       ? (cashbackDiscount * coinsPerRupee).round()
                       : null,
                   initialPayment: collected > 0
-                      ? {'amount': collected, 'payment_mode': payMode}
+                      ? {
+                          'amount': collected,
+                          'payment_mode': payMode,
+                          if (txRefCtrl.text.trim().isNotEmpty)
+                            'transaction_reference': txRefCtrl.text.trim(),
+                        }
                       : null,
                 );
 
@@ -3033,6 +3182,9 @@ class _BillingManagementViewState extends State<BillingManagementView>
                         itemBuilder: (c, idx) {
                           final item = billItems[idx];
                           final int q = item['quantity'] as int;
+                          final int? availStock = item['available_stock'] as int?;
+                          final String unitStr = (item['unit'] ?? 'units').toString();
+                          final bool exceedsStock = availStock != null && q > availStock;
                           final double pr = item['unit_price'] as double;
                           final double rowTotal = q * pr;
 
@@ -3042,10 +3194,14 @@ class _BillingManagementViewState extends State<BillingManagementView>
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
+                              color: exceedsStock
+                                  ? const Color(0xFFFEF2F2)
+                                  : const Color(0xFFF8FAFC),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: const Color(0xFFE2E8F0),
+                                color: exceedsStock
+                                    ? Colors.red.shade300
+                                    : const Color(0xFFE2E8F0),
                               ),
                             ),
                             child: Column(
@@ -3080,13 +3236,29 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      'Rate: ₹${pr.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF64748B),
-                                        fontWeight: FontWeight.w500,
-                                      ),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Rate: ₹${pr.toStringAsFixed(2)}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Color(0xFF64748B),
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        if (availStock != null)
+                                          Text(
+                                            'Available: $availStock $unitStr',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: exceedsStock || availStock <= 0
+                                                  ? Colors.red.shade700
+                                                  : const Color(0xFF15803D),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                     Container(
                                       decoration: BoxDecoration(
@@ -3158,11 +3330,53 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     ),
                                   ],
                                 ),
+                                if (exceedsStock) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Insufficient stock: requested $q, only $availStock $unitStr available.',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.red.shade700,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           );
                         },
                       ),
+                      if (billItems.any((b) =>
+                          b['available_stock'] != null &&
+                          (b['quantity'] as int) >
+                              (b['available_stock'] as int))) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.red.shade300),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded,
+                                  color: Colors.red.shade700, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Cannot dispense: one or more medicines exceed available inventory stock.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.red.shade700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const Divider(height: 24, thickness: 1.2),
 
                       // Totals & Discount
@@ -3197,14 +3411,37 @@ class _BillingManagementViewState extends State<BillingManagementView>
                             ),
                           ),
                           SizedBox(
-                            width: 100,
+                            width: 110,
                             height: 38,
                             child: TextFormField(
                               controller: discountCtrl,
-                              keyboardType: TextInputType.number,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                _strictDecimalFormatter,
+                              ],
                               onChanged: (val) {
                                 setDlgState(() {
-                                  discount = double.tryParse(val) ?? 0.0;
+                                  final trimmed = val.trim();
+                                  if (trimmed.isEmpty) {
+                                    discount = 0.0;
+                                    discountError = null;
+                                  } else {
+                                    final parsed = double.tryParse(trimmed);
+                                    if (parsed == null || parsed < 0) {
+                                      discountError =
+                                          'Enter a valid non-negative discount amount.';
+                                    } else if (parsed > subtotal) {
+                                      discount = parsed;
+                                      discountError =
+                                          'Discount cannot exceed subtotal (₹${subtotal.toStringAsFixed(2)}).';
+                                    } else {
+                                      discount = parsed;
+                                      discountError = null;
+                                    }
+                                  }
                                   paidCtrl.text = '';
                                 });
                               },
@@ -3213,14 +3450,105 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   horizontal: 10,
                                   vertical: 8,
                                 ),
-                                fillColor: const Color(0xFFF1F5F9),
+                                fillColor: discountError != null
+                                    ? const Color(0xFFFEF2F2)
+                                    : const Color(0xFFF1F5F9),
                                 filled: true,
-                                border: OutlineInputBorder(
+                                enabledBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(8),
-                                  borderSide: BorderSide.none,
+                                  borderSide: discountError != null
+                                      ? BorderSide(color: Colors.red.shade400)
+                                      : BorderSide.none,
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide(
+                                    color: discountError != null
+                                        ? Colors.red.shade600
+                                        : AppTheme.primaryColor,
+                                  ),
                                 ),
                               ),
                             ),
+                          ),
+                        ],
+                      ),
+                      if (discountError != null) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            discountError!,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Taxable Amount:',
+                            style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+                          ),
+                          Text(
+                            '₹${taxableAmount.toStringAsFixed(2)}',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'GST Rate:',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                          ),
+                          Wrap(
+                            spacing: 6,
+                            children: [0.0, 5.0, 12.0, 18.0].map((rateOpt) {
+                              final isSel = gstRate == rateOpt;
+                              return ChoiceChip(
+                                label: Text(
+                                  rateOpt == 0 ? '0% Exempt' : '${rateOpt.toInt()}%',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isSel ? Colors.white : Colors.black87,
+                                  ),
+                                ),
+                                selected: isSel,
+                                selectedColor: AppTheme.primaryColor,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (_) {
+                                  setDlgState(() {
+                                    gstRate = rateOpt;
+                                    paidCtrl.text = '';
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            gstRate == 0
+                                ? 'GST (Tax Exempt):'
+                                : 'GST (${gstRate.toStringAsFixed(0)}% = CGST ${(gstRate / 2).toStringAsFixed(1)}% + SGST ${(gstRate / 2).toStringAsFixed(1)}%):',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                          ),
+                          Text(
+                            '₹${gstAmount.toStringAsFixed(2)}',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                           ),
                         ],
                       ),
@@ -3295,54 +3623,76 @@ class _BillingManagementViewState extends State<BillingManagementView>
                       const SizedBox(height: 12),
                       Card(
                         margin: EdgeInsets.zero,
-                        color: Colors.green.shade50,
-                        child: CheckboxListTile(
-                          value: applyCashback,
-                          onChanged:
-                              cashbackRewardsEnabled &&
-                                  hasActiveMembership &&
-                                  availableCashbackRupees > 0 &&
-                                  maxCashbackCoins > 0
-                              ? (value) {
-                                  setDlgState(() {
-                                    applyCashback = value ?? false;
-                                    cashbackCoinsToRedeem = applyCashback
-                                        ? maxCashbackCoins
-                                        : 0;
-                                    final double redemption =
-                                        cashbackCoinsToRedeem / coinsPerRupee;
-                                    final double payable =
-                                        (subtotal -
-                                                discount -
-                                                loyaltySelection
-                                                    .totalLoyaltyDiscount -
-                                                redemption)
-                                            .clamp(0.0, double.infinity);
-                                    paidCtrl.text = payable.toStringAsFixed(2);
-                                  });
-                                }
-                              : null,
-                          title: Text(
-                            'Apply Cashback (Available: $availableCoins coins • ₹${availableCashbackRupees.toStringAsFixed(2)})',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color:
-                                  hasActiveMembership &&
-                                      availableCashbackRupees > 0
-                                  ? Colors.green.shade900
-                                  : Colors.grey.shade700,
-                            ),
-                          ),
-                          subtitle: Text(
-                            applyCashback
-                                ? 'Cashback discount: -₹${cashbackDiscount.toStringAsFixed(2)} • Final payable: ₹${net.toStringAsFixed(2)}'
-                                : (!cashbackRewardsEnabled
+                        color: hasActiveMembership && availableCashbackRupees > 0
+                            ? Colors.green.shade50
+                            : Colors.grey.shade100,
+                        child: InkWell(
+                          onTap: (!cashbackRewardsEnabled ||
+                                  !hasActiveMembership ||
+                                  availableCashbackRupees <= 0 ||
+                                  maxCashbackCoins <= 0)
+                              ? () {
+                                  final msg = !cashbackRewardsEnabled
                                       ? 'Membership rewards are disabled.'
                                       : (!hasActiveMembership
                                             ? 'Free Pharmacy Membership is required to redeem coins.'
-                                            : (availableCashbackRupees <= 0
-                                                  ? 'No cashback balance available for this patient yet.'
-                                                  : 'Choose cashback to apply coins up to the remaining bill amount.'))),
+                                            : 'Cannot redeem cashback: 0 eligible coins (₹0.00) available.');
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(msg),
+                                      backgroundColor: Colors.orange.shade700,
+                                    ),
+                                  );
+                                }
+                              : null,
+                          child: CheckboxListTile(
+                            value: applyCashback,
+                            onChanged:
+                                cashbackRewardsEnabled &&
+                                    hasActiveMembership &&
+                                    availableCashbackRupees > 0 &&
+                                    maxCashbackCoins > 0
+                                ? (value) {
+                                    setDlgState(() {
+                                      applyCashback = value ?? false;
+                                      cashbackCoinsToRedeem = applyCashback
+                                          ? maxCashbackCoins
+                                          : 0;
+                                      final double redemption =
+                                          cashbackCoinsToRedeem / coinsPerRupee;
+                                      final double payable =
+                                          (subtotal -
+                                                  discount -
+                                                  loyaltySelection
+                                                      .totalLoyaltyDiscount -
+                                                  redemption)
+                                              .clamp(0.0, double.infinity);
+                                      paidCtrl.text = payable.toStringAsFixed(2);
+                                    });
+                                  }
+                                : null,
+                            title: Text(
+                              'Apply Cashback (Available: $availableCoins coins • ₹${availableCashbackRupees.toStringAsFixed(2)})',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color:
+                                    hasActiveMembership &&
+                                        availableCashbackRupees > 0
+                                    ? Colors.green.shade900
+                                    : Colors.grey.shade700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              applyCashback
+                                  ? 'Cashback discount: -₹${cashbackDiscount.toStringAsFixed(2)} • Final payable: ₹${net.toStringAsFixed(2)}'
+                                  : (!cashbackRewardsEnabled
+                                        ? 'Membership rewards are disabled.'
+                                        : (!hasActiveMembership
+                                              ? 'Free Pharmacy Membership is required to redeem coins.'
+                                              : (availableCashbackRupees <= 0
+                                                    ? 'No cashback balance available for this patient yet (0 coins).'
+                                                    : 'Choose cashback to apply coins up to the remaining bill amount.'))),
+                            ),
                           ),
                         ),
                       ),
@@ -3414,7 +3764,12 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                 _buildLabel('Collected Amount (₹)'),
                                 TextFormField(
                                   controller: paidCtrl,
-                                  keyboardType: TextInputType.number,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  inputFormatters: [_strictDecimalFormatter],
+                                  onChanged: (_) => setDlgState(() {}),
                                   decoration: InputDecoration(
                                     hintText: net.toStringAsFixed(2),
                                     fillColor: const Color(0xFFF1F5F9),
@@ -3425,6 +3780,44 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     ),
                                   ),
                                 ),
+                                Builder(
+                                  builder: (_) {
+                                    final entered = double.tryParse(paidCtrl.text.trim()) ?? net;
+                                    final due = (net - entered).clamp(0.0, double.infinity);
+                                    if (due > 0.01) {
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Text(
+                                          'Partial Payment • Outstanding Due: ₹${due.toStringAsFixed(2)}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.orange.shade800,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    return const SizedBox.shrink();
+                                  },
+                                ),
+                                if (payMode == 'Card' || payMode == 'UPI') ...[
+                                  const SizedBox(height: 10),
+                                  _buildLabel('Transaction Reference (Optional)'),
+                                  TextFormField(
+                                    controller: txRefCtrl,
+                                    decoration: InputDecoration(
+                                      hintText: payMode == 'UPI'
+                                          ? 'UPI Ref / UTR #'
+                                          : 'Card Auth / Ref #',
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      filled: true,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                        borderSide: BorderSide.none,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -3464,7 +3857,14 @@ class _BillingManagementViewState extends State<BillingManagementView>
                             'Dispense & Print Pharmacy Bill',
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
-                          onPressed: isSubmitting ? null : submitBill,
+                          onPressed: (isSubmitting ||
+                                  discountError != null ||
+                                  billItems.any((b) =>
+                                      b['available_stock'] != null &&
+                                      (b['quantity'] as int) >
+                                          (b['available_stock'] as int)))
+                              ? null
+                              : submitBill,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -3523,7 +3923,14 @@ class _BillingManagementViewState extends State<BillingManagementView>
                               'Dispense & Print Pharmacy Bill',
                               style: TextStyle(fontWeight: FontWeight.bold),
                             ),
-                            onPressed: isSubmitting ? null : submitBill,
+                            onPressed: (isSubmitting ||
+                                    discountError != null ||
+                                    billItems.any((b) =>
+                                        b['available_stock'] != null &&
+                                        (b['quantity'] as int) >
+                                            (b['available_stock'] as int)))
+                                ? null
+                                : submitBill,
                           ),
                         ],
                       ),
@@ -4411,6 +4818,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
     String payMode = 'Cash';
     final TextEditingController discountCtrl = TextEditingController(text: '0');
     final TextEditingController paidCtrl = TextEditingController();
+    String? discountError;
     bool isSubmitting = false;
 
     showDialog(
@@ -4626,14 +5034,37 @@ class _BillingManagementViewState extends State<BillingManagementView>
                             ),
                           ),
                           SizedBox(
-                            width: 100,
+                            width: 110,
                             height: 38,
                             child: TextFormField(
                               controller: discountCtrl,
-                              keyboardType: TextInputType.number,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                _strictDecimalFormatter,
+                              ],
                               onChanged: (val) {
                                 setDlgState(() {
-                                  discount = double.tryParse(val) ?? 0.0;
+                                  final trimmed = val.trim();
+                                  if (trimmed.isEmpty) {
+                                    discount = 0.0;
+                                    discountError = null;
+                                  } else {
+                                    final parsed = double.tryParse(trimmed);
+                                    if (parsed == null || parsed < 0) {
+                                      discountError =
+                                          'Enter a valid non-negative discount amount.';
+                                    } else if (parsed > subtotal) {
+                                      discount = parsed;
+                                      discountError =
+                                          'Discount cannot exceed subtotal (₹${subtotal.toStringAsFixed(2)}).';
+                                    } else {
+                                      discount = parsed;
+                                      discountError = null;
+                                    }
+                                  }
                                   paidCtrl.text = '';
                                 });
                               },
@@ -4642,17 +5073,43 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   horizontal: 10,
                                   vertical: 8,
                                 ),
-                                fillColor: const Color(0xFFF1F5F9),
+                                fillColor: discountError != null
+                                    ? const Color(0xFFFEF2F2)
+                                    : const Color(0xFFF1F5F9),
                                 filled: true,
-                                border: OutlineInputBorder(
+                                enabledBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(8),
-                                  borderSide: BorderSide.none,
+                                  borderSide: discountError != null
+                                      ? BorderSide(color: Colors.red.shade400)
+                                      : BorderSide.none,
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide(
+                                    color: discountError != null
+                                        ? Colors.red.shade600
+                                        : AppTheme.primaryColor,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ],
                       ),
+                      if (discountError != null) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            discountError!,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -4714,7 +5171,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                 _buildLabel('Collected Amount (₹)'),
                                 TextFormField(
                                   controller: paidCtrl,
-                                  keyboardType: TextInputType.number,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  inputFormatters: [_strictDecimalFormatter],
                                   decoration: InputDecoration(
                                     hintText: net.toStringAsFixed(0),
                                     fillColor: const Color(0xFFF1F5F9),
@@ -4953,11 +5414,16 @@ class _BillingManagementViewState extends State<BillingManagementView>
     String? selectedMedId;
     String? medName;
     bool isCustom = false;
+    bool isControlledMed = false;
+    bool hasValidPrescription = false;
+    String? controlledWarningError;
+    final TextEditingController rxRefCtrl = TextEditingController();
     final TextEditingController customCtrl = TextEditingController();
     final TextEditingController priceCtrl = TextEditingController();
     final TextEditingController qtyCtrl = TextEditingController(text: '1');
     final TextEditingController discountCtrl = TextEditingController(text: '0');
     final TextEditingController paidCtrl = TextEditingController();
+    String? discountError;
     String payMode = 'Cash';
     bool isSubmitting = false;
     PharmacyLoyaltyBillingSelection loyaltySelection =
@@ -5187,7 +5653,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                       dropdownMap: {
                                         for (var med in _medicineInventory)
                                           med['id'].toString():
-                                              '${med['name']} (${med['quantity']} in stock)',
+                                              '${med['name']} (${med['quantity']} in stock • ₹${med['unit_price'] ?? med['selling_price'] ?? med['cost_per_unit'] ?? 0})${med['is_controlled'] == true ? ' • Rx Required' : ''}',
                                       },
                                       onChanged: (val) {
                                         if (val != null) {
@@ -5199,9 +5665,18 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                           setDlgState(() {
                                             selectedMedId = val;
                                             medName = med['name'];
+                                            isControlledMed =
+                                                med['is_controlled'] == true;
+                                            hasValidPrescription = false;
+                                            controlledWarningError = null;
+                                            rxRefCtrl.clear();
+                                            final resolvedPrice =
+                                                med['unit_price'] ??
+                                                    med['selling_price'] ??
+                                                    med['cost_per_unit'] ??
+                                                    0;
                                             priceCtrl.text =
-                                                (med['unit_price'] ?? '5.0')
-                                                    .toString();
+                                                resolvedPrice.toString();
                                           });
                                         }
                                       },
@@ -5268,15 +5743,50 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     0.0;
                                 final qt =
                                     int.tryParse(qtyCtrl.text.trim()) ?? 1;
-                                if (name.isEmpty || pr <= 0) return;
+                                if (name.isEmpty || pr <= 0 || qt <= 0) return;
+                                if (!isCustom && selectedMedId != null) {
+                                  final med = _medicineInventory.firstWhere(
+                                    (m) => m['id'].toString() == selectedMedId,
+                                    orElse: () => {},
+                                  );
+                                  if (med.isNotEmpty) {
+                                    final avail = int.tryParse((med['quantity'] ?? 0).toString()) ?? 0;
+                                    final alreadyAdded = items
+                                        .where((it) => (it['item_name'] ?? '').toString().trim().toLowerCase() == name.toLowerCase())
+                                        .fold<int>(0, (sum, it) => sum + ((it['quantity'] as int?) ?? 0));
+                                    if (qt + alreadyAdded > avail) {
+                                      setDlgState(() {
+                                        controlledWarningError =
+                                            'Insufficient stock for "$name": requested ${qt + alreadyAdded}, only $avail available.';
+                                      });
+                                      return;
+                                    }
+                                  }
+                                }
+                                if (!isCustom && isControlledMed) {
+                                  if (!hasValidPrescription ||
+                                      rxRefCtrl.text.trim().isEmpty) {
+                                    setDlgState(() {
+                                      controlledWarningError =
+                                          'Restricted: Verify a valid doctor\'s prescription and enter Rx # / Doctor Name before billing this controlled medicine.';
+                                    });
+                                    return;
+                                  }
+                                }
                                 setDlgState(() {
                                   items.add({
                                     'item_name': name,
                                     'unit_price': pr,
                                     'quantity': qt,
+                                    if (!isCustom && isControlledMed)
+                                      'prescription_ref': rxRefCtrl.text.trim(),
                                   });
                                   selectedMedId = null;
                                   medName = null;
+                                  isControlledMed = false;
+                                  hasValidPrescription = false;
+                                  controlledWarningError = null;
+                                  rxRefCtrl.clear();
                                   customCtrl.clear();
                                   priceCtrl.clear();
                                   qtyCtrl.text = '1';
@@ -5285,6 +5795,88 @@ class _BillingManagementViewState extends State<BillingManagementView>
                             ),
                           ],
                         ),
+                        if (!isCustom && isControlledMed) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFFCA5A5)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.warning_amber_rounded,
+                                        color: AppTheme.dangerColor, size: 18),
+                                    SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Controlled Pharmaceutical: Doctor\'s prescription verification is mandatory before billing.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF991B1B),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                CheckboxListTile(
+                                  value: hasValidPrescription,
+                                  onChanged: (v) => setDlgState(() {
+                                    hasValidPrescription = v ?? false;
+                                    controlledWarningError = null;
+                                  }),
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  activeColor: const Color(0xFF16A34A),
+                                  title: const Text(
+                                    'Valid Doctor\'s Prescription Verified',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.textPrimaryColor,
+                                    ),
+                                  ),
+                                ),
+                                if (hasValidPrescription)
+                                  TextField(
+                                    controller: rxRefCtrl,
+                                    onChanged: (_) => setDlgState(
+                                        () => controlledWarningError = null),
+                                    decoration: InputDecoration(
+                                      hintText:
+                                          'Enter Prescription # / Doctor Name *',
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: Colors.white,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                        borderSide: const BorderSide(
+                                            color: Color(0xFFE2E8F0)),
+                                      ),
+                                    ),
+                                  ),
+                                if (controlledWarningError != null) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    controlledWarningError!,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.dangerColor,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 16),
 
                         if (items.isNotEmpty) ...[
@@ -5399,7 +5991,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     _buildLabel('Paid Amount (₹)'),
                                     TextFormField(
                                       controller: paidCtrl,
-                                      keyboardType: TextInputType.number,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      inputFormatters: [_strictDecimalFormatter],
                                       decoration: InputDecoration(
                                         fillColor: const Color(0xFFF1F5F9),
                                         filled: true,
@@ -5441,7 +6037,9 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                       : Colors.grey.shade300,
                                 ),
                               ),
-                              child: CheckboxListTile(
+                              child: Material(
+                                color: Colors.transparent,
+                                child: CheckboxListTile(
                                 contentPadding: EdgeInsets.zero,
                                 dense: true,
                                 activeColor: Colors.green.shade700,
@@ -5504,6 +6102,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   ),
                                 ),
                               ),
+                            ),
                             ),
                             if (applyCashback && maxCashbackCoins > 0) ...[
                               Text(
@@ -5800,6 +6399,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
     final List<Map<String, dynamic>> items = [];
     final TextEditingController discountCtrl = TextEditingController(text: '0');
     final TextEditingController paidCtrl = TextEditingController();
+    String? discountError;
     String payMode = 'Cash';
     bool isSubmitting = false;
 
@@ -6047,7 +6647,11 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     _buildLabel('Paid Amount (₹)'),
                                     TextFormField(
                                       controller: paidCtrl,
-                                      keyboardType: TextInputType.number,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      inputFormatters: [_strictDecimalFormatter],
                                       decoration: InputDecoration(
                                         fillColor: const Color(0xFFF1F5F9),
                                         filled: true,
@@ -8189,13 +8793,18 @@ class _BillingManagementViewState extends State<BillingManagementView>
                       _buildLabel('Special Discount (₹)'),
                       TextFormField(
                         controller: discountCtrl,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: [
+                          _strictDecimalFormatter,
+                        ],
                         decoration: const InputDecoration(
                           prefixText: '₹ ',
                           hintText: '0',
                         ),
                         onChanged: (val) {
-                          final d = double.tryParse(val) ?? 0;
+                          final d = (double.tryParse(val) ?? 0).clamp(0.0, gross);
                           final net = (gross - d) > 0 ? (gross - d) : 0.0;
                           paymentAmtCtrl.text = net.toStringAsFixed(2);
                           setDlgState(() {});
@@ -8207,7 +8816,10 @@ class _BillingManagementViewState extends State<BillingManagementView>
                       _buildLabel('Initial Payment Collected (₹)'),
                       TextFormField(
                         controller: paymentAmtCtrl,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: [_strictDecimalFormatter],
                         decoration: const InputDecoration(
                           prefixText: '₹ ',
                           hintText: 'Enter amount',
@@ -8775,7 +9387,13 @@ class _BillingManagementViewState extends State<BillingManagementView>
       _svcNameController.clear();
       _svcPriceController.clear();
       _svcDescController.clear();
-      _svcCategory = role == 'Lab' ? 'Lab' : 'General';
+      if (role == 'Lab') {
+        _svcCategory = 'Lab';
+      } else if (role == 'Pharmacy' || role == 'Pharmacy Admin') {
+        _svcCategory = 'Pharmacy';
+      } else {
+        _svcCategory = 'General';
+      }
     }
 
     final initialName = service != null
@@ -8788,6 +9406,10 @@ class _BillingManagementViewState extends State<BillingManagementView>
         ? (service['description']?.toString() ?? '')
         : '';
     final initialCat = _svcCategory;
+
+    final formKey = GlobalKey<FormState>();
+    String? dialogError;
+    bool isSaving = false;
 
     showDialog(
       context: context,
@@ -8825,102 +9447,304 @@ class _BillingManagementViewState extends State<BillingManagementView>
                 content: SingleChildScrollView(
                   child: SizedBox(
                     width: dIsMobile ? double.maxFinite : 400,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildLabel('Service Name *'),
-                        TextFormField(
-                          controller: _svcNameController,
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. CBC Blood Test',
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildLabel('Price (₹) *'),
-                        TextFormField(
-                          controller: _svcPriceController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(hintText: '0.00'),
-                        ),
-                        const SizedBox(height: 16),
-                        if (role != 'Lab') ...[
-                          _buildLabel('Category *'),
-                          CustomDropdownSearch(
-                            label: '',
-                            value: _svcCategory,
-                            dropdownItems: const [
-                              'OP',
-                              'IP',
-                              'Home Care',
-                              'OT',
-                              'Lab',
-                              'Pharmacy',
-                              'General',
+                    child: Form(
+                      key: formKey,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (dialogError != null) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF2F2),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.red.shade300),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.error_outline, color: Colors.red.shade700, size: 18),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      dialogError!,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.red.shade700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          _buildLabel('Service Name *'),
+                          TextFormField(
+                            controller: _svcNameController,
+                            inputFormatters: [
+                              TextInputFormatter.withFunction((oldValue, newValue) {
+                                if (newValue.text.isEmpty ||
+                                    RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]*$').hasMatch(newValue.text)) {
+                                  return newValue;
+                                }
+                                return oldValue;
+                              }),
                             ],
-                            onChanged: (val) {
-                              if (val != null) {
-                                setDialogState(() => _svcCategory = val);
+                            decoration: const InputDecoration(
+                              hintText: 'e.g. CBC Blood Test',
+                            ),
+                            onChanged: (_) {
+                              if (dialogError != null) {
+                                setDialogState(() => dialogError = null);
                               }
+                            },
+                            validator: (v) {
+                              final t = (v ?? '').trim();
+                              if (t.isEmpty) {
+                                return 'Service name is required';
+                              }
+                              if (!RegExp(r'[A-Za-z]').hasMatch(t)) {
+                                return 'Service name must contain letters (not only numbers or symbols)';
+                              }
+                              if (!RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]+$').hasMatch(t)) {
+                                return 'Service name contains invalid special characters';
+                              }
+                              return null;
                             },
                           ),
                           const SizedBox(height: 16),
-                        ],
-                        _buildLabel('Description'),
-                        TextFormField(
-                          controller: _svcDescController,
-                          maxLines: 2,
-                          decoration: const InputDecoration(
-                            hintText: 'Brief details...',
+                          _buildLabel('Price (₹) *'),
+                          TextFormField(
+                            controller: _svcPriceController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: [
+                              TextInputFormatter.withFunction((oldValue, newValue) {
+                                final t = newValue.text;
+                                if (t.isEmpty) return newValue;
+                                if (!RegExp(r'^\d{0,7}(\.\d{0,2})?$').hasMatch(t)) {
+                                  return oldValue;
+                                }
+                                final parsed = double.tryParse(t);
+                                if (parsed != null && parsed > 1000000) {
+                                  return oldValue;
+                                }
+                                return newValue;
+                              }),
+                            ],
+                            decoration: const InputDecoration(
+                              hintText: '0.00 (Max ₹10,00,000)',
+                            ),
+                            onChanged: (_) {
+                              if (dialogError != null) {
+                                setDialogState(() => dialogError = null);
+                              }
+                            },
+                            validator: (v) {
+                              final t = (v ?? '').trim();
+                              if (t.isEmpty) {
+                                return 'Price is required';
+                              }
+                              if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(t)) {
+                                return 'Enter a valid non-negative price (max 2 decimal places)';
+                              }
+                              final p = double.tryParse(t);
+                              if (p == null || p < 0) {
+                                return 'Price cannot be negative';
+                              }
+                              if (p > 1000000) {
+                                return 'Price cannot exceed ₹10,00,000.00';
+                              }
+                              return null;
+                            },
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 16),
+                          if (role != 'Lab') ...[
+                            _buildLabel('Category *'),
+                            CustomDropdownSearch(
+                              label: '',
+                              value: _svcCategory,
+                              dropdownItems: (role == 'Pharmacy' || role == 'Pharmacy Admin')
+                                  ? const ['Pharmacy']
+                                  : const [
+                                      'OP',
+                                      'IP',
+                                      'Home Care',
+                                      'OT',
+                                      'Lab',
+                                      'Pharmacy',
+                                      'General',
+                                    ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setDialogState(() {
+                                    _svcCategory = val;
+                                    dialogError = null;
+                                  });
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          _buildLabel('Description'),
+                          TextFormField(
+                            controller: _svcDescController,
+                            maxLines: 2,
+                            inputFormatters: [
+                              TextInputFormatter.withFunction((oldValue, newValue) {
+                                if (newValue.text.isEmpty ||
+                                    RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]*$').hasMatch(newValue.text)) {
+                                  return newValue;
+                                }
+                                return oldValue;
+                              }),
+                            ],
+                            decoration: const InputDecoration(
+                              hintText: 'e.g. Paracetamol 500mg tablet',
+                            ),
+                            onChanged: (_) {
+                              if (dialogError != null) {
+                                setDialogState(() => dialogError = null);
+                              }
+                            },
+                            validator: (v) {
+                              if (v == null || v.isEmpty) return null;
+                              final t = v.trim();
+                              if (t.isEmpty) {
+                                return 'Description cannot be only whitespace';
+                              }
+                              if (!RegExp(r'[A-Za-z]').hasMatch(t)) {
+                                return 'Description must contain letters (not only numbers or symbols)';
+                              }
+                              if (!RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]+$').hasMatch(t)) {
+                                return 'Description contains invalid special characters';
+                              }
+                              return null;
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
                 actions: [
                   OutlinedButton(
-                    onPressed: () => DiscardDialogHelper.handleCancelOrDismiss(
-                      ctx,
-                      isDirty: isDirty(),
-                    ),
+                    onPressed: isSaving
+                        ? null
+                        : () => DiscardDialogHelper.handleCancelOrDismiss(
+                              ctx,
+                              isDirty: isDirty(),
+                            ),
                     style: AppTheme.cancelButton,
                     child: const Text('Cancel'),
                   ),
                   ElevatedButton(
-                    onPressed: () async {
-                      if (_svcNameController.text.trim().isEmpty ||
-                          _svcPriceController.text.trim().isEmpty)
-                        return;
-                      final messenger = ScaffoldMessenger.of(context);
-                      try {
-                        await _billingCtrl.saveBillingService(
-                          name: _svcNameController.text.trim(),
-                          category: _svcCategory,
-                          price: double.parse(_svcPriceController.text.trim()),
-                          description: _svcDescController.text.trim(),
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop();
-                        if (mounted) _loadCatalog();
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('Service saved successfully!'),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                      } catch (e) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text('Error: $e'),
-                            backgroundColor: Colors.red,
-                          ),
-                        );
-                      }
-                    },
+                    onPressed: isSaving
+                        ? null
+                        : () async {
+                            if (!formKey.currentState!.validate()) {
+                              final tName = _svcNameController.text.trim();
+                              final tPrice = _svcPriceController.text.trim();
+                              String msg = 'Please fix the highlighted validation errors.';
+                              if (tName.isEmpty && tPrice.isEmpty) {
+                                msg = 'Service Name and Price are required.';
+                              } else if (tName.isEmpty) {
+                                msg = 'Service Name is required.';
+                              } else if (!RegExp(r'[A-Za-z]').hasMatch(tName)) {
+                                msg = 'Service Name must contain letters (cannot be only numbers or symbols).';
+                              } else if (tPrice.isEmpty) {
+                                msg = 'Price is required.';
+                              }
+                              setDialogState(() => dialogError = msg);
+                              return;
+                            }
+                            final enteredName = _svcNameController.text.trim();
+                            final enteredCat = _svcCategory.trim();
+                            final currentId = service?['id'];
+                            final isDup = _catalogServices.any((s) {
+                              if (currentId != null && s['id'] == currentId) {
+                                return false;
+                              }
+                              final sName = (s['name'] ?? '').toString().trim().toLowerCase();
+                              final sCat = (s['category'] ?? '').toString().trim().toLowerCase();
+                              return sName == enteredName.toLowerCase() &&
+                                  sCat == enteredCat.toLowerCase();
+                            });
+                            if (isDup) {
+                              setDialogState(() {
+                                dialogError =
+                                    'Duplicate prevented: "$enteredName" already exists in $enteredCat.';
+                              });
+                              return;
+                            }
+
+                            setDialogState(() {
+                              isSaving = true;
+                              dialogError = null;
+                            });
+                            final messenger = ScaffoldMessenger.of(context);
+                            try {
+                              final parsedPrice = double.parse(_svcPriceController.text.trim());
+                              if (service == null) {
+                                await _billingCtrl.saveBillingService(
+                                  name: enteredName,
+                                  category: enteredCat,
+                                  price: parsedPrice,
+                                  description: _svcDescController.text.trim(),
+                                );
+                              } else {
+                                final putRes = await ApiService.put(
+                                  '${ApiEndpoints.baseUrl}/billing/services/${service['id']}',
+                                  {
+                                    'name': enteredName,
+                                    'category': enteredCat,
+                                    'price': parsedPrice,
+                                    'description': _svcDescController.text.trim(),
+                                  },
+                                );
+                                final putBody = ApiService.decodeJsonResponse(putRes);
+                                if (putRes.statusCode != 200 || putBody['success'] != true) {
+                                  throw Exception(putBody['message'] ?? 'Failed to update service');
+                                }
+                              }
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                              if (mounted) _loadCatalog();
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    service == null
+                                        ? 'Service saved successfully!'
+                                        : 'Service updated successfully!',
+                                  ),
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                            } catch (e) {
+                              final cleanErr = e.toString().replaceFirst('Exception: ', '');
+                              setDialogState(() {
+                                isSaving = false;
+                                dialogError = cleanErr;
+                              });
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(cleanErr),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          },
                     style: AppTheme.primaryButton,
-                    child: const Text('Save'),
+                    child: isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Save'),
                   ),
                 ],
               ),
@@ -9737,7 +10561,13 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                 _buildLabel('Discount (₹)'),
                                 TextFormField(
                                   controller: discCtrl,
-                                  keyboardType: TextInputType.number,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  inputFormatters: [
+                                    _strictDecimalFormatter,
+                                  ],
                                   decoration: const InputDecoration(
                                     contentPadding: EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -9745,7 +10575,8 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                     ),
                                   ),
                                   onChanged: (val) {
-                                    final d = double.tryParse(val) ?? 0.0;
+                                    final d = (double.tryParse(val) ?? 0.0)
+                                        .clamp(0.0, double.infinity);
                                     setDState(() {
                                       balancePayCtrl.text = math
                                           .max(0.0, balance - (d - oldDiscount))
@@ -10866,6 +11697,9 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                                     const TextInputType.numberWithOptions(
                                                       decimal: true,
                                                     ),
+                                                inputFormatters: [
+                                                  _strictDecimalFormatter,
+                                                ],
                                                 decoration:
                                                     const InputDecoration(
                                                       contentPadding:
@@ -10876,8 +11710,9 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                                     ),
                                                 onChanged: (val) {
                                                   final double disc =
-                                                      double.tryParse(val) ??
-                                                      0.0;
+                                                      (double.tryParse(val) ??
+                                                              0.0)
+                                                          .clamp(0.0, grandDue);
                                                   final double rem =
                                                       (grandDue - disc).clamp(
                                                         0.0,

@@ -128,6 +128,11 @@ class AppRoutes {
   static const String pharmacyAttendance = '/pharmacy/my-attendance';
   static const String pharmacyLoyalty = '/pharmacy/loyalty';
 
+  // Inventory Manager Portal Routes
+  static const String inventoryDashboard = '/inventory-portal/dashboard';
+  static const String inventoryProfile = '/inventory-portal/profile';
+  static const String inventoryAttendance = '/inventory-portal/my-attendance';
+
   // Patient Portal Feature Flag & Routes
   static bool get showPatientPortal => true;
   static const String patientDashboard = '/patient/dashboard';

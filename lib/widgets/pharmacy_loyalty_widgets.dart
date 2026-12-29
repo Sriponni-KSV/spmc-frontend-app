@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../controllers/pharmacy_loyalty_controller.dart';
 import '../utils/app_theme.dart';
 
@@ -185,6 +186,20 @@ class _PharmacyLoyaltyBillingPanelState
       return;
     }
 
+    if (!RegExp(r'^\d{10}$').hasMatch(mob)) {
+      setState(() {
+        _member = null;
+        _activeOffers = [];
+        _selectedOfferId = null;
+        _earnedPreview = 0;
+        _redemptionInr = 0;
+        _offerDiscountInr = 0;
+        _statusMsg = 'Please enter a valid 10-digit mobile number.';
+      });
+      _emitSelection();
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _statusMsg = null;
@@ -207,7 +222,10 @@ class _PharmacyLoyaltyBillingPanelState
         _redemptionError = res['redemptionError']?.toString();
         _settings = Map<String, dynamic>.from(res['settings'] ?? {});
         if (_member == null) {
-          _statusMsg = 'No loyalty member found for $mob';
+          final unregPatient = res['unregistered_patient_name']?.toString();
+          _statusMsg = (unregPatient != null && unregPatient.isNotEmpty)
+              ? 'Patient "$unregPatient" ($mob) is not enrolled in Loyalty/Pharmacy Membership.'
+              : 'No loyalty member found for $mob';
         }
       });
       _emitSelection();
@@ -279,9 +297,15 @@ class _PharmacyLoyaltyBillingPanelState
                 child: TextField(
                   controller: _mobileCtrl,
                   keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                  maxLength: 10,
                   style: const TextStyle(fontSize: 12.5),
                   decoration: InputDecoration(
-                    hintText: 'Search customer mobile...',
+                    hintText: 'Enter 10-digit mobile...',
+                    counterText: '',
                     isDense: true,
                     filled: true,
                     fillColor: Colors.white,
@@ -307,7 +331,14 @@ class _PharmacyLoyaltyBillingPanelState
           ),
           if (_statusMsg != null) ...[
             const SizedBox(height: 6),
-            Text(_statusMsg!, style: const TextStyle(fontSize: 11.5, color: Colors.orange)),
+            Text(
+              _statusMsg!,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.red.shade700,
+              ),
+            ),
           ],
           if (_member != null) ...[
             const SizedBox(height: 10),

@@ -310,7 +310,7 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                     controller: reasonCtrl,
                     maxLines: 3,
                     decoration: InputDecoration(
-                      labelText: 'Reason *',
+                      label: AppTheme.requiredLabel('Reason *'),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
@@ -1452,7 +1452,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
                     controller: reasonCtrl,
                     maxLines: 3,
                     decoration: InputDecoration(
-                      labelText: 'Reason *',
+                      label: AppTheme.requiredLabel('Reason *'),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),

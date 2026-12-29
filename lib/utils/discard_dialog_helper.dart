@@ -31,7 +31,8 @@ class DiscardDialogHelper {
     String? confirmText,
     String? cancelText,
   }) async {
-    final isMobile = MediaQuery.of(context).size.width < 500;
+    if (!context.mounted) return false;
+    final isMobile = (MediaQuery.maybeOf(context)?.size.width ?? 800) < 500;
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -140,8 +141,11 @@ class DiscardDialogHelper {
     String? message,
     dynamic popResult,
   }) async {
+    if (!context.mounted) return false;
     if (!isDirty) {
-      Navigator.of(context).pop(popResult);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(popResult);
+      }
       return true;
     }
     final shouldDiscard = await showDiscardWarningDialog(
@@ -151,7 +155,9 @@ class DiscardDialogHelper {
     );
     if (shouldDiscard && context.mounted) {
       clear();
-      Navigator.of(context).pop(popResult);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(popResult);
+      }
       return true;
     }
     return false;

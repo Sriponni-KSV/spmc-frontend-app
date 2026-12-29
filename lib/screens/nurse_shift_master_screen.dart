@@ -1315,7 +1315,7 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Shift Code *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                                    AppTheme.requiredLabel('Shift Code *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                                     const SizedBox(height: 6),
                                     TextFormField(
                                       controller: codeCtrl,
@@ -1347,7 +1347,7 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Shift Name *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                                    AppTheme.requiredLabel('Shift Name *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                                     const SizedBox(height: 6),
                                     TextFormField(
                                       controller: nameCtrl,
@@ -1372,7 +1372,7 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                           const SizedBox(height: 14),
 
                           // Start Time & End Time Pickers
-                          const Text('Shift Duty Window *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                          AppTheme.requiredLabel('Shift Duty Window *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                           const SizedBox(height: 6),
                           Row(
                             children: [
@@ -1519,7 +1519,7 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Break Duration *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                                    AppTheme.requiredLabel('Break Duration *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                                     const SizedBox(height: 6),
                                     CustomDropdownSearch(
                                       label: '',
@@ -1549,7 +1549,7 @@ class _NurseShiftMasterScreenState extends State<NurseShiftMasterScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Status *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                                    AppTheme.requiredLabel('Status *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                                     const SizedBox(height: 6),
                                     CustomDropdownSearch(
                                       label: '',

@@ -3755,6 +3755,9 @@ extension AppLocalizationExtension on BuildContext {
         return tr('lab_technician', fallback: 'Lab Technician');
       case 'pharmacist':
         return tr('pharmacist', fallback: 'Pharmacist');
+      case 'inventory manager':
+      case 'inventory_manager':
+        return tr('inventory_manager', fallback: 'Inventory Manager');
       case 'anaesthetist':
         return tr('anaesthetist', fallback: 'Anaesthetist');
       default:

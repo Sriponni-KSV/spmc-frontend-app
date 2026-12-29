@@ -36,7 +36,7 @@ class BillingController {
         'description': description ?? '',
       });
       final body = jsonDecode(response.body);
-      if (response.statusCode != 200) {
+      if (response.statusCode != 200 && response.statusCode != 201) {
         throw Exception(body['message'] ?? 'Failed to save billing service');
       }
       return Map<String, dynamic>.from(body['data']);
@@ -102,6 +102,7 @@ class BillingController {
     List<int>? labRequestIds,
     required List<Map<String, dynamic>> items,
     required double discount,
+    double? gstRate,
     Map<String, dynamic>? initialPayment,
     Map<String, dynamic>? loyalty,
     int? coinsToRedeem,
@@ -121,6 +122,7 @@ class BillingController {
         if (labRequestIds != null && labRequestIds.isNotEmpty) 'lab_request_ids': labRequestIds,
         'items': items,
         'discount': discount,
+        if (gstRate != null) 'gst_rate': gstRate,
         if (initialPayment != null) 'initial_payment': initialPayment,
         if (loyalty != null) 'loyalty': loyalty,
         if (coinsToRedeem != null && coinsToRedeem > 0) 'coins_to_redeem': coinsToRedeem,

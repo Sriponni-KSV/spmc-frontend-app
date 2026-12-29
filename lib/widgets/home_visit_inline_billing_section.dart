@@ -766,7 +766,7 @@ class _HomeVisitInlineBillingSectionState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          AppTheme.requiredLabel(
                             context.hv('Attender Name *', 'உதவியாளர் பெயர் *'),
                             style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimaryColor),
                           ),
@@ -908,7 +908,7 @@ class _HomeVisitInlineBillingSectionState
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: AppTheme.requiredLabel(
                         context.hv(
                           'Attender Digital Signature Pad *',
                           'உதவியாளர் டிஜிட்டல் கையொப்பப் பலகை *',

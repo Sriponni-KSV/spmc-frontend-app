@@ -1284,7 +1284,7 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
             children: [
               TextField(
                 controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Benefit Title *'),
+                decoration: InputDecoration(label: AppTheme.requiredLabel('Benefit Title *')),
               ),
               DropdownButtonFormField<String>(
                 value: type,

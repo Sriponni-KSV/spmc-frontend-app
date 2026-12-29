@@ -108,10 +108,10 @@ class _AdminSpecializationsCatalogViewState
               key: formKey,
               child: TextFormField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Specialization / Department *',
+                decoration: InputDecoration(
+                  label: AppTheme.requiredLabel('Specialization / Department *'),
                   hintText: 'e.g. Cardiology, Orthopedics, Nephrology',
-                  prefixIcon: Icon(Icons.medical_services_outlined),
+                  prefixIcon: const Icon(Icons.medical_services_outlined),
                 ),
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Specialization name is required' : null,

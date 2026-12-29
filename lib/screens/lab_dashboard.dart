@@ -3776,12 +3776,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                               return null;
                                             },
                                             style: const TextStyle(fontSize: 13),
-                                            decoration: const InputDecoration(
+                                            decoration: InputDecoration(
                                               isDense: true,
-                                              labelText: 'Observed *',
+                                              label: AppTheme.requiredLabel('Observed *'),
                                               filled: true,
                                               fillColor: Colors.white,
-                                              border: OutlineInputBorder(),
+                                              border: const OutlineInputBorder(),
                                               counterText: '',
                                             ),
                                           ),

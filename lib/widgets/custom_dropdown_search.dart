@@ -867,31 +867,40 @@ class _CustomDropdownSearchState extends State<CustomDropdownSearch>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.label.isNotEmpty) ...[
-            Text.rich(
-              TextSpan(
-                children: [
+            Builder(
+              builder: (context) {
+                final hasTrailingStar = widget.label.trimRight().endsWith('*');
+                final cleanLabel = hasTrailingStar
+                    ? widget.label.replaceFirst(RegExp(r'\s*\*\s*$'), '')
+                    : widget.label;
+                final showStar = widget.requiredMark || hasTrailingStar;
+                return Text.rich(
                   TextSpan(
-                    text: widget.label,
-                    style: TextStyle(
-                      fontFamily: 'Manrope',
-                      color: AppTheme.isDark(context)
-                          ? AppTheme.darkTextPrimaryColor
-                          : Colors.grey.shade700,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (widget.requiredMark)
-                    const TextSpan(
-                      text: ' *',
-                      style: TextStyle(
-                        color: Colors.red,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                    children: [
+                      TextSpan(
+                        text: cleanLabel,
+                        style: TextStyle(
+                          fontFamily: 'Manrope',
+                          color: AppTheme.isDark(context)
+                              ? AppTheme.darkTextPrimaryColor
+                              : Colors.grey.shade700,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                ],
-              ),
+                      if (showStar)
+                        const TextSpan(
+                          text: ' *',
+                          style: TextStyle(
+                            color: Colors.red,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 8),
           ],

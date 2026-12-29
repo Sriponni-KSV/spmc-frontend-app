@@ -3284,7 +3284,7 @@ class _IPDPatientDetailPageState extends State<IPDPatientDetailPage>
 
     InputDecoration buildDeco(String label, String hint, String unit) {
       return InputDecoration(
-        labelText: '$label *',
+        label: AppTheme.requiredLabel('$label *'),
         hintText: hint,
         suffixText: unit,
         filled: true,
