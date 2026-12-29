@@ -36,6 +36,9 @@ class NurseNavConfig {
   /// Home Visit Care & Services (Visible)
   static const bool showHomeVisitCare = true;
 
+  /// Smart Consultation Queue (Visible)
+  static const bool showConsultationQueue = true;
+
   /// Appointments (Visible)
   static const bool showAppointments = true;
 
@@ -95,6 +98,13 @@ class NurseNavConfig {
         label: 'OPD Assistance',
         permissionRequired: 'opd_assistance',
         isVisible: showOpdAssistance,
+      ),
+      const NurseNavItem(
+        index: 12,
+        icon: Icons.queue_play_next_outlined,
+        label: 'Consultation Queue',
+        permissionRequired: 'opd_assistance',
+        isVisible: showConsultationQueue,
       ),
       const NurseNavItem(
         index: 6,

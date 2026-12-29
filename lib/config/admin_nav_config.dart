@@ -106,6 +106,9 @@ class AdminNavConfig {
   /// OPD Management (Visible)
   static const bool showOpdManagement = true;
 
+  /// Smart Consultation Queue (Visible)
+  static const bool showConsultationQueue = true;
+
   /// IPD Management (Visible)
   static const bool showIpdManagement = true;
 
@@ -192,6 +195,13 @@ class AdminNavConfig {
         label: 'OPD Management',
         permissionRequired: 'opd_assistance',
         isVisible: showOpdManagement,
+      ),
+      const AdminNavItem(
+        index: 28,
+        icon: Icons.queue_play_next_outlined,
+        label: 'Consultation Queue',
+        permissionRequired: 'opd_assistance',
+        isVisible: showConsultationQueue,
       ),
       const AdminNavItem(
         index: 6,
@@ -414,6 +424,12 @@ class AdminNavConfig {
           index: 5,
           icon: Icons.medical_services_outlined,
           label: 'OPD Management',
+        ),
+      if (showConsultationQueue && canOpd)
+        const AdminNavEntry(
+          index: 28,
+          icon: Icons.queue_play_next_outlined,
+          label: 'Consultation Queue',
         ),
       if (showHomeVisitCare && hasPerm('home_visit_care'))
         const AdminNavEntry(

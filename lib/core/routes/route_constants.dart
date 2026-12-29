@@ -45,6 +45,7 @@ class AppRoutes {
   static const String adminAttendance = '/admin/attendance';
   static const String adminPayroll = '/admin/payroll';
   static const String adminMembershipRewards = '/admin/membership-rewards';
+  static const String adminConsultationQueue = '/admin/consultation-queue';
 
   // Nurse Routes
   static const String nurseDashboard = '/nurse/dashboard';
@@ -65,6 +66,7 @@ class AppRoutes {
   static const String nurseOt = '/nurse/ot-management';
   static const String nurseSampleTracking = '/nurse/lab-sample-barcodes';
   static const String nurseHomeVisits = '/nurse/home-visits';
+  static const String nurseConsultationQueue = '/nurse/consultation-queue';
   static const String nurseAttendance = '/nurse/my-attendance';
   static const String nurseHomeVisitExecute = '/nurse/home-visits/execute/:id';
   static const String nurseHomeVisitSummary = '/nurse/home-visits/summary/:id';
@@ -88,6 +90,7 @@ class AppRoutes {
   static const String doctorPatientRegistry = '/doctor/patient-registry';
   static const String doctorAppointments = '/doctor/appointments';
   static const String doctorAttendance = '/doctor/my-attendance';
+  static const String doctorConsultationQueue = '/doctor/consultation-queue';
 
   // Reception & Front Desk Routes
   static const String receptionDashboard = '/reception/dashboard';
@@ -105,6 +108,8 @@ class AppRoutes {
   static const String frontDeskProfile = '/reception/profile';
   static const String frontDeskProfileEdit = '/reception/profile/edit';
   static const String frontDeskAttendance = '/reception/my-attendance';
+  static const String frontDeskConsultationQueue =
+      '/reception/consultation-queue';
 
   // Lab Routes
   static const String labDashboard = '/lab/dashboard';

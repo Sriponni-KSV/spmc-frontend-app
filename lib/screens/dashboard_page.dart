@@ -17,6 +17,7 @@ import '../widgets/nurse_widgets.dart' hide PatientModel;
 import '../controllers/appointment_controller.dart';
 import '../models/appointment_model.dart';
 import 'new_consultation.dart';
+import 'consultation_queue_view.dart';
 import '../utils/date_formatter.dart';
 import '../utils/logout_helper.dart';
 import '../services/token_service.dart';
@@ -1044,6 +1045,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context.go(AppRoutes.doctorAppointments);
     } else if (index == 9) {
       context.go(AppRoutes.doctorAttendance);
+    } else if (index == 10) {
+      context.go(AppRoutes.doctorConsultationQueue);
     } else {
       context.go(AppRoutes.doctorDashboard);
     }
@@ -1251,6 +1254,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return const AccessDeniedWidget();
       case 9:
         return MyAttendanceView(isMobile: isMobile);
+      case 10:
+        return ConsultationQueueView(isMobile: isMobile);
       default:
         return isAnaesthetist
             ? _buildAnaesthetistDashboardView(isMobile)
@@ -5897,6 +5902,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           context.go(AppRoutes.doctorPatientRegistry);
         } else if (index == 8) {
           context.go(AppRoutes.doctorAppointments);
+        } else if (index == 9) {
+          context.go(AppRoutes.doctorAttendance);
+        } else if (index == 10) {
+          context.go(AppRoutes.doctorConsultationQueue);
         } else {
           context.go(AppRoutes.doctorDashboard);
         }

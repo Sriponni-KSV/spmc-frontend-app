@@ -16,6 +16,7 @@ import 'appointments_view.dart';
 import 'doctors_view.dart';
 import 'nurse_profile_view.dart';
 import 'opd_management.dart';
+import 'consultation_queue_view.dart';
 import 'ipd_management.dart';
 import 'ot_management.dart';
 import 'home_visit_list_view.dart';
@@ -560,6 +561,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       case 11:
         context.go(AppRoutes.nurseSampleTracking);
         break;
+      case 12:
+        context.go(AppRoutes.nurseConsultationQueue);
+        break;
       default:
         context.go(AppRoutes.nurseDashboard);
     }
@@ -934,6 +938,8 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         return const AccessDeniedWidget();
       case 11:
         return NurseSampleTrackingWidget(isMobile: isMobile);
+      case 12:
+        return ConsultationQueueView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }

@@ -724,6 +724,13 @@ class AppRouter {
             child: AdminDashboardScreen(initialIndex: 27),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.adminConsultationQueue,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('admin_dashboard'),
+            child: AdminDashboardScreen(initialIndex: 28),
+          ),
+        ),
 
         // --- Nurse Protected Routes ---
         GoRoute(
@@ -832,6 +839,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
             child: NurseDashboardScreen(initialIndex: 5),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.nurseConsultationQueue,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(initialIndex: 12),
           ),
         ),
         GoRoute(
@@ -1153,6 +1167,13 @@ class AppRouter {
             child: DashboardScreen(initialIndex: 9),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.doctorConsultationQueue,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('doctor_dashboard'),
+            child: DashboardScreen(initialIndex: 10),
+          ),
+        ),
 
         // --- Reception Protected Routes ---
         GoRoute(
@@ -1262,6 +1283,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('reception_dashboard'),
             child: FrontDeskDashboardScreen(initialIndex: 7),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.frontDeskConsultationQueue,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('reception_dashboard'),
+            child: FrontDeskDashboardScreen(initialIndex: 8),
           ),
         ),
 

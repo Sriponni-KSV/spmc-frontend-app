@@ -13,6 +13,7 @@ import '../models/patient_model.dart';
 import 'new_patient_registration.dart';
 import 'patients_view.dart';
 import 'appointments_view.dart';
+import 'consultation_queue_view.dart';
 import 'doctors_view.dart';
 import '../widgets/access_denied_widget.dart';
 import '../controllers/appointment_controller.dart';
@@ -239,6 +240,9 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         break;
       case 7:
         context.go(AppRoutes.frontDeskAttendance);
+        break;
+      case 8:
+        context.go(AppRoutes.frontDeskConsultationQueue);
         break;
       default:
         context.go(AppRoutes.receptionDashboard);
@@ -517,6 +521,8 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
         return const AccessDeniedWidget();
       case 7:
         return MyAttendanceView(isMobile: isMobile);
+      case 8:
+        return ConsultationQueueView(isMobile: isMobile);
       default:
         return _buildDashboardView(isMobile);
     }
@@ -727,6 +733,13 @@ class _FrontDeskDashboardScreenState extends State<FrontDeskDashboardScreen> {
                                   isMobile: isMobile,
                                   isCollapsed: showCollapsed,
                                 ),
+                              _buildSidebarItem(
+                                8,
+                                Icons.queue_play_next_outlined,
+                                'Consultation Queue',
+                                isMobile: isMobile,
+                                isCollapsed: showCollapsed,
+                              ),
                               if ((user?.hasPermission('view_patients') ?? false) ||
                                   (user?.hasPermission('book_appointment') ?? false))
                                 _buildSidebarItem(
