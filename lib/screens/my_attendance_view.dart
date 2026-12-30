@@ -217,6 +217,7 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
     DateTime endDate = DateTime.now();
     String leaveType = 'Casual Leave';
     final reasonCtrl = TextEditingController();
+    String? reasonError;
     bool submitting = false;
 
     await showDialog(
@@ -258,10 +259,12 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                       Expanded(
                         child: InkWell(
                           onTap: () async {
+                            final now = DateTime.now();
+                            final today = DateTime(now.year, now.month, now.day);
                             final picked = await showDatePicker(
                               context: ctx,
-                              initialDate: startDate,
-                              firstDate: DateTime.now().subtract(const Duration(days: 7)),
+                              initialDate: startDate.isBefore(today) ? today : startDate,
+                              firstDate: today,
                               lastDate: DateTime(2030),
                             );
                             if (picked != null) {
@@ -309,8 +312,21 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                   TextField(
                     controller: reasonCtrl,
                     maxLines: 3,
+                    onChanged: (val) {
+                      final trimmed = val.trim();
+                      String? nextErr;
+                      if (trimmed.isNotEmpty && !RegExp(r'[A-Za-z]').hasMatch(trimmed)) {
+                        nextErr = 'Please enter a valid leave reason containing text (not just numbers or symbols).';
+                      }
+                      if (nextErr != reasonError) {
+                        setDialogState(() => reasonError = nextErr);
+                      }
+                    },
                     decoration: InputDecoration(
-                      labelText: 'Reason *',
+                      label: AppTheme.requiredLabel('Reason *'),
+                      hintText: 'Enter reason for leave (e.g. Personal appointment)',
+                      errorText: reasonError,
+                      errorMaxLines: 2,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
@@ -368,6 +384,7 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
     final inCtrl = TextEditingController(text: existingRecord?['in_time']?.toString() ?? '06:00');
     final outCtrl = TextEditingController(text: existingRecord?['out_time']?.toString() ?? '14:00');
     final reasonCtrl = TextEditingController();
+    String? reasonError;
     bool submitting = false;
 
     await showDialog(
@@ -1277,6 +1294,22 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     return DateFormat('hh:mm a').format(DateTime(2026, 1, 1, h, m));
   }
 
+  String _fmtRecordTime(Map<String, dynamic>? rec, String tsKey, String timeKey) {
+    if (rec == null) return '--';
+    final rawTime = rec[timeKey]?.toString().trim();
+    if (rawTime != null && rawTime.isNotEmpty) {
+      return _fmt12h(rawTime);
+    }
+    final rawTs = rec[tsKey]?.toString().trim();
+    if (rawTs != null && rawTs.isNotEmpty) {
+      final parsed = DateTime.tryParse(rawTs);
+      if (parsed != null) {
+        return DateFormat('hh:mm a').format(parsed);
+      }
+    }
+    return '--';
+  }
+
   Future<void> _loadStatus() async {
     try {
       final res = await ApiService.get('$_baseUrl/attendance/me/profile');
@@ -1358,6 +1391,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     DateTime endDate = DateTime.now();
     String leaveType = 'Casual Leave';
     final reasonCtrl = TextEditingController();
+    String? reasonError;
     bool submitting = false;
 
     await showDialog(
@@ -1400,10 +1434,12 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
                       Expanded(
                         child: InkWell(
                           onTap: () async {
+                            final now = DateTime.now();
+                            final today = DateTime(now.year, now.month, now.day);
                             final picked = await showDatePicker(
                               context: ctx,
-                              initialDate: startDate,
-                              firstDate: DateTime.now().subtract(const Duration(days: 7)),
+                              initialDate: startDate.isBefore(today) ? today : startDate,
+                              firstDate: today,
                               lastDate: DateTime(2030),
                             );
                             if (picked != null) {
@@ -1451,8 +1487,21 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
                   TextField(
                     controller: reasonCtrl,
                     maxLines: 3,
+                    onChanged: (val) {
+                      final trimmed = val.trim();
+                      String? nextErr;
+                      if (trimmed.isNotEmpty && !RegExp(r'[A-Za-z]').hasMatch(trimmed)) {
+                        nextErr = 'Please enter a valid leave reason containing text (not just numbers or symbols).';
+                      }
+                      if (nextErr != reasonError) {
+                        setDialogState(() => reasonError = nextErr);
+                      }
+                    },
                     decoration: InputDecoration(
-                      labelText: 'Reason *',
+                      label: AppTheme.requiredLabel('Reason *'),
+                      hintText: 'Enter reason for leave (e.g. Personal appointment)',
+                      errorText: reasonError,
+                      errorMaxLines: 2,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
@@ -1515,18 +1564,32 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
               onPressed: submitting
                   ? null
                   : () async {
-                      if (reasonCtrl.text.trim().isEmpty) {
-                        _showSnack('Please enter a leave reason.', isError: true);
+                      final trimmedReason = reasonCtrl.text.trim();
+                      if (trimmedReason.isEmpty) {
+                        setDialogState(() => reasonError = 'Please enter a leave reason.');
                         return;
                       }
-                      setDialogState(() => submitting = true);
+                      if (!RegExp(r'[A-Za-z]').hasMatch(trimmedReason)) {
+                        setDialogState(() {
+                          reasonError = 'Please enter a valid leave reason containing text (not just numbers or symbols).';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        reasonError = null;
+                        submitting = true;
+                      });
                       try {
-                        await ApiService.post('$_baseUrl/attendance/me/leave-request', {
+                        final res = await ApiService.post('$_baseUrl/attendance/me/leave-request', {
                           'start_date': DateFormat('yyyy-MM-dd').format(startDate),
                           'end_date': DateFormat('yyyy-MM-dd').format(endDate),
                           'leave_type': leaveType,
-                          'reason': reasonCtrl.text.trim(),
+                          'reason': trimmedReason,
                         });
+                        final body = ApiService.decodeJsonResponse(res);
+                        if (res.statusCode < 200 || res.statusCode >= 300 || body['success'] != true) {
+                          throw Exception(body['message']?.toString() ?? 'Failed to submit leave request.');
+                        }
                         if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                         _showSnack('Leave request submitted for Admin approval.');
                         await _loadStatus();
@@ -1596,7 +1659,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
       final unpaidLeave = '${rec['unpaid_leave_days'] ?? 0} days';
       final otHours = fmtOtHrs(rec['approved_ot_minutes']);
 
-      void triggerPrintOrPdf() {
+      void triggerPrintOrPdf({bool downloadOnly = false}) {
         printSalarySlipPdf(
           context: context,
           hospitalName: hospitalName,
@@ -1617,6 +1680,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
           paymentDate: payDateStr,
           paymentStatus: payStatus,
           payrollStatus: '${rec['status'] ?? 'Finalized'}',
+          downloadOnly: downloadOnly,
         );
       }
 
@@ -1685,13 +1749,13 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
             OutlinedButton.icon(
-              onPressed: triggerPrintOrPdf,
+              onPressed: () => triggerPrintOrPdf(downloadOnly: false),
               icon: const Icon(Icons.print_outlined, size: 16),
               label: const Text('Print'),
             ),
             ElevatedButton.icon(
               style: AppTheme.primaryButton,
-              onPressed: triggerPrintOrPdf,
+              onPressed: () => triggerPrintOrPdf(downloadOnly: true),
               icon: const Icon(Icons.download_outlined, size: 16),
               label: const Text('Download PDF'),
             ),
@@ -1759,7 +1823,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     final blockedByWeeklyOff = _isDoctor && _isWeeklyOff;
 
     final canPunchIn = !_loading && !_busy && !blockedByWeeklyOff && _hasAssignedShift && !hasOpenPunch && !hasCompletedCurrentShift && !isOnApprovedLeave;
-    final canPunchOut = !_loading && !_busy && !blockedByWeeklyOff && hasOpenPunch;
+    final canPunchOut = !_loading && !_busy && !blockedByWeeklyOff && hasOpenPunch && !isOnApprovedLeave;
 
     String statusLabel = 'Not Marked';
     if (blockedByWeeklyOff) {
@@ -1795,13 +1859,13 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
         orElse: () => _todayRecords.first,
       );
     }
-    final actualInStr = activeNurseRec != null ? _fmt12h(activeNurseRec['in_time']?.toString()) : '--';
+    final actualInStr = activeNurseRec != null ? _fmtRecordTime(activeNurseRec, 'in_timestamp', 'in_time') : '--';
     final bool isOutPending = activeNurseRec != null &&
         activeNurseRec['in_time'] != null &&
         activeNurseRec['out_time'] == null;
     final actualOutStr = activeNurseRec == null
         ? '--'
-        : (isOutPending ? 'OUT PENDING' : _fmt12h(activeNurseRec['out_time']?.toString()));
+        : (isOutPending ? 'OUT PENDING' : _fmtRecordTime(activeNurseRec, 'out_timestamp', 'out_time'));
     final shiftDateFormatted = _shiftDate != null && DateTime.tryParse(_shiftDate!) != null
         ? DateFormat('dd MMM yyyy').format(DateTime.parse(_shiftDate!))
         : '--';

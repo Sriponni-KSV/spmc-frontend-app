@@ -9,6 +9,7 @@ import '../utils/app_notification.dart';
 import '../services/home_visit_service.dart';
 import '../controllers/home_visit_controller.dart';
 import '../controllers/billing_controller.dart';
+import '../utils/home_visit_i18n.dart';
 import '../utils/receipt_printer.dart';
 
 class HomeVisitInvoiceDialog extends StatefulWidget {
@@ -53,13 +54,75 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
     super.dispose();
   }
 
-  String _getStatusText(String status) {
-    final s = status.toLowerCase().trim();
-    if (s == 'paid') return 'Paid';
-    if (s == 'unpaid') return 'Unpaid';
-    if (s == 'pending') return 'Pending';
-    if (s == 'partially paid') return 'Partially Paid';
-    return status;
+  String _getStatusText(BuildContext context, String status) {
+    return context.hvInvoiceStatus(status);
+  }
+
+  String _localizePaymentMode(BuildContext context, String mode) {
+    switch (mode.toLowerCase()) {
+      case 'cash':
+        return context.hv('Cash', 'ரொக்கம்');
+      case 'card':
+        return context.hv('Card', 'அட்டை');
+      case 'upi':
+        return context.hv('UPI', 'UPI');
+      case 'insurance':
+        return context.hv('Insurance', 'காப்பீடு');
+      default:
+        return mode;
+    }
+  }
+
+  String _displayItemName(BuildContext context, String name) {
+    final cleaned = _cleanEnglishItemName(name);
+    if (!context.hvIsTamil) return cleaned;
+    final lower = cleaned.toLowerCase();
+    if (lower.contains('consultation') && (lower.contains('fee') || lower.contains('care'))) {
+      return 'வீட்டு வருகை ஆலோசனை & அடிப்படை செவிலியர் பராமரிப்பு கட்டணம்';
+    }
+    if (lower.startsWith('procedure:')) {
+      final proc = cleaned.substring('procedure:'.length).trim();
+      return 'சிகிச்சை: ${_localizeProcedureName(proc)}';
+    }
+    if (lower.startsWith('consumable:')) {
+      final cons = cleaned.substring('consumable:'.length).trim();
+      return 'நுகர்பொருள்: ${context.hvConsumable(cons)}';
+    }
+    if (lower.startsWith('medicine:')) {
+      final med = cleaned.substring('medicine:'.length).trim();
+      return 'மருந்து: ${context.hvMedicine(med)}';
+    }
+    if (lower.startsWith('kit:')) {
+      final kit = cleaned.substring('kit:'.length).trim();
+      return 'கிட்: ${context.hvKit(kit)}';
+    }
+    final translatedCons = context.hvConsumable(cleaned);
+    if (translatedCons != cleaned) return translatedCons;
+    final translatedKit = context.hvKit(cleaned);
+    if (translatedKit != cleaned) return translatedKit;
+    final translatedMed = context.hvMedicine(cleaned);
+    if (translatedMed != cleaned) return translatedMed;
+    final translatedProc = _localizeProcedureName(cleaned);
+    return translatedProc;
+  }
+
+  String _localizeProcedureName(String name) {
+    switch (name.trim().toLowerCase()) {
+      case 'wound dressing':
+        return 'காயம் கட்டு';
+      case 'diaper change':
+        return 'டயப்பர் மாற்றம்';
+      case 'injection':
+        return 'ஊசி போடுதல்';
+      case 'catheter care':
+        return 'கத்தீட்டர் பராமரிப்பு';
+      case 'iv fluid administration':
+        return 'IV திரவ செலுத்துதல்';
+      case 'nail trimming':
+        return 'நகம் வெட்டுதல்';
+      default:
+        return name;
+    }
   }
 
   String _cleanEnglishItemName(String name) {
@@ -114,9 +177,9 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: const Text(
-                'Edit Consultation Fee',
-                style: TextStyle(
+              child: Text(
+                context.hv('Edit Consultation Fee', 'ஆலோசனைக் கட்டணத்தைத் திருத்து'),
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: AppTheme.primaryColor,
@@ -131,9 +194,12 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Home Visit Consultation & Basic Nursing Care Fee',
-                style: TextStyle(fontSize: 13, color: Colors.black87),
+              Text(
+                context.hv(
+                  'Home Visit Consultation & Basic Nursing Care Fee',
+                  'வீட்டு வருகை ஆலோசனை & அடிப்படை செவிலியர் பராமரிப்பு கட்டணம்',
+                ),
+                style: const TextStyle(fontSize: 13, color: Colors.black87),
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -144,7 +210,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
                 ],
                 decoration: InputDecoration(
-                  labelText: 'Fee Amount (₹)',
+                  labelText: context.hv('Fee Amount (₹)', 'கட்டணத் தொகை (₹)'),
                   prefixIcon: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12),
                     child: Center(
@@ -167,11 +233,17 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
-                    return 'Please enter consultation fee';
+                    return context.hv(
+                      'Please enter consultation fee',
+                      'ஆலோசனைக் கட்டணத்தை உள்ளிடவும்',
+                    );
                   }
                   final parsed = double.tryParse(val.trim());
                   if (parsed == null || parsed < 0 || parsed > 50000) {
-                    return 'Please enter a valid amount (₹0 - ₹50,000)';
+                    return context.hv(
+                      'Please enter a valid amount (₹0 - ₹50,000)',
+                      'சரியான தொகையை உள்ளிடவும் (₹0 - ₹50,000)',
+                    );
                   }
                   return null;
                 },
@@ -182,13 +254,17 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(editCtx).pop(),
-            child: const Text('Cancel'),
+            child: Text(context.hv('Cancel', 'ரத்து செய்')),
           ),
           ElevatedButton(
             style: AppTheme.primaryButton,
             onPressed: () async {
               if (formKey.currentState?.validate() != true) return;
               final newFee = double.tryParse(feeCtrl.text.trim()) ?? 500.0;
+              final successMsg = context.hv(
+                'Consultation fee updated successfully',
+                'ஆலோசனைக் கட்டணம் வெற்றிகரமாகப் புதுப்பிக்கப்பட்டது',
+              );
               Navigator.of(editCtx).pop();
 
               setState(() => _isUpdatingFee = true);
@@ -204,10 +280,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   ctrl.fetchVisitDetails(widget.visit.id);
                   ctrl.fetchVisits();
                 } catch (_) {}
-                AppNotification.showSuccess(
-                  this.context,
-                  'Consultation fee updated successfully',
-                );
+                AppNotification.showSuccess(this.context, successMsg);
               } catch (e) {
                 if (!mounted) return;
                 setState(() => _isUpdatingFee = false);
@@ -217,7 +290,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                 );
               }
             },
-            child: const Text('Save'),
+            child: Text(context.hv('Save', 'சேமி')),
           ),
         ],
       ),
@@ -330,12 +403,24 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
           title: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.print, color: AppTheme.primaryColor),
-                  SizedBox(width: 8),
-                  Text('Print Bill & Official Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.primaryColor)),
-                ],
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.print, color: AppTheme.primaryColor),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        context.hv(
+                          'Print Bill & Official Receipt',
+                          'பில் அச்சிடு & அதிகாரப்பூர்வ ரசீது',
+                        ),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.primaryColor),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(pCtx)),
             ],
@@ -377,19 +462,40 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'SRI PONNI MEDICAL CENTRE',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.5, color: AppTheme.primaryColor),
+                              context.hv(
+                                'SRI PONNI MEDICAL CENTRE',
+                                'ஸ்ரீ பொன்னி மருத்துவ மையம்',
+                              ),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, letterSpacing: 0.5, color: AppTheme.primaryColor),
                             ),
-                            SizedBox(height: 2),
-                            Text('Home Health Care & Nursing Division', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.black87)),
-                            SizedBox(height: 2),
-                            Text('Trichy Main Road, Namakkal, Tamil Nadu - 637001', style: TextStyle(fontSize: 10, color: Colors.black54)),
-                            Text('Phone: +91 98427 34567 | GSTIN: 33AAAAA0000A1Z5', style: TextStyle(fontSize: 10, color: Colors.black54)),
+                            const SizedBox(height: 2),
+                            Text(
+                              context.hv(
+                                'Home Health Care & Nursing Division',
+                                'வீட்டு நலப் பராமரிப்பு & செவிலியர் பிரிவு',
+                              ),
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.black87),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              context.hv(
+                                'Trichy Main Road, Namakkal, Tamil Nadu - 637001',
+                                'திருச்சி மெயின் ரோடு, நாமக்கல், தமிழ்நாடு - 637001',
+                              ),
+                              style: const TextStyle(fontSize: 10, color: Colors.black54),
+                            ),
+                            Text(
+                              context.hv(
+                                'Phone: +91 98427 34567 | GSTIN: 33AAAAA0000A1Z5',
+                                'தொலைபேசி: +91 98427 34567 | GSTIN: 33AAAAA0000A1Z5',
+                              ),
+                              style: const TextStyle(fontSize: 10, color: Colors.black54),
+                            ),
                           ],
                         ),
                       ),
@@ -400,25 +506,71 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Invoice: ${invoice['invoice_number'] ?? 'INV-HV'}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                      Text('Date: $dateStr', style: TextStyle(color: Colors.grey.shade600, fontSize: 11.5)),
+                      Flexible(
+                        child: Text(
+                          '${context.hv('Invoice', 'விலைப்பட்டியல்')}: ${invoice['invoice_number'] ?? 'INV-HV'}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${context.hv('Date', 'தேதி')}: $dateStr',
+                        style: TextStyle(color: Colors.grey.shade600, fontSize: 11.5),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text('Patient: ${widget.visit.patientName ?? "N/A"} (${widget.visit.patientDisplayId ?? "ID"})', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+                  Text(
+                    '${context.hv('Patient', 'நோயாளி')}: ${context.hvName(widget.visit.patientName ?? "N/A")} (${widget.visit.patientDisplayId ?? "ID"})',
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                  ),
                   const SizedBox(height: 2),
-                  Text('Address: ${widget.visit.visitAddress ?? "Patient Residence"}', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700)),
+                  Text(
+                    '${context.hv('Address', 'முகவரி')}: ${widget.visit.visitAddress ?? context.hv("Patient Residence", "நோயாளி இல்லம்")}',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                  ),
                   const SizedBox(height: 2),
-                  Text('Attender: ${widget.visit.attenderName ?? "Attender"} (${widget.visit.attenderRelation ?? "Family"})', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700)),
+                  Text(
+                    '${context.hv('Attender', 'உதவியாளர்')}: ${context.hvName(widget.visit.attenderName ?? context.hv("Attender", "உதவியாளர்"))} (${context.hvRelation(widget.visit.attenderRelation ?? "Family")})',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                  ),
                   const Divider(height: 18),
 
                   // Items Table
-                  const Row(
+                  Row(
                     children: [
-                      Expanded(flex: 5, child: Text('Service / Item', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                      Expanded(flex: 2, child: Text('Qty', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                      Expanded(flex: 3, child: Text('Rate (₹)', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                      Expanded(flex: 3, child: Text('Subtotal (₹)', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+                      Expanded(
+                        flex: 5,
+                        child: Text(
+                          context.hv('Service / Item', 'சேவை / பொருள்'),
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          context.hv('Qty', 'அளவு'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          context.hv('Rate (₹)', 'விலை (₹)'),
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          context.hv('Subtotal (₹)', 'மொத்தம் (₹)'),
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -434,7 +586,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                       padding: const EdgeInsets.symmetric(vertical: 3.0),
                       child: Row(
                         children: [
-                          Expanded(flex: 5, child: Text(_cleanEnglishItemName(it['item_name'] ?? ''), style: const TextStyle(fontSize: 11.5))),
+                          Expanded(flex: 5, child: Text(_displayItemName(context, (it['item_name'] ?? '').toString()), style: const TextStyle(fontSize: 11.5))),
                           Expanded(flex: 2, child: Text('$qty', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5))),
                           Expanded(flex: 3, child: Text(price.toStringAsFixed(2), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11.5))),
                           Expanded(flex: 3, child: Text(sub.toStringAsFixed(2), textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.5))),
@@ -448,7 +600,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Total Bill Amount:', style: TextStyle(fontSize: 12.5)),
+                      Text(context.hv('Total Bill Amount:', 'மொத்த பில் தொகை:'), style: const TextStyle(fontSize: 12.5)),
                       Text('₹${(double.tryParse((invoice['total_amount'] ?? 0).toString()) ?? netAmount).toStringAsFixed(2)}', style: const TextStyle(fontSize: 12.5)),
                     ],
                   ),
@@ -457,7 +609,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Discount:', style: TextStyle(fontSize: 12.5, color: Colors.red)),
+                        Text(context.hv('Discount:', 'தள்ளுபடி:'), style: const TextStyle(fontSize: 12.5, color: Colors.red)),
                         Text('- ₹${double.parse((invoice['discount'] ?? 0).toString()).toStringAsFixed(2)}', style: const TextStyle(fontSize: 12.5, color: Colors.red)),
                       ],
                     ),
@@ -466,7 +618,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Net Amount Due:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                      Text(context.hv('Net Amount Due:', 'செலுத்த வேண்டிய நிகர தொகை:'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
                       Text('₹${netAmount.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppTheme.primaryColor)),
                     ],
                   ),
@@ -474,7 +626,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Amount Paid:', style: TextStyle(fontSize: 12.5, color: Colors.green)),
+                      Text(context.hv('Amount Paid:', 'செலுத்திய தொகை:'), style: const TextStyle(fontSize: 12.5, color: Colors.green)),
                       Text('₹${paidAmount.toStringAsFixed(2)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.green)),
                     ],
                   ),
@@ -482,7 +634,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Balance Due:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                      Text(context.hv('Balance Due:', 'நிலுவைத் தொகை:'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                       Text('₹${balanceDue.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: balanceDue > 0 ? Colors.red : Colors.green)),
                     ],
                   ),
@@ -490,8 +642,17 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Payment Status: ${invoice['payment_status'] ?? 'Unpaid'}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                      Text('Authorized Signatory', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+                      Flexible(
+                        child: Text(
+                          '${context.hv('Payment Status', 'கட்டண நிலை')}: ${context.hvInvoiceStatus((invoice['payment_status'] ?? 'Unpaid').toString())}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        context.hv('Authorized Signatory', 'அதிகாரப்பூர்வ கையொப்பம்'),
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                      ),
                     ],
                   )
                 ],
@@ -499,32 +660,63 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
             ),
           ),
           actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(pCtx),
-              style: AppTheme.cancelButton,
-              child: const Text('Back'),
-            ),
-            ElevatedButton.icon(
-              style: AppTheme.primaryButton,
-              icon: const Icon(Icons.print, size: 16),
-              label: const Text('Send to Printer'),
-              onPressed: () {
-                Navigator.pop(pCtx);
-                printHospitalReceipt(
-                  context: context,
-                  invoice: {
-                    ...invoice,
-                    'patient_name': widget.visit.patientName,
-                    'patient_display_id': widget.visit.patientDisplayId,
-                    'patient_phone': widget.visit.patientPhone,
-                    'admission_type': 'Home Visit (${widget.visit.visitNumber ?? 'HV'})',
-                    'nurse_name': widget.visit.nurseName,
-                    'home_visit_number': widget.visit.visitNumber,
-                  },
-                  items: items,
-                  payments: const [],
-                );
-              },
+            SizedBox(
+              width: double.infinity,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 42,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(pCtx),
+                        style: AppTheme.cancelButton.copyWith(
+                          padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 12)),
+                        ),
+                        child: Text(
+                          context.hv('Back', 'பின்செல்'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 42,
+                      child: ElevatedButton.icon(
+                        style: AppTheme.primaryButton.copyWith(
+                          padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 12)),
+                        ),
+                        icon: const Icon(Icons.print, size: 16),
+                        label: Text(
+                          context.hv('Send to Printer', 'அச்சுப்பொறிக்கு அனுப்பு'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onPressed: () {
+                          Navigator.pop(pCtx);
+                          printHospitalReceipt(
+                            context: context,
+                            invoice: {
+                              ...invoice,
+                              'patient_name': widget.visit.patientName,
+                              'patient_display_id': widget.visit.patientDisplayId,
+                              'patient_phone': widget.visit.patientPhone,
+                              'admission_type': 'Home Visit (${widget.visit.visitNumber ?? 'HV'})',
+                              'nurse_name': widget.visit.nurseName,
+                              'home_visit_number': widget.visit.visitNumber,
+                            },
+                            items: items,
+                            payments: const [],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         );
@@ -558,9 +750,9 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
     final String status = invoice['payment_status'] ?? (paidAmount >= netAmount && netAmount > 0 ? 'Paid' : 'Unpaid');
     final bool isFullyPaid = status == 'Paid' || status == 'Settled' || balanceDue <= 0;
 
-    final patientDisplayName = widget.visit.patientName ?? 'N/A';
-    final attenderDisplayName = widget.visit.attenderName ?? 'Attender';
-    final nurseDisplayName = widget.visit.nurseName ?? 'Nurse';
+    final patientDisplayName = context.hvName(widget.visit.patientName ?? 'N/A');
+    final attenderDisplayName = context.hvName(widget.visit.attenderName ?? context.hv('Attender', 'உதவியாளர்'));
+    final nurseDisplayName = context.hvName(widget.visit.nurseName ?? context.hv('Nurse', 'செவிலியர்'));
 
     final isMobile = MediaQuery.of(context).size.width < 600;
 
@@ -594,7 +786,10 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Home Visit Billing & Invoice',
+                          context.hv(
+                            'Home Visit Billing & Invoice',
+                            'வீட்டு வருகை பில்லிங் & விலைப்பட்டியல்',
+                          ),
                           style: TextStyle(
                             fontSize: isMobile ? 15 : 18,
                             fontWeight: FontWeight.bold,
@@ -606,7 +801,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Invoice #: $invoiceNumber',
+                          '${context.hv('Invoice', 'விலைப்பட்டியல்')} #: $invoiceNumber',
                           style: const TextStyle(
                             fontSize: 12,
                             color: Colors.grey,
@@ -620,7 +815,10 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   ),
                   // Sync Button
                   Tooltip(
-                    message: 'Synchronize bill with latest care entries',
+                    message: context.hv(
+                      'Synchronize bill with latest care entries',
+                      'சமீபத்திய பராமரிப்புப் பதிவுகளுடன் பில்லை ஒத்திசை',
+                    ),
                     child: IconButton(
                       icon: _isSyncing
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
@@ -639,7 +837,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      _getStatusText(status),
+                      _getStatusText(context, status),
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.bold,
@@ -665,17 +863,17 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                   children: [
                     Row(
                       children: [
-                        Expanded(child: _infoColumn('Patient Name', patientDisplayName)),
-                        Expanded(child: _infoColumn('Patient ID', widget.visit.patientDisplayId ?? 'N/A')),
-                        Expanded(child: _infoColumn('Scheduled Date', widget.visit.scheduledDate)),
+                        Expanded(child: _infoColumn(context.hv('Patient Name', 'நோயாளி பெயர்'), patientDisplayName)),
+                        Expanded(child: _infoColumn(context.hv('Patient ID', 'நோயாளி எண்'), widget.visit.patientDisplayId ?? 'N/A')),
+                        Expanded(child: _infoColumn(context.hv('Scheduled Date', 'திட்டமிட்ட தேதி'), widget.visit.scheduledDate)),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Expanded(child: _infoColumn('Verified Attender', attenderDisplayName)),
-                        Expanded(child: _infoColumn('Attender Relation', widget.visit.attenderRelation ?? 'Attender')),
-                        Expanded(child: _infoColumn('Assigned Nurse', nurseDisplayName)),
+                        Expanded(child: _infoColumn(context.hv('Verified Attender', 'சரிபார்க்கப்பட்ட உதவியாளர்'), attenderDisplayName)),
+                        Expanded(child: _infoColumn(context.hv('Attender Relation', 'உதவியாளர் உறவுமுறை'), context.hvRelation(widget.visit.attenderRelation ?? 'Attender'))),
+                        Expanded(child: _infoColumn(context.hv('Assigned Nurse', 'நியமிக்கப்பட்ட செவிலியர்'), nurseDisplayName)),
                       ],
                     ),
                   ],
@@ -684,9 +882,9 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
               const SizedBox(height: 12),
 
               // Itemized Bill Section
-              const Text(
-                'Itemized Service Charges:',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
+              Text(
+                context.hv('Itemized Service Charges:', 'விவரமான சேவைக் கட்டணங்கள்:'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
               ),
               const SizedBox(height: 6),
 
@@ -712,9 +910,12 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                                 children: [
                                   Icon(Icons.medical_services_outlined, size: 13, color: AppTheme.getTableHeadingIconColor(context)),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    'Item / Service',
-                                    style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5),
+                                  Flexible(
+                                    child: Text(
+                                      context.hv('Item / Service', 'பொருள் / சேவை'),
+                                      style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -727,10 +928,13 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                                 children: [
                                   Icon(Icons.format_list_numbered, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
                                   const SizedBox(width: 3),
-                                  Text(
-                                    'Qty',
-                                    textAlign: TextAlign.center,
-                                    style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5, textAlign: TextAlign.center),
+                                  Flexible(
+                                    child: Text(
+                                      context.hv('Qty', 'அளவு'),
+                                      textAlign: TextAlign.center,
+                                      style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5, textAlign: TextAlign.center),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -743,10 +947,13 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                                 children: [
                                   Icon(Icons.currency_rupee, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
                                   const SizedBox(width: 2),
-                                  Text(
-                                    'Unit Price',
-                                    textAlign: TextAlign.right,
-                                    style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5, textAlign: TextAlign.right),
+                                  Flexible(
+                                    child: Text(
+                                      context.hv('Unit Price', 'விலை'),
+                                      textAlign: TextAlign.right,
+                                      style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5, textAlign: TextAlign.right),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -759,10 +966,13 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                                 children: [
                                   Icon(Icons.payments_outlined, size: 12, color: AppTheme.getTableHeadingIconColor(context)),
                                   const SizedBox(width: 3),
-                                  Text(
-                                    'Subtotal',
-                                    textAlign: TextAlign.right,
-                                    style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5, textAlign: TextAlign.right),
+                                  Flexible(
+                                    child: Text(
+                                      context.hv('Subtotal', 'மொத்தம்'),
+                                      textAlign: TextAlign.right,
+                                      style: AppTheme.tableHeadingTextStyle(context, fontSize: 11.5, textAlign: TextAlign.right),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -775,7 +985,12 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                       // Items rows
                       Expanded(
                         child: items.isEmpty
-                            ? const Center(child: Text('No items recorded', style: TextStyle(color: Colors.grey)))
+                            ? Center(
+                                child: Text(
+                                  context.hv('No items recorded', 'பொருட்கள் எதுவும் பதிவு செய்யப்படவில்லை'),
+                                  style: const TextStyle(color: Colors.grey),
+                                ),
+                              )
                             : ListView.separated(
                                 padding: EdgeInsets.zero,
                                 itemCount: items.length,
@@ -799,13 +1014,13 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  _cleanEnglishItemName(itemName),
+                                                  _displayItemName(context, itemName),
                                                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
                                                 ),
                                               ),
                                               if (isFeeItem)
                                                 Tooltip(
-                                                  message: 'Edit Fee',
+                                                  message: context.hv('Edit Fee', 'கட்டணத்தைத் திருத்து'),
                                                   child: InkWell(
                                                     onTap: () => _showEditFeeDialog(context, unitPrice),
                                                     borderRadius: BorderRadius.circular(4),
@@ -877,7 +1092,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Net Bill Amount', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                        Text(context.hv('Net Bill Amount', 'நிகர பில் தொகை'), style: const TextStyle(fontSize: 11, color: Colors.grey)),
                         Text('₹${netAmount.toStringAsFixed(2)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
                       ],
                     ),
@@ -886,7 +1101,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Paid Amount', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                        Text(context.hv('Paid Amount', 'செலுத்திய தொகை'), style: const TextStyle(fontSize: 11, color: Colors.grey)),
                         Text('₹${paidAmount.toStringAsFixed(2)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.green)),
                       ],
                     ),
@@ -895,7 +1110,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Balance Due', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                        Text(context.hv('Balance Due', 'நிலுவைத் தொகை'), style: const TextStyle(fontSize: 11, color: Colors.grey)),
                         Text(
                           '₹${balanceDue.toStringAsFixed(2)}',
                           style: TextStyle(
@@ -930,7 +1145,10 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Record Patient Payment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryColor)),
+                        Text(
+                          context.hv('Record Patient Payment', 'நோயாளி கட்டணத்தைப் பதிவு செய்'),
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryColor),
+                        ),
                         IconButton(
                           icon: const Icon(Icons.close, size: 18),
                           onPressed: () => setState(() => _showPaymentForm = false),
@@ -946,7 +1164,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _buildFormLabel('Amount to Collect (₹) *'),
+                              _buildFormLabel(context.hv('Amount to Collect (₹) *', 'வசூலிக்க வேண்டிய தொகை (₹) *')),
                               TextFormField(
                                 controller: _collectAmtCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -960,7 +1178,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _buildFormLabel('Discount (₹)'),
+                              _buildFormLabel(context.hv('Discount (₹)', 'தள்ளுபடி (₹)')),
                               TextFormField(
                                 controller: _discountCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -977,24 +1195,27 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    _buildFormLabel('Payment Mode'),
-                    Row(
-                      children: ['Cash', 'Card', 'UPI', 'Insurance'].map((mode) {
-                        final sel = _payMode == mode;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6.0),
-                          child: ChoiceChip(
-                            label: Text(mode, style: const TextStyle(fontSize: 11)),
-                            selected: sel,
-                            selectedColor: AppTheme.primaryColor,
-                            labelStyle: TextStyle(color: sel ? Colors.white : Colors.black, fontWeight: FontWeight.bold),
-                            backgroundColor: Colors.grey.shade100,
-                            onSelected: (val) {
-                              if (val) setState(() => _payMode = mode);
-                            },
-                          ),
-                        );
-                      }).toList(),
+                    _buildFormLabel(context.hv('Payment Mode', 'கட்டண முறை')),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: ['Cash', 'Card', 'UPI', 'Insurance'].map((mode) {
+                          final sel = _payMode == mode;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6.0),
+                            child: ChoiceChip(
+                              label: Text(_localizePaymentMode(context, mode), style: const TextStyle(fontSize: 11)),
+                              selected: sel,
+                              selectedColor: AppTheme.primaryColor,
+                              labelStyle: TextStyle(color: sel ? Colors.white : Colors.black, fontWeight: FontWeight.bold),
+                              backgroundColor: Colors.grey.shade100,
+                              onSelected: (val) {
+                                if (val) setState(() => _payMode = mode);
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -1002,9 +1223,9 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                         Expanded(
                           child: TextFormField(
                             controller: _collectRefCtrl,
-                            decoration: const InputDecoration(
-                              hintText: 'Txn Ref / Cheque # (Optional)',
-                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: InputDecoration(
+                              hintText: context.hv('Txn Ref / Cheque # (Optional)', 'பரிவர்த்தனை எண் / காசோலை (விருப்பம்)'),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             ),
                           ),
                         ),
@@ -1018,7 +1239,7 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
                               : () => _submitPaymentRecord(invoiceId ?? widget.visit.id, balanceDue),
                           child: _isSubmittingPayment
                               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : const Text('Confirm Payment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              : Text(context.hv('Confirm Payment', 'கட்டணத்தை உறுதிப்படுத்து'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                         ),
                       ],
                     ),
@@ -1029,68 +1250,121 @@ class _HomeVisitInvoiceDialogState extends State<HomeVisitInvoiceDialog> {
             const SizedBox(height: 12),
 
             // Bottom Actions Bar
-            Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                // Close Button
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF64748B),
-                    side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                    fixedSize: const Size.fromHeight(42),
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            Builder(
+              builder: (context) {
+                final closeBtn = SizedBox(
+                  height: 42,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF64748B),
+                      side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    onPressed: () {
+                      ModalHistoryHelper.skipNextHistoryBack();
+                      Navigator.of(context).pop();
+                      if (widget.onCloseAndComplete != null) {
+                        widget.onCloseAndComplete!();
+                      }
+                    },
+                    child: Text(
+                      context.hv('Close', 'வெளியேறு'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  onPressed: () {
-                    ModalHistoryHelper.skipNextHistoryBack();
-                    Navigator.of(context).pop();
-                    if (widget.onCloseAndComplete != null) {
-                      widget.onCloseAndComplete!();
-                    }
-                  },
-                  child: const Text('Close'),
-                ),
+                );
 
-                // Collect Payment Trigger (if not paid)
-                if (!isFullyPaid && !_showPaymentForm)
-                  ElevatedButton.icon(
+                final collectBtn = SizedBox(
+                  height: 42,
+                  child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.secondaryColor,
                       foregroundColor: Colors.white,
-                      fixedSize: const Size.fromHeight(42),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                       elevation: 0,
                     ),
                     icon: const Icon(Icons.payment, size: 17),
-                    label: const Text('Collect Payment'),
+                    label: Text(
+                      context.hv('Collect Payment', 'கட்டணம் வசூலி'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     onPressed: () {
                       _collectAmtCtrl.text = balanceDue.toStringAsFixed(0);
                       setState(() => _showPaymentForm = true);
                     },
                   ),
+                );
 
-                // Print Receipt Button (With primary background color on the right side)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    fixedSize: const Size.fromHeight(42),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    elevation: 0,
+                final printBtn = SizedBox(
+                  height: 42,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      elevation: 0,
+                    ),
+                    icon: const Icon(Icons.print, size: 17),
+                    label: Text(
+                      context.hv('Print Receipt', 'ரசீது அச்சிடு'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () => _showPrintReceiptSheet(context, invoice, items, netAmount, paidAmount, balanceDue),
                   ),
-                  icon: const Icon(Icons.print, size: 17),
-                  label: const Text('Print Receipt'),
-                  onPressed: () => _showPrintReceiptSheet(context, invoice, items, netAmount, paidAmount, balanceDue),
-                ),
-              ],
+                );
+
+                final showCollect = !isFullyPaid && !_showPaymentForm;
+                if (isMobile) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showCollect) ...[
+                        Row(
+                          children: [
+                            Expanded(child: collectBtn),
+                            const SizedBox(width: 8),
+                            Expanded(child: printBtn),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        closeBtn,
+                      ] else
+                        Row(
+                          children: [
+                            Expanded(child: closeBtn),
+                            const SizedBox(width: 8),
+                            Expanded(child: printBtn),
+                          ],
+                        ),
+                    ],
+                  );
+                }
+
+                return SizedBox(
+                  width: double.infinity,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      closeBtn,
+                      if (showCollect) ...[
+                        const SizedBox(width: 8),
+                        collectBtn,
+                      ],
+                      const SizedBox(width: 8),
+                      printBtn,
+                    ],
+                  ),
+                );
+              },
             ),
           ],
         ),

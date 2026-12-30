@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:printing/printing.dart';
+import 'salary_slip_pdf.dart';
 
 String _csvEscape(String value) {
   final escaped = value.replaceAll('"', '""');
@@ -44,7 +46,7 @@ void printAttendancePdf({
   );
 }
 
-void printSalarySlipPdf({
+Future<void> printSalarySlipPdf({
   required BuildContext context,
   required String hospitalName,
   required String employeeName,
@@ -64,12 +66,43 @@ void printSalarySlipPdf({
   required String paymentDate,
   required String paymentStatus,
   required String payrollStatus,
-}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('Print / PDF export is available in the Web Portal.'),
-      backgroundColor: Colors.orange,
-    ),
-  );
+  bool downloadOnly = false,
+}) async {
+  try {
+    final bytes = await buildSalarySlipPdfBytes(
+      hospitalName: hospitalName,
+      employeeName: employeeName,
+      employeeId: employeeId,
+      department: department,
+      designation: designation,
+      salaryMonth: salaryMonth,
+      presentDays: presentDays,
+      paidLeave: paidLeave,
+      unpaidLeave: unpaidLeave,
+      approvedOtHours: approvedOtHours,
+      monthlySalary: monthlySalary,
+      otAmount: otAmount,
+      employeePf: employeePf,
+      leaveDeduction: leaveDeduction,
+      netSalary: netSalary,
+      paymentDate: paymentDate,
+      paymentStatus: paymentStatus,
+      payrollStatus: payrollStatus,
+    );
+    final fileName = salarySlipFileName(employeeName, salaryMonth);
+    if (downloadOnly) {
+      await Printing.sharePdf(bytes: bytes, filename: fileName);
+    } else {
+      await Printing.layoutPdf(onLayout: (_) async => bytes, name: fileName);
+    }
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Failed to generate salary slip PDF: $e'),
+        backgroundColor: Colors.red,
+      ),
+    );
+  }
 }
 

@@ -54,6 +54,26 @@ class AuthController {
     }
   }
 
+  Future<UserModel?> nurseMobileLogin({
+    required String mobile,
+  }) async {
+    final response = await ApiService.post(
+      '$baseUrl/auth/nurse-mobile-login',
+      {
+        'mobile': mobile.trim(),
+      },
+    );
+
+    final data = ApiService.decodeJsonResponse(response);
+
+    if (response.statusCode == 200) {
+      await TokenService.saveToken(data['token']);
+      return UserModel.fromJson(data['user']);
+    } else {
+      throw Exception(data['error'] ?? data['errorCode'] ?? 'Nurse login failed');
+    }
+  }
+
   Future<UserModel?> patientLogin({
     required String identifier,
     required String password,

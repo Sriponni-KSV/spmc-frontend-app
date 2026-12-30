@@ -1062,7 +1062,7 @@ class _IpdMarWidgetState extends State<IpdMarWidget> {
                     const SizedBox(height: 16),
 
                     // Status Category Toggle
-                    const Text('Deviation Status *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    AppTheme.requiredLabel('Deviation Status *', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -1091,7 +1091,7 @@ class _IpdMarWidgetState extends State<IpdMarWidget> {
                     const SizedBox(height: 16),
 
                     // Reason Dropdown
-                    const Text('Primary Clinical Reason *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    AppTheme.requiredLabel('Primary Clinical Reason *', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -509,6 +509,7 @@ class _AdminAppointmentManagementState
       'New Visit',
       'Scheduled',
       'Emergency',
+      'Home Visit',
     ];
 
     // All eligible doctors (active, non-deleted doctors)

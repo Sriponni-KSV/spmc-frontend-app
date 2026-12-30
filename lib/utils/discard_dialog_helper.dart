@@ -31,7 +31,8 @@ class DiscardDialogHelper {
     String? confirmText,
     String? cancelText,
   }) async {
-    final isMobile = MediaQuery.of(context).size.width < 500;
+    if (!context.mounted) return false;
+    final isMobile = (MediaQuery.maybeOf(context)?.size.width ?? 800) < 500;
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,

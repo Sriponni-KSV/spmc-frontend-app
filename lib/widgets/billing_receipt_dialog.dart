@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../utils/app_theme.dart';
 import '../utils/receipt_printer.dart';
@@ -758,6 +759,45 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                       const SizedBox(height: 4),
                       _buildSummaryRow('Discount Allowed', discount, color: AppTheme.dangerColor, prefix: '- '),
                     ],
+                    Builder(
+                      builder: (_) {
+                        final taxable = double.tryParse((inv['taxable_amount'] ?? '').toString()) ??
+                            (totalAmount - discount).clamp(0.0, double.infinity);
+                        final gstRateVal = double.tryParse((inv['gst_rate'] ?? 0).toString()) ?? 0.0;
+                        final gstAmtVal = double.tryParse((inv['gst_amount'] ?? 0).toString()) ?? 0.0;
+                        final isPharmacy = (inv['admission_type'] ?? '').toString() == 'Pharmacy';
+                        if (gstAmtVal > 0 || gstRateVal > 0 || isPharmacy) {
+                          return Column(
+                            children: [
+                              const SizedBox(height: 4),
+                              _buildSummaryRow('Taxable Amount', taxable),
+                              if (gstAmtVal > 0) ...[
+                                const SizedBox(height: 4),
+                                _buildSummaryRow(
+                                  'CGST (${(gstRateVal / 2).toStringAsFixed(1)}%)',
+                                  gstAmtVal / 2,
+                                ),
+                                const SizedBox(height: 4),
+                                _buildSummaryRow(
+                                  'SGST (${(gstRateVal / 2).toStringAsFixed(1)}%)',
+                                  gstAmtVal / 2,
+                                ),
+                                const SizedBox(height: 4),
+                                _buildSummaryRow(
+                                  'Total GST (${gstRateVal.toStringAsFixed(0)}%)',
+                                  gstAmtVal,
+                                  isBold: true,
+                                ),
+                              ] else ...[
+                                const SizedBox(height: 4),
+                                _buildSummaryRow('GST (Tax Exempt 0%)', 0.0),
+                              ],
+                            ],
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
                     if ((double.tryParse((inv['membership_discount_amount'] ?? 0).toString()) ?? 0) > 0) ...[
                       const SizedBox(height: 4),
                       Row(
@@ -897,13 +937,26 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                               TextFormField(
                                 controller: _discountPercentCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                inputFormatters: [
+                                  TextInputFormatter.withFunction((oldValue, newValue) {
+                                    if (newValue.text.isEmpty) return newValue;
+                                    if (!RegExp(r'^\d*\.?\d{0,2}$').hasMatch(newValue.text)) {
+                                      return oldValue;
+                                    }
+                                    final parsed = double.tryParse(newValue.text);
+                                    if (parsed != null && parsed > 100) {
+                                      return oldValue;
+                                    }
+                                    return newValue;
+                                  }),
+                                ],
                                 decoration: const InputDecoration(
                                   contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   filled: true,
                                   fillColor: Colors.white,
                                 ),
                                 onChanged: (val) {
-                                  final double pct = double.tryParse(val) ?? 0.0;
+                                  final double pct = (double.tryParse(val) ?? 0.0).clamp(0.0, 100.0);
                                   final double discAmt = totalAmount * (pct / 100.0);
                                   final double net = totalAmount - discAmt;
                                   _collectAmtCtrl.text = (net - paidAmount).clamp(0.0, double.infinity).toStringAsFixed(0);
@@ -920,7 +973,16 @@ class _BillingReceiptDialogState extends State<BillingReceiptDialog> {
                               _buildLabel('Amount to Collect (₹) *'),
                               TextFormField(
                                 controller: _collectAmtCtrl,
-                                keyboardType: TextInputType.number,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                inputFormatters: [
+                                  TextInputFormatter.withFunction((oldValue, newValue) {
+                                    if (newValue.text.isEmpty ||
+                                        RegExp(r'^\d*\.?\d{0,2}$').hasMatch(newValue.text)) {
+                                      return newValue;
+                                    }
+                                    return oldValue;
+                                  }),
+                                ],
                                 decoration: const InputDecoration(
                                   contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   filled: true,

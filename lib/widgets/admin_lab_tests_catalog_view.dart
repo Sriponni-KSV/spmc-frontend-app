@@ -138,10 +138,10 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
                   children: [
                     TextFormField(
                       controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Test Name *',
+                      decoration: InputDecoration(
+                        label: AppTheme.requiredLabel('Test Name *'),
                         hintText: 'e.g. Complete Blood Count (CBC)',
-                        prefixIcon: Icon(Icons.science_outlined),
+                        prefixIcon: const Icon(Icons.science_outlined),
                       ),
                       validator: (v) =>
                           (v == null || v.trim().isEmpty) ? 'Test name is required' : null,
@@ -153,10 +153,10 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
                           child: TextFormField(
                             controller: tatCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Target TAT (mins) *',
+                            decoration: InputDecoration(
+                              label: AppTheme.requiredLabel('Target TAT (mins) *'),
                               hintText: 'e.g. 30',
-                              prefixIcon: Icon(Icons.timer_outlined),
+                              prefixIcon: const Icon(Icons.timer_outlined),
                             ),
                             validator: (v) {
                               if (v == null || v.trim().isEmpty) return 'Required';
@@ -171,10 +171,10 @@ class _AdminLabTestsCatalogViewState extends State<AdminLabTestsCatalogView> {
                           child: TextFormField(
                             controller: durationCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Duration (mins) *',
+                            decoration: InputDecoration(
+                              label: AppTheme.requiredLabel('Duration (mins) *'),
                               hintText: 'e.g. 20',
-                              prefixIcon: Icon(Icons.hourglass_bottom_outlined),
+                              prefixIcon: const Icon(Icons.hourglass_bottom_outlined),
                             ),
                             validator: (v) {
                               if (v == null || v.trim().isEmpty) return 'Required';

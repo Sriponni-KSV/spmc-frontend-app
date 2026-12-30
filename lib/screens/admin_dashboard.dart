@@ -39,11 +39,12 @@ import '../controllers/nurse_shift_controller.dart';
 import 'icu_management_view.dart';
 import 'inventory_management_view.dart';
 import 'billing_management_view.dart';
+import 'insurance_management_screen.dart';
 import '../controllers/home_visit_controller.dart';
 import '../services/home_visit_service.dart';
 import '../models/home_visit_model.dart';
 import 'home_visit_list_view.dart';
-import 'home_visit_execution_screen.dart';
+import 'home_visit_voice_first_screen.dart';
 import '../services/api_service.dart';
 import '../config/api_config.dart';
 import '../config/admin_nav_config.dart';
@@ -1349,6 +1350,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           return ConsultationQueueView(isMobile: isMobile);
         }
         return const AccessDeniedWidget();
+      case 29:
+        if (user?.role == 'Admin' ||
+            user?.role == 'Super Admin' ||
+            user?.role == 'Supervisor') {
+          return const InsuranceManagementScreen();
+        }
+        return const AccessDeniedWidget();
 
       default:
         return _buildControlPanel(isMobile);
@@ -1652,6 +1660,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     'Admin',
                     'Doctor',
                     'Nurse',
+                    'Home Care Nurse',
                     'Anaesthetist',
                     'Front Desk',
                     'Lab',
@@ -1687,6 +1696,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     'Admin',
                     'Doctor',
                     'Nurse',
+                    'Home Care Nurse',
                     'Anaesthetist',
                     'Front Desk',
                     'Lab',
@@ -3381,6 +3391,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 28:
         _safeGoRoute(AppRoutes.adminConsultationQueue);
         break;
+      case 29:
+        _safeGoRoute(AppRoutes.adminInsurance);
+        break;
       default:
         _safeGoRoute(AppRoutes.adminDashboard);
         break;
@@ -4633,6 +4646,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Membership & Rewards';
       case 28:
         return 'Smart Consultation Queue';
+      case 29:
+        return 'Billing / Insurance & TPA';
       default:
         return 'Admin Dashboard';
     }
@@ -12173,7 +12188,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       return Localizations.override(
         context: context,
         locale: langProvider.locale,
-        child: HomeVisitExecutionScreen(
+        child: HomeVisitVoiceFirstScreen(
           key: ValueKey('admin_home_visit_${_selectedHomeVisitId}'),
           visitId: _selectedHomeVisitId!,
           isReadOnlyView: true,
@@ -12378,12 +12393,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _showAdminScheduleVisitDialog(BuildContext context) async {
-    List<UserModel> availableNurses = _nurses;
-    if (availableNurses.isEmpty) {
-      try {
-        availableNurses = await _adminController.fetchStaff(role: 'Nurse');
-      } catch (_) {}
-    }
+    // Home Visit Care assigns ONLY dedicated "Home Care Nurse" accounts (never hospital "Nurse" role).
+    List<UserModel> availableNurses = [];
+    try {
+      availableNurses =
+          await _adminController.fetchStaff(role: 'Home Care Nurse');
+    } catch (_) {}
 
     List<PatientModel> availablePatients = _dbPatients;
     if (availablePatients.isEmpty) {
@@ -12401,10 +12416,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           "${now.day.toString().padLeft(2, '0')}-${now.month.toString().padLeft(2, '0')}-${now.year}",
     );
     final addressCtrl = TextEditingController(text: '');
-    final timeCtrl = TextEditingController(text: '09:00 AM');
+    final timeCtrl = TextEditingController(text: '07:00 AM');
     bool isSubmitting = false;
 
-    String selectedShiftKey = 'morning';
+    String selectedShiftKey = 'morning_7';
 
     showDialog(
       context: context,
@@ -12428,8 +12443,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               }
 
               final String targetTime = timeCtrl.text.trim();
+              bool isNightTime(String raw) {
+                final m = RegExp(r'(\d{1,2}):(\d{2})\s*(AM|PM)?', caseSensitive: false).firstMatch(raw.trim());
+                if (m == null) return false;
+                int h = int.tryParse(m.group(1) ?? '7') ?? 7;
+                final mer = (m.group(3) ?? '').toUpperCase();
+                if (mer == 'PM' && h < 12) h += 12;
+                if (mer == 'AM' && h == 12) h = 0;
+                return h >= 19 || h < 7;
+              }
+              final bool targetIsNight = isNightTime(targetTime);
 
-              // Validation Check: duplicate nurse or patient on same date and same shift/time
+              // Strict 12-hour shift separation:
+              // 1) Same nurse CANNOT be assigned to both shifts for the same patient on the same date.
               final bool isDuplicateNursePatient =
                   selectedNurse != null &&
                   selectedPatient != null &&
@@ -12438,19 +12464,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         v.nurseId == selectedNurse!.id &&
                         v.patientId == selectedPatient!.id &&
                         v.scheduledDate == apiDateStr &&
-                        (v.scheduledTime ?? '09:00 AM').trim().toLowerCase() ==
-                            targetTime.toLowerCase() &&
                         v.status != 'Cancelled',
                   );
 
+              // 2) Same 12-hour shift period (Morning or Evening/Night) cannot be double-booked for the same patient.
               final bool isDuplicatePatientDate =
                   selectedPatient != null &&
                   homeVisitCtrl.visits.any(
                     (v) =>
                         v.patientId == selectedPatient!.id &&
                         v.scheduledDate == apiDateStr &&
-                        (v.scheduledTime ?? '09:00 AM').trim().toLowerCase() ==
-                            targetTime.toLowerCase() &&
+                        isNightTime(v.scheduledTime ?? '07:00 AM') == targetIsNight &&
                         v.status != 'Cancelled',
                   );
 
@@ -12458,14 +12482,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   isDuplicateNursePatient || isDuplicatePatientDate;
 
               final Map<String, String> shiftLabels = {
-                'morning': context.tr(
-                  'shift_morning',
-                  fallback: 'Morning Shift (09:00 AM - 06:00 PM)',
-                ),
-                'night': context.tr(
-                  'shift_night',
-                  fallback: 'Night Shift (06:00 PM - 09:00 AM)',
-                ),
+                'morning_7': isTamil
+                    ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM)'
+                    : 'Morning Shift (07:00 AM - 07:00 PM)',
+                'morning_8': isTamil
+                    ? 'காலை ஷிப்ட் (08:00 AM - 08:00 PM)'
+                    : 'Morning Shift (08:00 AM - 08:00 PM)',
+                'evening_7': isTamil
+                    ? 'மாலை / இரவு ஷிப்ட் (07:00 PM - 07:00 AM)'
+                    : 'Evening / Night Shift (07:00 PM - 07:00 AM)',
+                'evening_8': isTamil
+                    ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
+                    : 'Evening / Night Shift (08:00 PM - 08:00 AM)',
                 'custom': context.tr('shift_custom', fallback: 'Custom Time'),
               };
 
@@ -12788,13 +12816,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   ).format(dt);
                                 });
                               }
-                            } else if (val == 'morning') {
+                            } else if (val == 'morning_7') {
                               setDialogState(() {
-                                timeCtrl.text = '09:00 AM';
+                                timeCtrl.text = '07:00 AM';
                               });
-                            } else if (val == 'night') {
+                            } else if (val == 'morning_8') {
                               setDialogState(() {
-                                timeCtrl.text = '06:00 PM';
+                                timeCtrl.text = '08:00 AM';
+                              });
+                            } else if (val == 'evening_7') {
+                              setDialogState(() {
+                                timeCtrl.text = '07:00 PM';
+                              });
+                            } else if (val == 'evening_8') {
+                              setDialogState(() {
+                                timeCtrl.text = '08:00 PM';
                               });
                             }
                           },
@@ -13580,6 +13616,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ─────────────────────────────────────────────────────────────────────────
 
   final List<Map<String, dynamic>> _medicationCatalog = [];
+  final List<Map<String, dynamic>> _pharmacyReplenishmentRequests = [];
+  bool _showAdminReplenishmentPanel = true;
   bool _isMedCatalogLoading = false;
   String? _medCatalogError;
   String _medCatalogSearch = '';
@@ -13598,14 +13636,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     });
     try {
       final url = '$_medBaseUrl/inventory/medicine-catalog';
-      final resp = await ApiService.get(url);
-      final body = ApiService.decodeJsonResponse(resp);
+      final prUrl = '$_medBaseUrl/inventory/purchase-requests';
+      final results = await Future.wait([
+        ApiService.get(url),
+        ApiService.get(prUrl),
+      ]);
+      final body = ApiService.decodeJsonResponse(results[0]);
+      final prBody = ApiService.decodeJsonResponse(results[1]);
       if (mounted) {
+        final rawPr = List<Map<String, dynamic>>.from(prBody['data'] ?? []);
+        final pharmPr = rawPr.where((pr) {
+          final cat = (pr['category'] ?? '').toString().trim().toLowerCase();
+          final status = (pr['status'] ?? '').toString().trim().toLowerCase();
+          return cat != 'food stock' && cat != 'food' && status == 'pending';
+        }).toList();
         setState(() {
           _medicationCatalog.clear();
           _medicationCatalog.addAll(
             List<Map<String, dynamic>>.from(body['data'] ?? []),
           );
+          _pharmacyReplenishmentRequests.clear();
+          _pharmacyReplenishmentRequests.addAll(pharmPr);
           _isMedCatalogLoading = false;
         });
       }
@@ -15127,6 +15178,219 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Future<void> _approveAdminReplenishmentRequest(Map<String, dynamic> pr) async {
+    try {
+      final res = await ApiService.post(
+        '$_medBaseUrl/inventory/purchase-requests/${pr['id']}/process',
+        {'status': 'Approved'},
+      );
+      final body = ApiService.decodeJsonResponse(res);
+      if (res.statusCode == 200 && body['success'] == true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Replenishment request for "${pr['item_name']}" approved!'),
+              backgroundColor: const Color(0xFF0284C7),
+            ),
+          );
+        }
+        _loadMedicationCatalog();
+      } else {
+        throw Exception(body['message'] ?? 'Failed to approve request');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _rejectAdminReplenishmentRequest(Map<String, dynamic> pr) async {
+    final reasonCtrl = TextEditingController();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          'Reject Request — ${pr['item_name'] ?? ''}',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Rejection Reason (Optional)',
+            hintText: 'Enter reason for rejecting this request',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.dangerColor,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final res = await ApiService.post(
+        '$_medBaseUrl/inventory/purchase-requests/${pr['id']}/process',
+        {
+          'status': 'Rejected',
+          if (reasonCtrl.text.trim().isNotEmpty)
+            'rejection_reason': reasonCtrl.text.trim(),
+        },
+      );
+      final body = ApiService.decodeJsonResponse(res);
+      if (res.statusCode == 200 && body['success'] == true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Replenishment request for "${pr['item_name']}" rejected.'),
+              backgroundColor: AppTheme.dangerColor,
+            ),
+          );
+        }
+        _loadMedicationCatalog();
+      } else {
+        throw Exception(body['message'] ?? 'Failed to reject request');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _fulfillAdminReplenishmentRequest(Map<String, dynamic> pr) async {
+    final formKey = GlobalKey<FormState>();
+    final qtyCtrl = TextEditingController(text: '${pr['quantity'] ?? ''}');
+    bool isSaving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Text(
+            'Fulfill Request — ${pr['item_name'] ?? ''}',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Requested Quantity: ${pr['quantity'] ?? 0} • Requested by: ${pr['requested_by'] ?? 'Pharmacy'}',
+                    style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondaryColor),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      label: AppTheme.requiredLabel('Confirmed Received Quantity *'),
+                    ),
+                    validator: (v) {
+                      final n = int.tryParse(v ?? '');
+                      if (n == null || n <= 0) {
+                        return 'Enter valid quantity > 0';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDState(() => isSaving = true);
+                      try {
+                        final res = await ApiService.post(
+                          '$_medBaseUrl/inventory/purchase-requests/${pr['id']}/process',
+                          {
+                            'status': 'Purchased',
+                            'received_quantity': int.parse(qtyCtrl.text.trim()),
+                          },
+                        );
+                        final body = ApiService.decodeJsonResponse(res);
+                        if (res.statusCode == 200 && body['success'] == true) {
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Replenishment request fulfilled & stock updated!'),
+                                backgroundColor: Color(0xFF16A34A),
+                              ),
+                            );
+                          }
+                          _loadMedicationCatalog();
+                        } else {
+                          throw Exception(body['message'] ?? 'Failed to fulfill request');
+                        }
+                      } catch (e) {
+                        setDState(() => isSaving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(e.toString().replaceFirst('Exception: ', '')),
+                              backgroundColor: AppTheme.dangerColor,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Confirm & Fulfill'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMedicationCatalog(bool isMobile) {
     // Load on first access
     if (_medicationCatalog.isEmpty &&
@@ -15205,6 +15469,197 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ],
                 ),
         ),
+
+        // ── Pharmacy Replenishment Requests (synced from Pharmacy Portal) ─────
+        if (_pharmacyReplenishmentRequests.isNotEmpty) ...[
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              isMobile ? 16 : 24,
+              8,
+              isMobile ? 16 : 24,
+              4,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                boxShadow: AppTheme.cardShadow,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.assignment_late_outlined,
+                        size: 18,
+                        color: AppTheme.primaryColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Pharmacy Replenishment Requests (${_pharmacyReplenishmentRequests.where((r) => (r['status'] ?? '') == 'Pending').length} Pending)',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
+                            color: AppTheme.textPrimaryColor,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _loadMedicationCatalog,
+                        icon: const Icon(Icons.refresh, size: 15),
+                        label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => setState(
+                          () => _showAdminReplenishmentPanel =
+                              !_showAdminReplenishmentPanel,
+                        ),
+                        icon: Icon(
+                          _showAdminReplenishmentPanel
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 18,
+                        ),
+                        label: Text(
+                          _showAdminReplenishmentPanel ? 'Hide' : 'Show',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_showAdminReplenishmentPanel) ...[
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 190),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: _pharmacyReplenishmentRequests.map((pr) {
+                            final statusStr = (pr['status'] ?? 'Pending').toString();
+                            final isPending = statusStr == 'Pending';
+                            final isApproved = statusStr == 'Approved';
+                            final isRejected = statusStr == 'Rejected';
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isPending
+                                    ? const Color(0xFFFFFBEB)
+                                    : isApproved
+                                        ? const Color(0xFFF0F9FF)
+                                        : isRejected
+                                            ? const Color(0xFFFEF2F2)
+                                            : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isPending
+                                      ? const Color(0xFFFDE68A)
+                                      : isApproved
+                                          ? const Color(0xFFBAE6FD)
+                                          : isRejected
+                                              ? const Color(0xFFFECACA)
+                                              : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${pr['item_name'] ?? ''} (${pr['quantity'] ?? 0})',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${pr['category'] ?? 'Medicine'} • Requested by: ${pr['requested_by'] ?? 'Pharmacy'} • Status: $statusStr',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.textSecondaryColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isPending || isApproved)
+                                    Wrap(
+                                      spacing: 6,
+                                      children: [
+                                        if (isPending)
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: const Color(0xFF0284C7),
+                                              side: const BorderSide(color: Color(0xFF0284C7)),
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                              minimumSize: const Size(0, 30),
+                                            ),
+                                            onPressed: () => _approveAdminReplenishmentRequest(pr),
+                                            child: const Text('Approve', style: TextStyle(fontSize: 11.5)),
+                                          ),
+                                        OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: AppTheme.dangerColor,
+                                            side: BorderSide(color: AppTheme.dangerColor.withValues(alpha: 0.5)),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            minimumSize: const Size(0, 30),
+                                          ),
+                                          onPressed: () => _rejectAdminReplenishmentRequest(pr),
+                                          child: const Text('Reject', style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF0D9488),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                            minimumSize: const Size(0, 30),
+                                          ),
+                                          onPressed: () => _fulfillAdminReplenishmentRequest(pr),
+                                          child: const Text('Fulfill', style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                      ],
+                                    )
+                                  else
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: isRejected
+                                            ? const Color(0xFFFEE2E2)
+                                            : AppTheme.successBg,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        statusStr,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isRejected
+                                              ? AppTheme.dangerColor
+                                              : AppTheme.successColor,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
 
         // ── Stats & Actions Row ──────────────────────────────────────────────
         Padding(
@@ -22390,10 +22845,13 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
         'Admin',
         'Doctor',
         'Nurse',
+        'Home Care Nurse',
         'Anaesthetist',
         'Front Desk',
         'Lab',
         'Pharmacy',
+        'Pharmacy Admin',
+        'Inventory Manager',
       ];
       final rNames = rolesList
           .map((r) => r['role_name']?.toString() ?? '')
@@ -22401,10 +22859,13 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
             if (currentUserRole == 'Super Admin') return true;
             return r == 'Doctor' ||
                 r == 'Nurse' ||
+                r == 'Home Care Nurse' ||
                 r == 'Front Desk' ||
                 r == 'Anaesthetist' ||
                 r == 'Lab' ||
                 r == 'Pharmacy' ||
+                r == 'Pharmacy Admin' ||
+                r == 'Inventory Manager' ||
                 r == _selectedRole;
           })
           .toList();
@@ -22428,7 +22889,25 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoadingRoles = false);
+        setState(() {
+          if (_roles.isEmpty) {
+            _roles = [
+              'Doctor',
+              'Nurse',
+              'Home Care Nurse',
+              'Anaesthetist',
+              'Front Desk',
+              'Lab',
+              'Pharmacy',
+              'Pharmacy Admin',
+              'Inventory Manager',
+            ];
+            if (_selectedRole != null && !_roles.contains(_selectedRole)) {
+              _roles.add(_selectedRole!);
+            }
+          }
+          _isLoadingRoles = false;
+        });
       }
     }
   }
@@ -23004,10 +23483,13 @@ class _AddUserDialogState extends State<AddUserDialog> {
     'Admin',
     'Doctor',
     'Nurse',
+    'Home Care Nurse',
     'Anaesthetist',
     'Front Desk',
     'Lab',
     'Pharmacy',
+    'Pharmacy Admin',
+    'Inventory Manager',
   ];
   int? _selectedSpecializationId;
   List<Map<String, dynamic>> _specializations = [];
@@ -23364,10 +23846,13 @@ class _AddUserDialogState extends State<AddUserDialog> {
         'Admin',
         'Doctor',
         'Nurse',
+        'Home Care Nurse',
         'Anaesthetist',
         'Front Desk',
         'Lab',
         'Pharmacy',
+        'Pharmacy Admin',
+        'Inventory Manager',
       ];
 
       final names = rolesList

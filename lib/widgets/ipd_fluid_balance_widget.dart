@@ -1084,7 +1084,7 @@ class _IpdFluidBalanceWidgetState extends State<IpdFluidBalanceWidget>
                         const SizedBox(height: 16),
 
                         // Volume Input (mL)
-                        const Text('Volume (mL) *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        AppTheme.requiredLabel('Volume (mL) *', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: volumeCtrl,

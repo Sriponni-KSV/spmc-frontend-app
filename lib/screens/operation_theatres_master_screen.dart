@@ -1173,7 +1173,7 @@ class _OperationTheatresMasterScreenState extends State<OperationTheatresMasterS
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           // Theatre Code
-                          const Text('Theatre Code *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                          AppTheme.requiredLabel('Theatre Code *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                           const SizedBox(height: 6),
                           TextFormField(
                             controller: codeCtrl,
@@ -1197,7 +1197,7 @@ class _OperationTheatresMasterScreenState extends State<OperationTheatresMasterS
                           const SizedBox(height: 14),
 
                           // Theatre Name
-                          const Text('Theatre Name *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                          AppTheme.requiredLabel('Theatre Name *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                           const SizedBox(height: 6),
                           TextFormField(
                             controller: nameCtrl,
@@ -1212,7 +1212,7 @@ class _OperationTheatresMasterScreenState extends State<OperationTheatresMasterS
                           const SizedBox(height: 14),
 
                           // Theatre Type
-                          const Text('Theatre Type *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                          AppTheme.requiredLabel('Theatre Type *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                           const SizedBox(height: 6),
                           CustomDropdownSearch(
                             label: '',
@@ -1245,7 +1245,7 @@ class _OperationTheatresMasterScreenState extends State<OperationTheatresMasterS
                           const SizedBox(height: 14),
 
                           // Status
-                          const Text('Status *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                          AppTheme.requiredLabel('Status *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                           const SizedBox(height: 6),
                           CustomDropdownSearch(
                             label: '',

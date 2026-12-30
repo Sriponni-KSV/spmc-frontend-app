@@ -73,6 +73,7 @@ class _MocDocAppointmentsViewState extends State<MocDocAppointmentsView> {
     'New Visit',
     'Scheduled',
     'Emergency',
+    'Home Visit',
   ];
 
   // Booking Form controllers

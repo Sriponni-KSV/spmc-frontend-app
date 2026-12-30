@@ -1,17 +1,37 @@
 import 'dart:convert';
 import 'dart:html' as html;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import '../widgets/discharge_summary_preview_dialog.dart';
 import 'barcode_encoder.dart';
 
-void printHospitalReceipt({
+String? _cachedLogoDataUri;
+
+Future<String> _getHospitalLogoDataUri() async {
+  if (_cachedLogoDataUri != null) return _cachedLogoDataUri!;
+  for (final path in const [
+    'assets/image/full_logo.png',
+    'assets/image/sriPonniLogo.png',
+  ]) {
+    try {
+      final bytes = await rootBundle.load(path);
+      final b64 = base64Encode(bytes.buffer.asUint8List());
+      _cachedLogoDataUri = 'data:image/png;base64,$b64';
+      return _cachedLogoDataUri!;
+    } catch (_) {}
+  }
+  return '${html.window.location.origin}/assets/assets/image/sriPonniLogo.png';
+}
+
+Future<void> printHospitalReceipt({
   required BuildContext context,
   required Map<String, dynamic> invoice,
   required List<dynamic> items,
   required List<dynamic> payments,
-}) {
+}) async {
   try {
+    final logoSrc = await _getHospitalLogoDataUri();
     final invNum = invoice['invoice_number'] ?? 'INV-RECEIPT';
     final patientName = invoice['patient_name'] ?? 'Patient';
     final patientDisplayId = invoice['patient_display_id'] ?? 'N/A';
@@ -368,7 +388,7 @@ void printHospitalReceipt({
         <table class="header-table">
           <tr>
             <td style="width: 90px; vertical-align: middle;">
-              <img src="${html.window.location.origin}/assets/assets/image/full_logo.png" onerror="this.src='${html.window.location.origin}/assets/image/full_logo.png'; this.onerror=function(){this.src='${html.window.location.origin}/assets/image/sriPonniLogo.png';};" style="height: 60px; max-width: 85px; object-fit: contain;" alt="SPMC Logo" />
+              <img src="$logoSrc" style="height: 60px; max-width: 85px; object-fit: contain;" alt="SPMC Logo" />
             </td>
             <td style="padding-left: 14px; vertical-align: middle;">
               <div class="hospital-title">SRI PONNI MEDICAL CENTRE</div>
@@ -489,7 +509,18 @@ void _printHtmlInHiddenFrame(BuildContext context, String htmlContent) {
   final printableHtml = htmlContent.contains('</body>')
       ? htmlContent.replaceFirst(
           '</body>',
-          '<script>window.addEventListener("load", function() { setTimeout(function() { try { window.focus(); window.print(); } catch (e) {} }, 150); });</script></body>',
+          '<script>'
+          'function __triggerSpmcPrint() { try { window.focus(); window.print(); } catch (e) {} }'
+          'window.addEventListener("load", function() {'
+          '  var imgs = Array.prototype.slice.call(document.images || []);'
+          '  var pending = imgs.filter(function(i) { return !i.complete; });'
+          '  if (pending.length === 0) { setTimeout(__triggerSpmcPrint, 120); return; }'
+          '  var done = 0;'
+          '  function onDone() { done++; if (done >= pending.length) setTimeout(__triggerSpmcPrint, 120); }'
+          '  pending.forEach(function(i) { i.addEventListener("load", onDone); i.addEventListener("error", onDone); });'
+          '  setTimeout(__triggerSpmcPrint, 1200);'
+          '});'
+          '</script></body>',
         )
       : htmlContent;
 

@@ -1709,7 +1709,7 @@ class _RegionalAddressMasterScreenState extends State<RegionalAddressMasterScree
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // District Name
-                        const Text('District Name *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                        AppTheme.requiredLabel('District Name *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: nameController,
@@ -1733,7 +1733,7 @@ class _RegionalAddressMasterScreenState extends State<RegionalAddressMasterScree
                         const SizedBox(height: 14),
 
                         // State
-                        const Text('State *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                        AppTheme.requiredLabel('State *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: stateController,
@@ -2069,7 +2069,7 @@ class _RegionalAddressMasterScreenState extends State<RegionalAddressMasterScree
                         const SizedBox(height: 14),
 
                         // PIN Code
-                        const Text('6-Digit PIN Code *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                        AppTheme.requiredLabel('6-Digit PIN Code *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: pincodeController,

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 /// Native / IO Server-Sent Events listener for real-time bed updates.
 class BedSseConnection {
   final String streamUrl;
+  final String eventName;
   final void Function() onBedEvent;
   final void Function(bool connected) onConnectionChanged;
 
@@ -15,6 +16,7 @@ class BedSseConnection {
 
   BedSseConnection({
     required this.streamUrl,
+    this.eventName = 'beds_updated',
     required this.onBedEvent,
     required this.onConnectionChanged,
   });
@@ -47,7 +49,7 @@ class BedSseConnection {
             if (line.startsWith('event:')) {
               currentEvent = line.substring(6).trim();
             } else if (line.isEmpty) {
-              if (currentEvent == 'beds_updated') {
+              if (currentEvent == eventName) {
                 onBedEvent();
               }
               currentEvent = null;
