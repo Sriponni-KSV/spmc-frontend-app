@@ -12,6 +12,7 @@ import '../utils/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/nurse_widgets.dart' show LiveClock;
 import '../controllers/lab_controller.dart';
+import '../services/api_service.dart';
 import '../services/media_service.dart';
 import '../utils/logout_helper.dart';
 import '../utils/sidebar_state.dart';
@@ -955,7 +956,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
   Widget _buildDashboardView(bool isMobile) {
     final pendingCount = _stats['pending_count'] ?? 0;
     final remainingMins = _stats['remaining_working_minutes'] ?? 0;
-    final canCompleteToday = _stats['completed_today_count'] ?? 0;
+    final completedToday = _stats['completed_today_count'] ?? 0;
     final movedTomorrow = _stats['moved_tomorrow_count'] ?? 0;
     final waitingTechnician = _stats['waiting_technician_count'] ?? 0;
     final waitingMachine = _stats['waiting_machine_count'] ?? 0;
@@ -1026,35 +1027,47 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                         ),
                         _buildStatCard(
                           title: 'Complete Today',
-                          value: '$canCompleteToday',
+                          value: '$completedToday',
                           icon: Icons.check_circle_outline,
                           color: Colors.green,
                           bgColor: Colors.green.shade50,
                           isMobile: true,
                         ),
-                        _buildStatCard(
-                          title: 'Moved to Tomorrow',
-                          value: '$movedTomorrow',
-                          icon: Icons.next_plan_outlined,
-                          color: Colors.red,
-                          bgColor: Colors.red.shade50,
-                          isMobile: true,
+                        InkWell(
+                          onTap: _showMovedToTomorrowDialog,
+                          borderRadius: BorderRadius.circular(12),
+                          child: _buildStatCard(
+                            title: 'Moved to Tomorrow',
+                            value: '$movedTomorrow',
+                            icon: Icons.next_plan_outlined,
+                            color: Colors.red,
+                            bgColor: Colors.red.shade50,
+                            isMobile: true,
+                          ),
                         ),
-                        _buildStatCard(
-                          title: 'Waiting for Tech',
-                          value: '$waitingTechnician',
-                          icon: Icons.person_off_outlined,
-                          color: Colors.purple,
-                          bgColor: Colors.purple.shade50,
-                          isMobile: true,
+                        InkWell(
+                          onTap: () => _showWaitingResourcesDialog('technician'),
+                          borderRadius: BorderRadius.circular(12),
+                          child: _buildStatCard(
+                            title: 'Waiting for Tech',
+                            value: '$waitingTechnician',
+                            icon: Icons.person_off_outlined,
+                            color: Colors.purple,
+                            bgColor: Colors.purple.shade50,
+                            isMobile: true,
+                          ),
                         ),
-                        _buildStatCard(
-                          title: 'Waiting for Machine',
-                          value: '$waitingMachine',
-                          icon: Icons.settings_suggest_outlined,
-                          color: Colors.teal,
-                          bgColor: Colors.teal.shade50,
-                          isMobile: true,
+                        InkWell(
+                          onTap: () => _showWaitingResourcesDialog('machine'),
+                          borderRadius: BorderRadius.circular(12),
+                          child: _buildStatCard(
+                            title: 'Waiting for Machine',
+                            value: '$waitingMachine',
+                            icon: Icons.settings_suggest_outlined,
+                            color: Colors.teal,
+                            bgColor: Colors.teal.shade50,
+                            isMobile: true,
+                          ),
                         ),
                       ],
                     )
@@ -1087,7 +1100,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                         Expanded(
                           child: _buildStatCard(
                             title: 'Complete Today',
-                            value: '$canCompleteToday',
+                            value: '$completedToday',
                             icon: Icons.check_circle_outline,
                             color: Colors.green,
                             bgColor: Colors.green.shade50,
@@ -1101,35 +1114,48 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: _buildStatCard(
-                            title: 'Moved to Tomorrow',
-                            value: '$movedTomorrow',
-                            icon: Icons.next_plan_outlined,
-                            color: Colors.red,
-                            bgColor: Colors.red.shade50,
-                            isMobile: false,
+                          child: InkWell(
+                            onTap: _showMovedToTomorrowDialog,
+                            borderRadius: BorderRadius.circular(12),
+                            child: _buildStatCard(
+                              title: 'Moved to Tomorrow',
+                              value: '$movedTomorrow',
+                              icon: Icons.next_plan_outlined,
+                              color: Colors.red,
+                              bgColor: Colors.red.shade50,
+                              isMobile: false,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
-                          child: _buildStatCard(
-                            title: 'Waiting for Technician',
-                            value: '$waitingTechnician',
-                            icon: Icons.person_off_outlined,
-                            color: Colors.purple,
-                            bgColor: Colors.purple.shade50,
-                            isMobile: false,
+                          child: InkWell(
+                            onTap: () =>
+                                _showWaitingResourcesDialog('technician'),
+                            borderRadius: BorderRadius.circular(12),
+                            child: _buildStatCard(
+                              title: 'Waiting for Technician',
+                              value: '$waitingTechnician',
+                              icon: Icons.person_off_outlined,
+                              color: Colors.purple,
+                              bgColor: Colors.purple.shade50,
+                              isMobile: false,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
-                          child: _buildStatCard(
-                            title: 'Waiting for Machine',
-                            value: '$waitingMachine',
-                            icon: Icons.settings_suggest_outlined,
-                            color: Colors.teal,
-                            bgColor: Colors.teal.shade50,
-                            isMobile: false,
+                          child: InkWell(
+                            onTap: () => _showWaitingResourcesDialog('machine'),
+                            borderRadius: BorderRadius.circular(12),
+                            child: _buildStatCard(
+                              title: 'Waiting for Machine',
+                              value: '$waitingMachine',
+                              icon: Icons.settings_suggest_outlined,
+                              color: Colors.teal,
+                              bgColor: Colors.teal.shade50,
+                              isMobile: false,
+                            ),
                           ),
                         ),
                       ],
@@ -4075,6 +4101,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
             ),
             content: Form(
               key: formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -4368,6 +4395,186 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     );
   }
 
+  Future<void> _showWaitingResourcesDialog(String type) async {
+    final isMachine = type == 'machine';
+    final title = isMachine
+        ? 'Tests Waiting for Machine'
+        : 'Tests Waiting for Technician';
+    final emptyMsg = isMachine
+        ? 'No tests are currently waiting for a machine.'
+        : 'No tests are currently waiting for a technician.';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            Icon(
+              isMachine
+                  ? Icons.settings_suggest_outlined
+                  : Icons.person_off_outlined,
+              color: isMachine ? Colors.teal : Colors.purple,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          height: 360,
+          child: FutureBuilder(
+            future: ApiService.get(
+              '${ApiEndpoints.baseUrl}/lab/waiting-requests?type=$type',
+            ),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError || snapshot.data == null) {
+                return Center(child: Text('Unable to load $title.'));
+              }
+              final decoded = ApiService.decodeJsonResponse(snapshot.data!);
+              final items = decoded['data'] is List
+                  ? decoded['data'] as List
+                  : <dynamic>[];
+              if (items.isEmpty) {
+                return Center(
+                  child: Text(
+                    emptyMsg,
+                    style: const TextStyle(color: AppTheme.textSecondaryColor),
+                  ),
+                );
+              }
+              return ListView.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final item = items[index] as Map<String, dynamic>;
+                  final assignName = isMachine
+                      ? (item['assigned_machine_name'] ?? 'Unassigned')
+                      : (item['assigned_technician_name'] ?? 'Unassigned');
+                  final assignLabel = isMachine ? 'Machine' : 'Technician';
+                  return ListTile(
+                    dense: true,
+                    title: Text(
+                      '${item['test_name'] ?? '--'} • ${item['patient_name'] ?? 'Patient'} (${item['patient_display_id'] ?? item['patient_id'] ?? '--'})',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Status: ${item['status'] ?? '--'} • $assignLabel: $assignName${item['delay_reason'] != null && item['delay_reason'].toString().isNotEmpty ? ' • ${item['delay_reason']}' : ''}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showMovedToTomorrowDialog() async {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Row(
+          children: [
+            Icon(Icons.next_plan_outlined, color: Colors.red),
+            SizedBox(width: 8),
+            Text(
+              'Tests Moved to Tomorrow',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          height: 360,
+          child: FutureBuilder(
+            future: ApiService.get('${ApiEndpoints.baseUrl}/lab/moved-to-tomorrow'),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError || snapshot.data == null) {
+                return const Center(
+                  child: Text('Unable to load moved-to-tomorrow tests.'),
+                );
+              }
+              final decoded = ApiService.decodeJsonResponse(snapshot.data!);
+              final items = decoded['data'] is List
+                  ? decoded['data'] as List
+                  : <dynamic>[];
+              if (items.isEmpty) {
+                return const Center(
+                  child: Text(
+                    'No tests are currently moved to tomorrow.',
+                    style: TextStyle(color: AppTheme.textSecondaryColor),
+                  ),
+                );
+              }
+              return ListView.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final item = items[index] as Map<String, dynamic>;
+                  final estRaw =
+                      (item['estimated_completion_at'] ??
+                              item['estimated_start_at'] ??
+                              '')
+                          .toString();
+                  final estDt = DateTime.tryParse(estRaw)?.toLocal();
+                  final estStr = estDt != null
+                      ? DateFormat('dd MMM yyyy, hh:mm a').format(estDt)
+                      : '--';
+                  return ListTile(
+                    dense: true,
+                    title: Text(
+                      '${item['test_name'] ?? '--'} • ${item['patient_name'] ?? 'Patient'} (${item['patient_display_id'] ?? item['patient_id'] ?? '--'})',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Scheduled: $estStr • Status: ${item['status'] ?? '--'}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showDelayDialog(Map<String, dynamic> req) {
     final controller = TextEditingController(text: req['delay_reason'] ?? '');
     final formKey = GlobalKey<FormState>();
@@ -4408,6 +4615,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
             ),
             content: Form(
               key: formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -4424,8 +4632,12 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                     controller: controller,
                     maxLines: 3,
                     validator: (v) {
-                      if (v == null || v.trim().isEmpty) {
-                        return 'Please enter a delay reason';
+                      final trimmed = (v ?? '').trim();
+                      if (trimmed.isEmpty) {
+                        return 'Delay reason is required.';
+                      }
+                      if (!RegExp(r'\p{L}', unicode: true).hasMatch(trimmed)) {
+                        return 'Please enter a valid delay reason containing at least one alphabetic character.';
                       }
                       return null;
                     },
@@ -4568,6 +4780,76 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     );
   }
 
+  String? _validateParameterName(String? v) {
+    final trimmed = (v ?? '').trim();
+    if (trimmed.isEmpty) {
+      return 'Parameter name is required.';
+    }
+    if (!RegExp(r'\p{L}', unicode: true).hasMatch(trimmed)) {
+      if (RegExp(r'^[0-9\s.,+-]+$').hasMatch(trimmed) &&
+          RegExp(r'[0-9]').hasMatch(trimmed)) {
+        return 'Please enter a valid Parameter name. Numeric-only values are not allowed.';
+      }
+      return 'Please enter a valid Parameter name. Special characters alone are not allowed.';
+    }
+    return null;
+  }
+
+  String? _validateUnit(String? v) {
+    final trimmed = (v ?? '').trim();
+    if (trimmed.isEmpty) {
+      return 'Unit is required. Please enter the Unit before publishing the report.';
+    }
+    if (trimmed != '%' && !RegExp(r'\p{L}', unicode: true).hasMatch(trimmed)) {
+      return 'Please enter a valid Unit. Numeric-only values are not allowed.';
+    }
+    return null;
+  }
+
+  String? _validateNormalRange(String? v) {
+    final trimmed = (v ?? '').trim();
+    if (trimmed.isEmpty) {
+      return 'Normal Range is required. Please enter the Normal Range.';
+    }
+    const qualitativeValues = {
+      'normal',
+      'negative',
+      'positive',
+      'clear',
+      'pale yellow',
+      'reactive',
+      'non-reactive',
+      'absent',
+      'present',
+      'nil',
+    };
+    if (qualitativeValues.contains(trimmed.toLowerCase())) {
+      return null;
+    }
+    final rangeMatch = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$',
+    ).firstMatch(trimmed);
+    if (rangeMatch != null) {
+      final minVal = double.tryParse(rangeMatch.group(1)!);
+      final maxVal = double.tryParse(rangeMatch.group(2)!);
+      if (minVal == null || maxVal == null || minVal > maxVal) {
+        return 'Please enter a valid Normal Range. Use a valid numeric range format.';
+      }
+      return null;
+    }
+    if (RegExp(r'^(<=|>=|<|>)\s*\d+(?:\.\d+)?$').hasMatch(trimmed)) {
+      return null;
+    }
+    // Support multi-part numeric clinical ranges like "13.0 - 17.0 (M), 12.0 - 16.0 (F)"
+    if (RegExp(r'^[0-9a-zA-Z\s.,\-/<>=()]+$').hasMatch(trimmed) &&
+        RegExp(
+          r'(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?|(?:<=|>=|<|>)\s*\d+(?:\.\d+)?)',
+        ).hasMatch(trimmed)) {
+      return null;
+    }
+    return 'Please enter a valid Normal Range. Use a valid numeric range format.';
+  }
+
   void _showResultsEntryDialog(Map<String, dynamic> req) {
     final testName = req['test_name'] ?? '';
     final List<Map<String, String>> initialFields = [];
@@ -4584,11 +4866,17 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
       }
     }
 
+    final reqStatus = (req['status'] ?? '').toString().trim();
+    final isSubmittedOrCompleted =
+        reqStatus == 'Completed' || reqStatus == 'Pending Verification';
+
     if (resultsList.isNotEmpty) {
       for (final item in resultsList) {
         initialFields.add({
           'parameter': (item['parameter'] ?? '').toString(),
-          'value': (item['value'] ?? '').toString(),
+          'value': isSubmittedOrCompleted
+              ? (item['value'] ?? '').toString()
+              : '',
           'unit': (item['unit'] ?? '').toString(),
           'reference_range': (item['reference_range'] ?? '').toString(),
         });
@@ -4981,13 +5269,16 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                                 setDialogState(() {});
                                               },
                                               maxLength: 50,
+                                              autovalidateMode: AutovalidateMode
+                                                  .onUserInteraction,
+                                              validator: _validateParameterName,
                                               style: const TextStyle(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.bold,
                                               ),
                                               decoration: const InputDecoration(
                                                 isDense: true,
-                                                labelText: 'Parameter',
+                                                labelText: 'Parameter *',
                                                 filled: true,
                                                 fillColor: Colors.white,
                                                 border: OutlineInputBorder(),
@@ -5018,6 +5309,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           Expanded(
                                             flex: 3,
                                             child: TextFormField(
+                                              key: ValueKey(
+                                                'obs_m_${fIdx}_$machineFetchCount',
+                                              ),
                                               initialValue: field['value'],
                                               onChanged: (v) =>
                                                   field['value'] = v,
@@ -5087,12 +5381,15 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                               onChanged: (v) =>
                                                   field['unit'] = v,
                                               maxLength: 20,
+                                              autovalidateMode: AutovalidateMode
+                                                  .onUserInteraction,
+                                              validator: _validateUnit,
                                               style: const TextStyle(
                                                 fontSize: 12,
                                               ),
                                               decoration: const InputDecoration(
                                                 isDense: true,
-                                                labelText: 'Unit',
+                                                labelText: 'Unit *',
                                                 filled: true,
                                                 fillColor: Colors.white,
                                                 border: OutlineInputBorder(),
@@ -5108,13 +5405,16 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                         onChanged: (v) =>
                                             field['reference_range'] = v,
                                         maxLength: 50,
+                                        autovalidateMode:
+                                            AutovalidateMode.onUserInteraction,
+                                        validator: _validateNormalRange,
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: AppTheme.textSecondaryColor,
                                         ),
                                         decoration: const InputDecoration(
                                           isDense: true,
-                                          labelText: 'Normal Range',
+                                          labelText: 'Normal Range *',
                                           filled: true,
                                           fillColor: Colors.white,
                                           border: OutlineInputBorder(),
@@ -5147,13 +5447,16 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           setDialogState(() {});
                                         },
                                         maxLength: 50,
+                                        autovalidateMode:
+                                            AutovalidateMode.onUserInteraction,
+                                        validator: _validateParameterName,
                                         style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.bold,
                                         ),
                                         decoration: const InputDecoration(
                                           isDense: true,
-                                          labelText: 'Parameter',
+                                          labelText: 'Parameter *',
                                           filled: true,
                                           fillColor: Colors.white,
                                           border: OutlineInputBorder(),
@@ -5165,6 +5468,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                     Expanded(
                                       flex: 2,
                                       child: TextFormField(
+                                        key: ValueKey(
+                                          'obs_d_${fIdx}_$machineFetchCount',
+                                        ),
                                         initialValue: field['value'],
                                         onChanged: (v) => field['value'] = v,
                                         maxLength: _getMaxLength(
@@ -5230,10 +5536,13 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                         initialValue: field['unit'],
                                         onChanged: (v) => field['unit'] = v,
                                         maxLength: 20,
+                                        autovalidateMode: AutovalidateMode
+                                            .onUserInteraction,
+                                        validator: _validateUnit,
                                         style: const TextStyle(fontSize: 12),
                                         decoration: const InputDecoration(
                                           isDense: true,
-                                          labelText: 'Unit',
+                                          labelText: 'Unit *',
                                           filled: true,
                                           fillColor: Colors.white,
                                           border: OutlineInputBorder(),
@@ -5249,13 +5558,16 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                         onChanged: (v) =>
                                             field['reference_range'] = v,
                                         maxLength: 50,
+                                        autovalidateMode:
+                                            AutovalidateMode.onUserInteraction,
+                                        validator: _validateNormalRange,
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: AppTheme.textSecondaryColor,
                                         ),
                                         decoration: const InputDecoration(
                                           isDense: true,
-                                          labelText: 'Normal Range',
+                                          labelText: 'Normal Range *',
                                           filled: true,
                                           fillColor: Colors.white,
                                           border: OutlineInputBorder(),
