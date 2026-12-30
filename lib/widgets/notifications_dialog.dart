@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -564,19 +565,103 @@ class NotificationBellButton extends StatefulWidget {
 class _NotificationBellButtonState extends State<NotificationBellButton> {
   final NotificationController _controller = NotificationController();
   List<Map<String, dynamic>> _localNotifications = [];
+  final Set<String> _knownIds = {};
+  bool _hasInitialLoad = false;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     if (widget.notifications == null) {
-      _loadNotifications();
+      _loadNotifications(isPoll: false);
+      _pollTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => _loadNotifications(isPoll: true),
+      );
     }
   }
 
-  Future<void> _loadNotifications() async {
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadNotifications({bool isPoll = false}) async {
     final list = await _controller.fetchNotifications();
-    if (mounted) {
-      setState(() => _localNotifications = list);
+    if (!mounted) return;
+
+    final List<Map<String, dynamic>> newlyArrived = [];
+    for (final n in list) {
+      final idStr = (n['id'] ?? '').toString();
+      if (idStr.isEmpty) continue;
+      if (_hasInitialLoad && isPoll && !_knownIds.contains(idStr) && n['is_read'] != true) {
+        newlyArrived.add(n);
+      }
+      _knownIds.add(idStr);
+    }
+    _hasInitialLoad = true;
+
+    setState(() => _localNotifications = list);
+
+    if (newlyArrived.isNotEmpty && mounted) {
+      final latest = newlyArrived.first;
+      final title = (latest['title'] ?? 'New Notification').toString();
+      final msg = (latest['message'] ?? latest['body'] ?? '').toString();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF0F172A),
+          duration: const Duration(seconds: 5),
+          content: Row(
+            children: [
+              const Icon(Icons.notifications_active, color: Color(0xFF38BDF8), size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (msg.isNotEmpty)
+                      Text(
+                        msg,
+                        style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'View',
+            textColor: const Color(0xFF38BDF8),
+            onPressed: () {
+              if (!mounted) return;
+              NotificationsDialog.show(
+                context,
+                subtitle: widget.subtitle,
+                initialNotifications: _localNotifications,
+                onNotificationTap: widget.onNotificationTap,
+                onNotificationsUpdated: (updated) {
+                  if (widget.onNotificationsUpdated != null) {
+                    widget.onNotificationsUpdated!(updated);
+                  } else if (mounted) {
+                    setState(() => _localNotifications = updated);
+                  }
+                },
+              );
+            },
+          ),
+        ),
+      );
     }
   }
 

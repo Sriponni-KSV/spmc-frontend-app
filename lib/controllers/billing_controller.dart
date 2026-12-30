@@ -27,6 +27,7 @@ class BillingController {
     required String category,
     required double price,
     String? description,
+    int? medicineId,
   }) async {
     try {
       final response = await ApiService.post('$baseUrl/billing/services', {
@@ -34,6 +35,7 @@ class BillingController {
         'category': category,
         'price': price,
         'description': description ?? '',
+        if (medicineId != null) 'medicine_id': medicineId,
       });
       final body = jsonDecode(response.body);
       if (response.statusCode != 200 && response.statusCode != 201) {

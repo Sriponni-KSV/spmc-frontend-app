@@ -133,6 +133,11 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
   Widget build(BuildContext context) {
     final languageProvider = Provider.of<LanguageProvider>(context);
     final themeProvider = Provider.of<ThemeProvider>(context);
+    final userRole = Provider.of<AuthProvider>(context, listen: false).user?.role;
+    final bool isPharmacyOrInventory =
+        userRole == 'Pharmacy' ||
+        userRole == 'Pharmacy Admin' ||
+        userRole == 'Inventory Manager';
     final isDark = AppTheme.isDark(context);
 
     final cardBg = isDark ? AppTheme.darkCardColor : Colors.white;
@@ -264,9 +269,11 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      languageProvider.isTamil
-                          ? 'தமிழ் வீட்டுப் பராமரிப்புப் பிரிவுக்கு மட்டும் பொருந்தும். மற்ற பிரிவுகள் ஆங்கிலத்தில் இருக்கும்.'
-                          : 'Tamil applies to Home Visit Care only. All other sections stay in English.',
+                      isPharmacyOrInventory
+                          ? 'English is the default display language for the Pharmacy & Inventory Portal.'
+                          : (languageProvider.isTamil
+                              ? 'தமிழ் வீட்டுப் பராமரிப்புப் பிரிவுக்கு மட்டும் பொருந்தும். மற்ற பிரிவுகள் ஆங்கிலத்தில் இருக்கும்.'
+                              : 'Tamil applies to Home Visit Care only. All other sections stay in English.'),
                       style: TextStyle(
                         fontSize: 11,
                         color: textSecondary,
@@ -279,36 +286,38 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
             ),
             const SizedBox(height: 12),
 
-            // Language Options (English and Tamil)
+            // Language Options (English only for Pharmacy/Inventory; English and Tamil otherwise)
             Column(
               children: [
                 _buildLanguageCard(
                   context: context,
                   code: 'en',
                   title: 'English',
-                  subtitle: languageProvider.isTamil
+                  subtitle: (!isPharmacyOrInventory && languageProvider.isTamil)
                       ? 'இயல்புநிலை மொழி'
                       : 'Default language',
                   badge: 'EN',
-                  isSelected: !languageProvider.isTamil,
+                  isSelected: isPharmacyOrInventory || !languageProvider.isTamil,
                   onTap: () => _confirmLanguageChange(context, 'en'),
                   borderColor: borderColor,
                   textPrimary: textPrimary,
                   textSecondary: textSecondary,
                 ),
-                const SizedBox(height: 10),
-                _buildLanguageCard(
-                  context: context,
-                  code: 'ta',
-                  title: 'தமிழ்',
-                  subtitle: 'தமிழ் மொழி',
-                  badge: 'தமிழ்',
-                  isSelected: languageProvider.isTamil,
-                  onTap: () => _confirmLanguageChange(context, 'ta'),
-                  borderColor: borderColor,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
+                if (!isPharmacyOrInventory) ...[
+                  const SizedBox(height: 10),
+                  _buildLanguageCard(
+                    context: context,
+                    code: 'ta',
+                    title: 'தமிழ்',
+                    subtitle: 'தமிழ் மொழி',
+                    badge: 'தமிழ்',
+                    isSelected: languageProvider.isTamil,
+                    onTap: () => _confirmLanguageChange(context, 'ta'),
+                    borderColor: borderColor,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                  ),
+                ],
               ],
             ),
 

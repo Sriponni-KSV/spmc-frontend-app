@@ -9374,9 +9374,25 @@ class _BillingManagementViewState extends State<BillingManagementView>
     );
   }
 
-  void _showAddServiceDialog(Map<String, dynamic>? service) {
+  void _showAddServiceDialog(Map<String, dynamic>? service) async {
     final user = Provider.of<AuthProvider>(context, listen: false).user;
     final role = user?.role;
+
+    List<Map<String, dynamic>> medicineCatalog = [];
+    try {
+      final catRes = await ApiService.get(
+        '${ApiEndpoints.baseUrl}/inventory/medicine-catalog',
+      );
+      final catBody = ApiService.decodeJsonResponse(catRes);
+      if (catBody['success'] == true) {
+        medicineCatalog = List<Map<String, dynamic>>.from(catBody['data'] ?? []);
+      }
+    } catch (_) {}
+    if (!mounted) return;
+
+    int? selectedMedicineId = service != null
+        ? int.tryParse((service['medicine_id'] ?? '').toString())
+        : null;
 
     if (service != null) {
       _svcNameController.text = service['name'];
@@ -9408,6 +9424,21 @@ class _BillingManagementViewState extends State<BillingManagementView>
     final initialCat = _svcCategory;
 
     final formKey = GlobalKey<FormState>();
+    final nameFieldKey = GlobalKey<FormFieldState<String>>();
+    final priceFieldKey = GlobalKey<FormFieldState<String>>();
+    final descFieldKey = GlobalKey<FormFieldState<String>>();
+    final nameFocus = FocusNode();
+    final priceFocus = FocusNode();
+    final descFocus = FocusNode();
+    nameFocus.addListener(() {
+      if (!nameFocus.hasFocus) nameFieldKey.currentState?.validate();
+    });
+    priceFocus.addListener(() {
+      if (!priceFocus.hasFocus) priceFieldKey.currentState?.validate();
+    });
+    descFocus.addListener(() {
+      if (!descFocus.hasFocus) descFieldKey.currentState?.validate();
+    });
     String? dialogError;
     bool isSaving = false;
 
@@ -9481,65 +9512,95 @@ class _BillingManagementViewState extends State<BillingManagementView>
                               ),
                             ),
                           ],
-                          _buildLabel('Service Name *'),
-                          TextFormField(
-                            controller: _svcNameController,
-                            inputFormatters: [
-                              TextInputFormatter.withFunction((oldValue, newValue) {
-                                if (newValue.text.isEmpty ||
-                                    RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]*$').hasMatch(newValue.text)) {
-                                  return newValue;
+                          _buildLabel(_svcCategory == 'Pharmacy'
+                              ? 'Medicine (from Medicine Master) *'
+                              : 'Service Name *'),
+                          if (_svcCategory == 'Pharmacy' && service == null && medicineCatalog.isNotEmpty)
+                            CustomDropdownSearch(
+                              label: '',
+                              hint: 'Select Medicine from Master',
+                              value: selectedMedicineId?.toString(),
+                              dropdownMap: {
+                                for (final m in medicineCatalog)
+                                  m['id'].toString():
+                                      '${m['name']} (${m['default_unit'] ?? 'tabs'})',
+                              },
+                              onChanged: (val) {
+                                if (val == null) return;
+                                final med = medicineCatalog.firstWhere(
+                                  (m) => m['id'].toString() == val,
+                                  orElse: () => {},
+                                );
+                                if (med.isNotEmpty) {
+                                  setDialogState(() {
+                                    selectedMedicineId = int.tryParse(val);
+                                    _svcNameController.text = (med['name'] ?? '').toString();
+                                    dialogError = null;
+                                    if (_svcDescController.text.trim().isEmpty) {
+                                      _svcDescController.text =
+                                          '${med['name']} ${(med['default_unit'] ?? 'tablet').toString()}';
+                                    }
+                                    final medPrice = double.tryParse(
+                                          (med['selling_price'] ?? med['unit_price'] ?? 0).toString(),
+                                        ) ??
+                                        0.0;
+                                    if (medPrice > 0 && _svcPriceController.text.trim().isEmpty) {
+                                      _svcPriceController.text = medPrice.toStringAsFixed(2);
+                                    }
+                                  });
                                 }
-                                return oldValue;
-                              }),
-                            ],
-                            decoration: const InputDecoration(
-                              hintText: 'e.g. CBC Blood Test',
+                              },
+                              validator: (v) =>
+                                  (v == null || v.trim().isEmpty || _svcNameController.text.trim().isEmpty)
+                                      ? 'Please select a medicine from Medicine Master'
+                                      : null,
+                            )
+                          else
+                            TextFormField(
+                              key: nameFieldKey,
+                              focusNode: nameFocus,
+                              controller: _svcNameController,
+                              readOnly: _svcCategory == 'Pharmacy' && service != null,
+                              enabled: !(_svcCategory == 'Pharmacy' && service != null),
+                              decoration: InputDecoration(
+                                hintText: _svcCategory == 'Pharmacy'
+                                    ? 'Managed via Medicine Master'
+                                    : 'e.g. CBC Blood Test',
+                              ),
+                              onChanged: (_) {
+                                nameFieldKey.currentState?.validate();
+                                if (dialogError != null) {
+                                  setDialogState(() => dialogError = null);
+                                }
+                              },
+                              validator: (v) {
+                                final t = (v ?? '').trim();
+                                if (t.isEmpty) {
+                                  return 'Please enter a service name.';
+                                }
+                                if (!RegExp(r'[A-Za-z]').hasMatch(t)) {
+                                  return 'Please enter a valid name using letters (for example, Paracetamol 500mg).';
+                                }
+                                if (!RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]+$').hasMatch(t)) {
+                                  return 'Please use only letters, numbers, spaces, and standard symbols (., -, /, +, %, &).';
+                                }
+                                return null;
+                              },
                             ),
-                            onChanged: (_) {
-                              if (dialogError != null) {
-                                setDialogState(() => dialogError = null);
-                              }
-                            },
-                            validator: (v) {
-                              final t = (v ?? '').trim();
-                              if (t.isEmpty) {
-                                return 'Service name is required';
-                              }
-                              if (!RegExp(r'[A-Za-z]').hasMatch(t)) {
-                                return 'Service name must contain letters (not only numbers or symbols)';
-                              }
-                              if (!RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]+$').hasMatch(t)) {
-                                return 'Service name contains invalid special characters';
-                              }
-                              return null;
-                            },
-                          ),
                           const SizedBox(height: 16),
                           _buildLabel('Price (₹) *'),
                           TextFormField(
+                            key: priceFieldKey,
+                            focusNode: priceFocus,
                             controller: _svcPriceController,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            inputFormatters: [
-                              TextInputFormatter.withFunction((oldValue, newValue) {
-                                final t = newValue.text;
-                                if (t.isEmpty) return newValue;
-                                if (!RegExp(r'^\d{0,7}(\.\d{0,2})?$').hasMatch(t)) {
-                                  return oldValue;
-                                }
-                                final parsed = double.tryParse(t);
-                                if (parsed != null && parsed > 1000000) {
-                                  return oldValue;
-                                }
-                                return newValue;
-                              }),
-                            ],
                             decoration: const InputDecoration(
                               hintText: '0.00 (Max ₹10,00,000)',
                             ),
                             onChanged: (_) {
+                              priceFieldKey.currentState?.validate();
                               if (dialogError != null) {
                                 setDialogState(() => dialogError = null);
                               }
@@ -9547,17 +9608,20 @@ class _BillingManagementViewState extends State<BillingManagementView>
                             validator: (v) {
                               final t = (v ?? '').trim();
                               if (t.isEmpty) {
-                                return 'Price is required';
-                              }
-                              if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(t)) {
-                                return 'Enter a valid non-negative price (max 2 decimal places)';
+                                return 'Please enter the price.';
                               }
                               final p = double.tryParse(t);
-                              if (p == null || p < 0) {
-                                return 'Price cannot be negative';
+                              if (p == null) {
+                                return 'Please enter a valid numeric price (for example, 25.00).';
+                              }
+                              if (p < 0) {
+                                return 'Price cannot be negative. Please enter ₹0.00 or higher.';
+                              }
+                              if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(t)) {
+                                return 'Please enter a price with at most 2 decimal places (for example, 25.50).';
                               }
                               if (p > 1000000) {
-                                return 'Price cannot exceed ₹10,00,000.00';
+                                return 'Price cannot exceed ₹10,00,000.00.';
                               }
                               return null;
                             },
@@ -9587,26 +9651,24 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   });
                                 }
                               },
+                              validator: (v) =>
+                                  (v == null || v.trim().isEmpty)
+                                      ? 'Please select a category.'
+                                      : null,
                             ),
                             const SizedBox(height: 16),
                           ],
                           _buildLabel('Description'),
                           TextFormField(
+                            key: descFieldKey,
+                            focusNode: descFocus,
                             controller: _svcDescController,
                             maxLines: 2,
-                            inputFormatters: [
-                              TextInputFormatter.withFunction((oldValue, newValue) {
-                                if (newValue.text.isEmpty ||
-                                    RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]*$').hasMatch(newValue.text)) {
-                                  return newValue;
-                                }
-                                return oldValue;
-                              }),
-                            ],
                             decoration: const InputDecoration(
                               hintText: 'e.g. Paracetamol 500mg tablet',
                             ),
                             onChanged: (_) {
+                              descFieldKey.currentState?.validate();
                               if (dialogError != null) {
                                 setDialogState(() => dialogError = null);
                               }
@@ -9615,13 +9677,30 @@ class _BillingManagementViewState extends State<BillingManagementView>
                               if (v == null || v.isEmpty) return null;
                               final t = v.trim();
                               if (t.isEmpty) {
-                                return 'Description cannot be only whitespace';
+                                return 'Description cannot contain only spaces. Leave it blank or enter valid details.';
                               }
                               if (!RegExp(r'[A-Za-z]').hasMatch(t)) {
-                                return 'Description must contain letters (not only numbers or symbols)';
+                                return 'Please enter a meaningful description using letters (for example, Paracetamol 500mg tablet).';
                               }
                               if (!RegExp(r'^[A-Za-z0-9\s.\-()\/+%,&]+$').hasMatch(t)) {
-                                return 'Description contains invalid special characters';
+                                return 'Please remove invalid special characters from the description.';
+                              }
+                              final strengthRegex = RegExp(
+                                r'\b\d+(?:\.\d+)?\s*(?:mg\/ml|mcg|mg|ml|iu|g|%)\b',
+                                caseSensitive: false,
+                              );
+                              final nameStrengths = strengthRegex
+                                  .allMatches(_svcNameController.text)
+                                  .map((m) => m.group(0)!.replaceAll(RegExp(r'\s+'), '').toLowerCase())
+                                  .toList();
+                              final descStrengths = strengthRegex
+                                  .allMatches(t)
+                                  .map((m) => m.group(0)!.replaceAll(RegExp(r'\s+'), '').toLowerCase())
+                                  .toList();
+                              if (nameStrengths.isNotEmpty &&
+                                  descStrengths.isNotEmpty &&
+                                  !descStrengths.any((d) => nameStrengths.contains(d))) {
+                                return 'The strength in the description (${descStrengths.first}) does not match the medicine name (${nameStrengths.first}).';
                               }
                               return null;
                             },
@@ -9695,6 +9774,7 @@ class _BillingManagementViewState extends State<BillingManagementView>
                                   category: enteredCat,
                                   price: parsedPrice,
                                   description: _svcDescController.text.trim(),
+                                  medicineId: selectedMedicineId,
                                 );
                               } else {
                                 final putRes = await ApiService.put(

@@ -33,6 +33,12 @@ class AppTopBarActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final languageProvider = Provider.of<LanguageProvider>(context);
+    final authRole = Provider.of<AuthProvider>(context, listen: false).user?.role;
+    final bool isPharmacyOrInventory =
+        authRole == 'Pharmacy' ||
+        authRole == 'Pharmacy Admin' ||
+        authRole == 'Inventory Manager';
+    final bool effectiveShowSettings = showSettings && !isPharmacyOrInventory;
     final isDark = AppTheme.isDark(context);
 
     final iconColor =
@@ -109,7 +115,7 @@ class AppTopBarActions extends StatelessWidget {
         // ── 2. Settings (Appearance / Theme) Button ───────────────────────
         // Opens the AppSettingsDialog which lets the user select the app's
         // theme mode: Light, Dark, or System Default, as well as application language.
-        if (showSettings) ...[
+        if (effectiveShowSettings) ...[
           if (showLanguageToggle) const SizedBox(width: 10),
           Tooltip(
             message: context.tr(

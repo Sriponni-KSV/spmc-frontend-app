@@ -488,8 +488,9 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
     final notesCtrl = TextEditingController();
     DateTime? selectedExpiry;
     if (item['expiry_date'] != null) {
-      final parsed = DateTime.tryParse(item['expiry_date'].toString());
-      final tomorrow = DateTime.now().add(const Duration(days: 1));
+      final parsed = _parseDateOnly(item['expiry_date']);
+      final now = DateTime.now();
+      final tomorrow = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
       if (parsed != null && parsed.isAfter(tomorrow)) {
         selectedExpiry = parsed;
       }
@@ -721,9 +722,12 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
 
   DateTime? _parseDateOnly(dynamic raw) {
     if (raw == null) return null;
-    final parsed = DateTime.tryParse(raw.toString());
+    final str = raw.toString().trim();
+    if (str.isEmpty) return null;
+    final parsed = DateTime.tryParse(str);
     if (parsed == null) return null;
-    return DateTime(parsed.year, parsed.month, parsed.day);
+    final local = parsed.isUtc ? parsed.toLocal() : parsed;
+    return DateTime(local.year, local.month, local.day);
   }
 
   bool _isItemExpired(dynamic item) {
@@ -1708,7 +1712,7 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
           'quantity': int.tryParse(qtyCtrl.text) ?? 0,
           'unit': unitCtrl.text.trim(),
           'threshold': int.tryParse(thresholdCtrl.text) ?? 10,
-          'expiry_date': expiryDate?.toIso8601String(),
+          'expiry_date': expiryDate != null ? DateFormat('yyyy-MM-dd').format(expiryDate!) : null,
           'is_controlled': isControlled,
           if (composedStrength.isNotEmpty) 'strength': composedStrength,
           if (!widget.isFoodStockOnly && sellingPriceCtrl.text.trim().isNotEmpty)
@@ -2281,7 +2285,7 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
     final unitCtrl = TextEditingController(text: item['unit']?.toString() ?? 'kg');
     final qtyCtrl = TextEditingController(text: (item['quantity'] ?? 0).toString());
     final thresholdCtrl = TextEditingController(text: (item['threshold'] ?? 10).toString());
-    DateTime? expiryDate = item['expiry_date'] != null ? DateTime.tryParse(item['expiry_date']) : null;
+    DateTime? expiryDate = _parseDateOnly(item['expiry_date']);
     bool isSaving = false;
     String? editError;
     final bool isFood = widget.isFoodStockOnly || item['category'] == 'Food Stock';
@@ -2305,7 +2309,7 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                 unitCtrl.text.trim() != (item['unit']?.toString() ?? 'kg') ||
                 qtyCtrl.text.trim() != ((item['quantity'] ?? 0).toString()) ||
                 thresholdCtrl.text.trim() != ((item['threshold'] ?? 10).toString()) ||
-                expiryDate != (item['expiry_date'] != null ? DateTime.tryParse(item['expiry_date']) : null);
+                expiryDate != _parseDateOnly(item['expiry_date']);
           }
 
           return PopScope(
@@ -2546,7 +2550,7 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                       if (isFood) 'name': nameCtrl.text.trim(),
                       'unit': unitCtrl.text.trim(),
                       'threshold': int.tryParse(thresholdCtrl.text) ?? 10,
-                      'expiry_date': expiryDate?.toIso8601String(),
+                      'expiry_date': expiryDate != null ? DateFormat('yyyy-MM-dd').format(expiryDate!) : null,
                       if (!isFood && sellingPriceCtrl.text.trim().isNotEmpty)
                         'selling_price': double.tryParse(sellingPriceCtrl.text.trim()) ?? 0,
                     },
@@ -3830,26 +3834,53 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
             const SizedBox(height: 16),
           ],
 
-          // Expiring Soon Alerts Section
-          _buildRightSectionCard(
-            icon: Icons.hourglass_bottom_rounded,
-            iconColor: _expiringItems.isNotEmpty ? Colors.orange.shade800 : AppTheme.successColor,
-            title: 'Expiring Soon Alerts',
-            maxBodyHeight: (compactScroll && _expiringItems.isNotEmpty) ? 200 : null,
-            trailing: _expiringItems.isNotEmpty
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
-                  ),
-                  child: Text(
-                    '${_expiringItems.length} IN 30 DAYS',
-                    style: TextStyle(color: Colors.orange.shade800, fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
-                )
-              : null,
+          // Expiry Alerts Section
+          Builder(
+            builder: (_) {
+              final now = DateTime.now();
+              final today = DateTime(now.year, now.month, now.day);
+              int expiredCount = 0;
+              int upcomingCount = 0;
+              for (final item in _expiringItems) {
+                final d = _parseDateOnly(item['expiry_date']);
+                if (d != null && d.isBefore(today)) {
+                  expiredCount++;
+                } else {
+                  upcomingCount++;
+                }
+              }
+              final String badgeText = expiredCount > 0 && upcomingCount > 0
+                  ? '$expiredCount EXPIRED • $upcomingCount IN 30D'
+                  : (expiredCount > 0
+                      ? '$expiredCount EXPIRED'
+                      : '${_expiringItems.length} IN 30 DAYS');
+              return _buildRightSectionCard(
+                icon: Icons.hourglass_bottom_rounded,
+                iconColor: expiredCount > 0
+                    ? Colors.red.shade700
+                    : (_expiringItems.isNotEmpty ? Colors.orange.shade800 : AppTheme.successColor),
+                title: expiredCount > 0 ? 'Expiry Alerts' : 'Expiring Soon Alerts',
+                maxBodyHeight: (compactScroll && _expiringItems.isNotEmpty) ? 200 : null,
+                trailing: _expiringItems.isNotEmpty
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: expiredCount > 0 ? Colors.red.shade50 : Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: (expiredCount > 0 ? Colors.red : Colors.orange).withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: TextStyle(
+                            color: expiredCount > 0 ? Colors.red.shade700 : Colors.orange.shade800,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      )
+                    : null,
           child: _expiringItems.isNotEmpty
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -4026,7 +4057,9 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
                     );
                   },
                 ),
-        ),
+              );
+            },
+          ),
           const SizedBox(height: 16),
         ],
 
@@ -4343,7 +4376,7 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
       _buildSummaryCard(
         title: 'Low Stock Items',
         count: '${_lowStockItems.length}',
-        subtitle: _lowStockItems.isNotEmpty ? '${_lowStockItems.length} below threshold' : 'All stock levels healthy',
+        subtitle: _lowStockItems.isNotEmpty ? '${_lowStockItems.length} at or below threshold' : 'All stock levels healthy',
         icon: Icons.warning_amber_rounded,
         color: _lowStockItems.isNotEmpty ? AppTheme.dangerColor : AppTheme.successColor,
         bgColor: Colors.white,
@@ -4355,20 +4388,48 @@ class _InventoryManagementViewState extends State<InventoryManagementView> {
           if (widget.isFoodStockOnly) _foodStockFilter = 'Low Stock';
         }),
       ),
-      _buildSummaryCard(
-        title: 'Expiring Soon',
-        count: '${_expiringItems.length}',
-        subtitle: _expiringItems.isNotEmpty ? '${_expiringItems.length} expiring in 30 days' : 'No items expiring soon',
-        icon: Icons.hourglass_bottom_rounded,
-        color: _expiringItems.isNotEmpty ? Colors.orange.shade800 : AppTheme.infoColor,
-        bgColor: Colors.white,
-        borderColor: (widget.isFoodStockOnly && _foodStockFilter == 'Expiring Soon')
-            ? Colors.orange.shade700
-            : AppTheme.borderColor,
-        onTap: () => setState(() {
-          _mobileSectionIndex = 1;
-          if (widget.isFoodStockOnly) _foodStockFilter = 'Expiring Soon';
-        }),
+      Builder(
+        builder: (_) {
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
+          int expiredCount = 0;
+          int upcomingCount = 0;
+          for (final item in _expiringItems) {
+            final d = _parseDateOnly(item['expiry_date']);
+            if (d != null && d.isBefore(today)) {
+              expiredCount++;
+            } else {
+              upcomingCount++;
+            }
+          }
+          final String expSubtitle;
+          if (_expiringItems.isEmpty) {
+            expSubtitle = 'No items expiring soon';
+          } else if (expiredCount > 0 && upcomingCount > 0) {
+            expSubtitle = '$expiredCount expired, $upcomingCount expiring in 30d';
+          } else if (expiredCount > 0) {
+            expSubtitle = '$expiredCount expired';
+          } else {
+            expSubtitle = '$upcomingCount expiring in 30 days';
+          }
+          return _buildSummaryCard(
+            title: expiredCount > 0 ? 'Expiry Alerts' : 'Expiring Soon',
+            count: '${_expiringItems.length}',
+            subtitle: expSubtitle,
+            icon: Icons.hourglass_bottom_rounded,
+            color: expiredCount > 0
+                ? AppTheme.dangerColor
+                : (_expiringItems.isNotEmpty ? Colors.orange.shade800 : AppTheme.infoColor),
+            bgColor: Colors.white,
+            borderColor: (widget.isFoodStockOnly && _foodStockFilter == 'Expiring Soon')
+                ? Colors.orange.shade700
+                : AppTheme.borderColor,
+            onTap: () => setState(() {
+              _mobileSectionIndex = 1;
+              if (widget.isFoodStockOnly) _foodStockFilter = 'Expiring Soon';
+            }),
+          );
+        },
       ),
       _buildSummaryCard(
         title: 'Replenishment Requests',
