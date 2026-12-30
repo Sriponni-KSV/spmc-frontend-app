@@ -54,6 +54,7 @@ class _HomeVisitInlineBillingSectionState
   final _feeCtrl = TextEditingController();
   final _attenderNameCtrl = TextEditingController();
   final _feedbackCtrl = TextEditingController();
+  final _feedbackScrollCtrl = ScrollController();
 
   final List<Offset?> _signaturePoints = [];
   bool _isDrawing = false;
@@ -139,6 +140,7 @@ class _HomeVisitInlineBillingSectionState
     _feeCtrl.dispose();
     _attenderNameCtrl.dispose();
     _feedbackCtrl.dispose();
+    _feedbackScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -175,6 +177,15 @@ class _HomeVisitInlineBillingSectionState
             TextPosition(offset: ctrl.text.length),
           );
         });
+        if (ctrl == _feedbackCtrl) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_feedbackScrollCtrl.hasClients) {
+              _feedbackScrollCtrl.jumpTo(
+                _feedbackScrollCtrl.position.maxScrollExtent,
+              );
+            }
+          });
+        }
       },
       onStatus: (status) {
         if (!mounted) return;
@@ -602,22 +613,60 @@ class _HomeVisitInlineBillingSectionState
               ),
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                    width: 1.2,
+                  ),
                 ),
-                child: Text(
-                  context.hv(
-                    'Consent Declaration: I confirm that home care nursing services, vitals checks, medications, procedures, and consumables documented in this visit have been explained to me and provided with my informed consent (including optional voice documentation for clinical records).',
-                    'ஒப்புதல் அறிவிப்பு: இந்த வருகையில் பதிவு செய்யப்பட்ட வீட்டு பராமரிப்பு செவிலியர் சேவைகள், உயிர் அறிகுறிகள் பரிசோதனை, மருந்துகள், சிகிச்சைகள் மற்றும் நுகர்பொருட்கள் குறித்து எனக்கு விளக்கப்பட்டு, என் முழுமையான ஒப்புதலுடன் வழங்கப்பட்டுள்ளன என்பதை உறுதிப்படுத்துகிறேன் (மருத்துவப் பதிவுகளுக்கான குரல் பதிவு உட்பட).',
-                  ),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
-                    color: Color(0xFF334155),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Icon(
+                            Icons.verified_user_outlined,
+                            size: 15,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          context.hv(
+                            'Consent Declarations',
+                            'ஒப்புதல் அறிவிப்புகள்',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      context.hv(
+                        'I confirm that home care nursing services, vitals checks, medications, procedures, and consumables documented in this visit have been explained to me and provided with my informed consent (including optional voice documentation for clinical records).',
+                        'இந்த வருகையில் பதிவு செய்யப்பட்ட வீட்டு பராமரிப்பு செவிலியர் சேவைகள், உயிர் அறிகுறிகள் பரிசோதனை, மருந்துகள், சிகிச்சைகள் மற்றும் நுகர்பொருட்கள் குறித்து எனக்கு விளக்கப்பட்டு, என் முழுமையான ஒப்புதலுடன் வழங்கப்பட்டுள்ளன என்பதை உறுதிப்படுத்துகிறேன் (மருத்துவப் பதிவுகளுக்கான குரல் பதிவு உட்பட).',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF78350F),
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
@@ -717,7 +766,7 @@ class _HomeVisitInlineBillingSectionState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          AppTheme.requiredLabel(
                             context.hv('Attender Name *', 'உதவியாளர் பெயர் *'),
                             style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimaryColor),
                           ),
@@ -804,7 +853,10 @@ class _HomeVisitInlineBillingSectionState
                 const SizedBox(height: 4),
                 TextField(
                   controller: _feedbackCtrl,
-                  maxLines: 2,
+                  scrollController: _feedbackScrollCtrl,
+                  minLines: 3,
+                  maxLines: null,
+                  keyboardType: TextInputType.multiline,
                   decoration: InputDecoration(
                     hintText: context.hv('Enter feedback or remarks...', 'கருத்து அல்லது குறிப்புகளை உள்ளிடவும்...'),
                     fillColor: Colors.white,
@@ -856,7 +908,7 @@ class _HomeVisitInlineBillingSectionState
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: AppTheme.requiredLabel(
                         context.hv(
                           'Attender Digital Signature Pad *',
                           'உதவியாளர் டிஜிட்டல் கையொப்பப் பலகை *',

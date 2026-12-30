@@ -36,6 +36,9 @@ class _HomeVisitInlinePhotosSectionState
     extends State<HomeVisitInlinePhotosSection> {
   final HomeVisitService _service = HomeVisitService();
   final TextEditingController _captionCtrl = TextEditingController();
+  static const int _maxPhotosPerVisit = 10;
+  static const int _maxPhotoBytes = 5 * 1024 * 1024; // 5 MB
+  static const List<String> _allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
   static const List<String> _categories = [
     'Pre-Dressing',
     'Post-Dressing',
@@ -77,13 +80,80 @@ class _HomeVisitInlinePhotosSectionState
     }
   }
 
+  bool _hasValidImageHeader(Uint8List bytes) {
+    if (bytes.lengthInBytes < 4) return false;
+    // JPEG (FF D8 FF)
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return true;
+    // PNG (89 50 4E 47)
+    if (bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return true;
+    }
+    // WEBP (RIFF....WEBP)
+    if (bytes.lengthInBytes >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return true;
+    }
+    return false;
+  }
+
+  String? _validateSelectedPhoto(Uint8List bytes, String fileName) {
+    if (widget.photos.length >= _maxPhotosPerVisit) {
+      return context.hv(
+        'Maximum $_maxPhotosPerVisit photos allowed per visit. Delete an existing photo to upload another.',
+        'ஒரு வருகைக்கு அதிகபட்சம் $_maxPhotosPerVisit புகைப்படங்கள் மட்டுமே அனுமதிக்கப்படும்.',
+      );
+    }
+    final dotIdx = fileName.lastIndexOf('.');
+    final ext = dotIdx >= 0 ? fileName.substring(dotIdx + 1).toLowerCase() : '';
+    if (!_allowedExtensions.contains(ext) || !_hasValidImageHeader(bytes)) {
+      return context.hv(
+        'Unsupported file format (${ext.isEmpty ? 'unknown' : '.$ext'}). Only JPG, JPEG, PNG, or WEBP images are allowed.',
+        'ஆதரிக்கப்படாத கோப்பு வடிவம். JPG, JPEG, PNG அல்லது WEBP படங்கள் மட்டுமே அனுமதிக்கப்படும்.',
+      );
+    }
+    if (bytes.lengthInBytes > _maxPhotoBytes) {
+      final mb = (bytes.lengthInBytes / (1024 * 1024)).toStringAsFixed(1);
+      return context.hv(
+        'Photo size ($mb MB) exceeds the maximum allowed limit of 5 MB.',
+        'புகைப்படத்தின் அளவு ($mb MB) அதிகபட்ச 5 MB வரம்பை மீறுகிறது.',
+      );
+    }
+    return null;
+  }
+
   Future<void> _captureFromCamera() async {
+    if (widget.photos.length >= _maxPhotosPerVisit) {
+      widget.onToast?.call(
+        context.hv(
+          'Maximum $_maxPhotosPerVisit photos allowed per visit. Delete an existing photo to upload another.',
+          'ஒரு வருகைக்கு அதிகபட்சம் $_maxPhotosPerVisit புகைப்படங்கள் மட்டுமே அனுமதிக்கப்படும்.',
+        ),
+        isError: true,
+      );
+      return;
+    }
     final bytes = await showInbuiltCameraCaptureDialog(context);
     if (bytes != null && bytes.isNotEmpty && mounted) {
+      final name =
+          'camera_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.jpg';
+      final err = _validateSelectedPhoto(bytes, name);
+      if (err != null) {
+        widget.onToast?.call(err, isError: true);
+        return;
+      }
       setState(() {
         _pickedBytes = bytes;
-        _pickedName =
-            'camera_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.jpg';
+        _pickedName = name;
       });
     }
   }
@@ -138,15 +208,32 @@ class _HomeVisitInlinePhotosSectionState
   }
 
   Future<void> _pickPhoto() async {
+    if (widget.photos.length >= _maxPhotosPerVisit) {
+      widget.onToast?.call(
+        context.hv(
+          'Maximum $_maxPhotosPerVisit photos allowed per visit. Delete an existing photo to upload another.',
+          'ஒரு வருகைக்கு அதிகபட்சம் $_maxPhotosPerVisit புகைப்படங்கள் மட்டுமே அனுமதிக்கப்படும்.',
+        ),
+        isError: true,
+      );
+      return;
+    }
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png'],
+        allowedExtensions: _allowedExtensions,
         withData: true,
       );
       if (result != null && result.files.isNotEmpty) {
         final file = result.files.first;
         if (file.bytes != null) {
+          final err = _validateSelectedPhoto(file.bytes!, file.name);
+          if (err != null) {
+            if (mounted) {
+              widget.onToast?.call(err, isError: true);
+            }
+            return;
+          }
           setState(() {
             _pickedBytes = file.bytes;
             _pickedName = file.name;
@@ -167,6 +254,11 @@ class _HomeVisitInlinePhotosSectionState
         context.hv('Please pick a photo first.', 'முதலில் ஒரு புகைப்படத்தைத் தேர்ந்தெடுக்கவும்.'),
         isError: true,
       );
+      return;
+    }
+    final err = _validateSelectedPhoto(_pickedBytes!, _pickedName ?? 'photo.jpg');
+    if (err != null) {
+      widget.onToast?.call(err, isError: true);
       return;
     }
     setState(() => _isUploading = true);
@@ -264,6 +356,18 @@ class _HomeVisitInlinePhotosSectionState
                 onSelected: (_) => setState(() => _selectedCategory = cat),
               );
             }).toList(),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            context.hv(
+              'Uploaded ${widget.photos.length}/$_maxPhotosPerVisit photos • JPG, PNG, WEBP only • Max 5 MB per photo',
+              'பதிவேற்றியவை ${widget.photos.length}/$_maxPhotosPerVisit • JPG, PNG, WEBP மட்டும் • அதிகபட்சம் 5 MB',
+            ),
+            style: const TextStyle(
+              fontSize: 11,
+              color: Color(0xFF64748B),
+              fontWeight: FontWeight.w500,
+            ),
           ),
           const SizedBox(height: 12),
           Text(
@@ -474,6 +578,18 @@ class _HomeVisitInlinePhotosSectionState
               ),
             ),
           ],
+          const SizedBox(height: 8),
+          Text(
+            context.hv(
+              'Uploaded ${widget.photos.length}/$_maxPhotosPerVisit photos • JPG, PNG, WEBP only • Max 5 MB per photo',
+              'பதிவேற்றியவை ${widget.photos.length}/$_maxPhotosPerVisit • JPG, PNG, WEBP மட்டும் • அதிகபட்சம் 5 MB',
+            ),
+            style: const TextStyle(
+              fontSize: 11,
+              color: Color(0xFF64748B),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
           const SizedBox(height: 12),
         ],
 

@@ -110,6 +110,40 @@ extension HomeVisitI18n on BuildContext {
     return trimmed;
   }
 
+  /// Translates Home Visit procedure master names into Tamil.
+  String hvProcedure(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || !hvIsTamil) return name;
+    final lower = trimmed.toLowerCase();
+    if (lower.contains('diaper')) return 'டயப்பர் மாற்றம்';
+    if (lower.contains('wound dressing') || lower == 'dressing') {
+      return 'காயத்திற்கு கட்டு போடுதல்';
+    }
+    if (lower.contains('injection')) return 'ஊசி போடுதல்';
+    if (lower.contains('catheter care')) return 'வடிகுழாய் பராமரிப்பு';
+    if (lower.contains('catheter')) return 'வடிகுழாய் பொருத்துதல்';
+    if (lower.contains('iv fluid')) return 'நரம்பு வழி திரவம் செலுத்துதல்';
+    if (lower.contains('iv cannula') || lower.contains('cannulation')) {
+      return 'நரம்பு ஊசி (IV Cannula) பொருத்துதல்';
+    }
+    if (lower.contains('suture removal')) return 'தையல் அகற்றுதல்';
+    if (lower.contains('nebuliz')) return 'நீராவி சிகிச்சை (Nebulization)';
+    if (lower.contains('ryles tube') || lower.contains('ng tube')) {
+      return 'உணவுக் குழாய் பராமரிப்பு';
+    }
+    if (lower.contains('nail trim')) return 'நகம் வெட்டுதல்';
+    if (lower.contains('blood sugar') || lower.contains('grbs')) {
+      return 'இரத்த சர்க்கரை பரிசோதனை';
+    }
+    if (lower.contains('oxygen')) return 'ஆக்ஸிஜன் சிகிச்சை';
+    if (lower.contains('suction')) return 'சக்ஷன் சிகிச்சை';
+    if (lower.contains('bed bath') || lower.contains('sponge bath')) {
+      return 'படுக்கை குளியல் பராமரிப்பு';
+    }
+    if (lower.contains('ecg')) return 'இசிஜி (ECG) பரிசோதனை';
+    return trimmed;
+  }
+
   /// Translates Home Visit status values.
   String hvVisitStatus(String status) {
     switch (status.trim().toLowerCase()) {

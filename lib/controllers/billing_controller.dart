@@ -27,6 +27,7 @@ class BillingController {
     required String category,
     required double price,
     String? description,
+    int? medicineId,
   }) async {
     try {
       final response = await ApiService.post('$baseUrl/billing/services', {
@@ -34,9 +35,10 @@ class BillingController {
         'category': category,
         'price': price,
         'description': description ?? '',
+        if (medicineId != null) 'medicine_id': medicineId,
       });
       final body = jsonDecode(response.body);
-      if (response.statusCode != 200) {
+      if (response.statusCode != 200 && response.statusCode != 201) {
         throw Exception(body['message'] ?? 'Failed to save billing service');
       }
       return Map<String, dynamic>.from(body['data']);
@@ -102,6 +104,7 @@ class BillingController {
     List<int>? labRequestIds,
     required List<Map<String, dynamic>> items,
     required double discount,
+    double? gstRate,
     Map<String, dynamic>? initialPayment,
     Map<String, dynamic>? loyalty,
     int? coinsToRedeem,
@@ -121,6 +124,7 @@ class BillingController {
         if (labRequestIds != null && labRequestIds.isNotEmpty) 'lab_request_ids': labRequestIds,
         'items': items,
         'discount': discount,
+        if (gstRate != null) 'gst_rate': gstRate,
         if (initialPayment != null) 'initial_payment': initialPayment,
         if (loyalty != null) 'loyalty': loyalty,
         if (coinsToRedeem != null && coinsToRedeem > 0) 'coins_to_redeem': coinsToRedeem,

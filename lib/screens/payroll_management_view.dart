@@ -800,7 +800,7 @@ class _PayrollManagementViewState extends State<PayrollManagementView> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: reasonCtrl,
-                    decoration: const InputDecoration(labelText: 'Reason for Change *', border: OutlineInputBorder()),
+                    decoration: InputDecoration(label: AppTheme.requiredLabel('Reason for Change *'), border: const OutlineInputBorder()),
                   ),
                 ],
               ),
@@ -907,7 +907,7 @@ class _PayrollManagementViewState extends State<PayrollManagementView> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: reasonCtrl,
-                    decoration: const InputDecoration(labelText: 'Reason for Change *', border: OutlineInputBorder()),
+                    decoration: InputDecoration(label: AppTheme.requiredLabel('Reason for Change *'), border: const OutlineInputBorder()),
                   ),
                 ],
               ),

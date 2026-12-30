@@ -16,6 +16,7 @@ import '../../screens/front_desk_dashboard.dart';
 import '../../screens/lab_dashboard.dart';
 import '../../screens/sample_scan_result_screen.dart';
 import '../../screens/pharmacy_dashboard.dart';
+import '../../screens/inventory_manager_dashboard.dart';
 import '../../screens/ipd_patient_detail_page.dart';
 import '../../screens/patient_portal_screen.dart';
 import '../../utils/app_theme.dart';
@@ -125,6 +126,8 @@ class AppRouter {
           'Reception',
           'Lab',
           'Pharmacy',
+          'Pharmacy Admin',
+          'Inventory Manager',
           'Patient',
         ];
 
@@ -164,8 +167,12 @@ class AppRouter {
             return AppRoutes.receptionDashboard;
           } else if (role == 'Lab') {
             return AppRoutes.labDashboard;
-          } else if (role == 'Pharmacy') {
+          } else if (role == 'Radiology') {
+            return AppRoutes.radiologyDashboard;
+          } else if (role == 'Pharmacy' || role == 'Pharmacy Admin') {
             return AppRoutes.pharmacyDashboard;
+          } else if (role == 'Inventory Manager') {
+            return AppRoutes.inventoryDashboard;
           } else if (role == 'Patient') {
             return AppRoutes.patientDashboard;
           } else if (role == 'Doctor' || role == 'Anaesthetist') {
@@ -401,8 +408,17 @@ class AppRouter {
             return AppRoutes.dashboard;
           }
         } else if (path.startsWith('/pharmacy')) {
-          final isPharmacy = userRole == 'Pharmacy';
+          final isPharmacy =
+              userRole == 'Pharmacy' || userRole == 'Pharmacy Admin';
           if (!isPharmacy) {
+            return AppRoutes.dashboard;
+          }
+        } else if (path.startsWith('/inventory-portal')) {
+          final isInventoryMgr =
+              userRole == 'Inventory Manager' ||
+              userRole == 'Admin' ||
+              userRole == 'Super Admin';
+          if (!isInventoryMgr) {
             return AppRoutes.dashboard;
           }
         } else if (path.startsWith('/patient')) {
@@ -725,10 +741,24 @@ class AppRouter {
           ),
         ),
         GoRoute(
-          path: AppRoutes.adminInsurance,
+          path: AppRoutes.adminMembershipRewards,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('admin_dashboard'),
             child: AdminDashboardScreen(initialIndex: 27),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.adminConsultationQueue,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('admin_dashboard'),
+            child: AdminDashboardScreen(initialIndex: 28),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.adminInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('admin_dashboard'),
+            child: AdminDashboardScreen(initialIndex: 29),
           ),
         ),
 
@@ -781,9 +811,12 @@ class AppRouter {
         ),
         GoRoute(
           path: AppRoutes.nurseAppointments,
-          pageBuilder: (context, state) => const NoTransitionPage(
-            key: ValueKey('nurse_dashboard'),
-            child: NurseDashboardScreen(initialIndex: 2),
+          pageBuilder: (context, state) => NoTransitionPage(
+            key: const ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(
+              initialIndex: 2,
+              initialAppointmentDate: state.uri.queryParameters['date'],
+            ),
           ),
         ),
         GoRoute(
@@ -839,6 +872,13 @@ class AppRouter {
           ),
         ),
         GoRoute(
+          path: AppRoutes.nurseConsultationQueue,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('nurse_dashboard'),
+            child: NurseDashboardScreen(initialIndex: 12),
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.nurseIpd,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
@@ -879,7 +919,7 @@ class AppRouter {
           path: AppRoutes.nurseInsurance,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('nurse_dashboard'),
-            child: NurseDashboardScreen(initialIndex: 12),
+            child: NurseDashboardScreen(initialIndex: 13),
           ),
         ),
         GoRoute(
@@ -938,6 +978,13 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('lab_dashboard'),
             child: LabDashboardScreen(initialIndex: 0),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.radiologyDashboard,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('radiology_dashboard'),
+            child: LabDashboardScreen(initialIndex: 0, departmentMode: 'Radiology'),
           ),
         ),
         GoRoute(
@@ -1031,6 +1078,29 @@ class AppRouter {
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('pharmacy_dashboard'),
             child: PharmacyDashboardScreen(initialIndex: 5),
+          ),
+        ),
+
+        // --- Inventory Manager Protected Routes ---
+        GoRoute(
+          path: AppRoutes.inventoryDashboard,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('inventory_manager_dashboard'),
+            child: InventoryManagerDashboardScreen(initialIndex: 0),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.inventoryProfile,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('inventory_manager_dashboard'),
+            child: InventoryManagerDashboardScreen(initialIndex: 1),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.inventoryAttendance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('inventory_manager_dashboard'),
+            child: InventoryManagerDashboardScreen(initialIndex: 2),
           ),
         ),
 
@@ -1158,10 +1228,17 @@ class AppRouter {
           ),
         ),
         GoRoute(
-          path: AppRoutes.doctorInsurance,
+          path: AppRoutes.doctorConsultationQueue,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('doctor_dashboard'),
             child: DashboardScreen(initialIndex: 10),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.doctorInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('doctor_dashboard'),
+            child: DashboardScreen(initialIndex: 11),
           ),
         ),
 
@@ -1276,10 +1353,17 @@ class AppRouter {
           ),
         ),
         GoRoute(
-          path: AppRoutes.frontDeskInsurance,
+          path: AppRoutes.frontDeskConsultationQueue,
           pageBuilder: (context, state) => const NoTransitionPage(
             key: ValueKey('reception_dashboard'),
             child: FrontDeskDashboardScreen(initialIndex: 8),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.frontDeskInsurance,
+          pageBuilder: (context, state) => const NoTransitionPage(
+            key: ValueKey('reception_dashboard'),
+            child: FrontDeskDashboardScreen(initialIndex: 9),
           ),
         ),
 

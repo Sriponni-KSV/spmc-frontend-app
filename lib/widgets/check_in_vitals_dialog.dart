@@ -366,8 +366,11 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, dynamic result) async {
-        if (didPop) return;
-        DiscardDialogHelper.handleCancelOrDismiss(context, isDirty: _isDirty);
+        if (didPop || !mounted) return;
+        await DiscardDialogHelper.handleCancelOrDismiss(
+          context,
+          isDirty: _isDirty,
+        );
       },
       child: Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -410,7 +413,10 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 isAlreadyCheckedIn ? 'Pre-Consultation Vitals' : 'Patient Check-In & Vitals',
@@ -420,7 +426,6 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
                                   color: AppTheme.textPrimaryColor,
                                 ),
                               ),
-                              const SizedBox(width: 10),
                               if (token != null)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -698,8 +703,10 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.textSecondaryColor,
                       side: const BorderSide(color: AppTheme.borderColor),
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      minimumSize: const Size(0, 38),
+                      textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     child: const Text('Cancel'),
                   ),
@@ -708,13 +715,15 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
                   if (!isAlreadyCheckedIn)
                     ElevatedButton.icon(
                       onPressed: _isSubmitting ? null : _handleQuickCheckIn,
-                      icon: const Icon(Icons.check_circle_outline, size: 18),
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
                       label: const Text('Quick Check-In (Vitals Later)'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0D9488),
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        minimumSize: const Size(0, 38),
+                        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         elevation: 0,
                       ),
                     ),
@@ -724,19 +733,21 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
                     onPressed: _isSubmitting ? null : _handleSaveVitalsAndWaiting,
                     icon: _isSubmitting
                         ? const SizedBox(
-                            width: 16,
-                            height: 16,
+                            width: 14,
+                            height: 14,
                             child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                           )
-                        : const Icon(Icons.queue, size: 18),
+                        : const Icon(Icons.queue, size: 16),
                     label: Text(
                       isAlreadyCheckedIn ? 'Save Vitals & Move to Waiting' : 'Check-In & Move to Waiting',
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.secondaryColor,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      minimumSize: const Size(0, 38),
+                      textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       elevation: 0,
                     ),
                   ),
@@ -891,9 +902,11 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
           children: [
             Icon(Icons.monitor_weight_outlined, size: 18, color: AppTheme.textSecondaryColor),
             SizedBox(width: 8),
-            Text(
-              'Enter Height & Weight to calculate BMI automatically.',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+            Expanded(
+              child: Text(
+                'Enter Height & Weight to calculate BMI automatically.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+              ),
             ),
           ],
         ),
@@ -1073,27 +1086,33 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _buildLabel('Pain Score (Wong-Baker FACES Scale: 0–10)'),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: currentColor.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: currentColor.withOpacity(0.4)),
-              ),
-              child: Text(
-                getPainLabel(_painScore),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: currentColor,
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _buildLabel('Pain Score (Wong-Baker FACES Scale: 0–10)'),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: currentColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: currentColor.withOpacity(0.4)),
+                ),
+                child: Text(
+                  getPainLabel(_painScore),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: currentColor,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 8),
 
@@ -1107,9 +1126,11 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
           ),
           child: Column(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: faces.map((f) {
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: faces.map((f) {
                   final score = f['score'] as int;
                   final isSelected = (_painScore == score) ||
                       (_painScore > score - 2 && _painScore < score + 2 && score > 0 && score < 10);
@@ -1159,6 +1180,7 @@ class _CheckInVitalsDialogState extends State<CheckInVitalsDialog> {
                     ),
                   );
                 }).toList(),
+                ),
               ),
               const SizedBox(height: 8),
               // Discrete 0-10 chips row

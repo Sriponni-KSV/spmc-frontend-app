@@ -333,6 +333,14 @@ class _SampleScanResultScreenState extends State<SampleScanResultScreen> {
                 spacing: 10,
                 runSpacing: 8,
                 children: [
+                  if ((sample['patient_age'] ?? '').toString().trim().isNotEmpty)
+                    _infoPill('Age', '${sample['patient_age']} Yrs'),
+                  if ((sample['patient_gender'] ?? '').toString().trim().isNotEmpty)
+                    _infoPill('Gender', sample['patient_gender'].toString()),
+                  if ((sample['patient_phone'] ?? '').toString().trim().isNotEmpty)
+                    _infoPill('Mobile', sample['patient_phone'].toString()),
+                  if ((sample['department'] ?? '').toString().trim().isNotEmpty)
+                    _infoPill('Department', sample['department'].toString()),
                   _infoPill('Sample', (sample['sample_type'] ?? 'Serum').toString()),
                   _infoPill('Container', (sample['container_type'] ?? 'Standard Tube').toString()),
                   _infoPill('Doctor', 'Dr. ${sample['doctor_name'] ?? '--'}'),

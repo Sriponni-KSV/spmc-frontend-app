@@ -48,6 +48,10 @@ class AppointmentModel {
   final String? rewardsConsultationType;
   final int? rewardsCoinsRedeemed;
   final String? rewardsRedemptionStatus;
+  final List<Map<String, dynamic>> suggestedSlots;
+  final String? reviewedBy;
+  final String? reviewedAt;
+  final String? requestNotes;
 
   AppointmentModel({
     this.id,
@@ -97,6 +101,10 @@ class AppointmentModel {
     this.rewardsConsultationType,
     this.rewardsCoinsRedeemed,
     this.rewardsRedemptionStatus,
+    this.suggestedSlots = const [],
+    this.reviewedBy,
+    this.reviewedAt,
+    this.requestNotes,
   });
 
   factory AppointmentModel.fromJson(Map<String, dynamic> json) {
@@ -197,6 +205,14 @@ class AppointmentModel {
           ? json['rewards_coins_redeemed']
           : int.tryParse(json['rewards_coins_redeemed']?.toString() ?? ''),
       rewardsRedemptionStatus: json['rewards_redemption_status']?.toString(),
+      suggestedSlots: (json['suggested_slots'] is List)
+          ? (json['suggested_slots'] as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList()
+          : const [],
+      reviewedBy: json['reviewed_by']?.toString(),
+      reviewedAt: json['reviewed_at']?.toString(),
+      requestNotes: json['request_notes']?.toString(),
     );
   }
 

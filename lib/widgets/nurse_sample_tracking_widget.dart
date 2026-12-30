@@ -4,21 +4,17 @@ import 'package:provider/provider.dart';
 import '../controllers/lab_controller.dart';
 import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
-import '../utils/receipt_printer.dart';
 import 'custom_dropdown_search.dart';
-import 'sample_barcode_widget.dart';
 
 /// Nurse-side Patient Lab Test Barcode Tracking, Sample Collection & Label Printing View.
 class NurseSampleTrackingWidget extends StatefulWidget {
   final bool isMobile;
 
-  const NurseSampleTrackingWidget({
-    super.key,
-    this.isMobile = false,
-  });
+  const NurseSampleTrackingWidget({super.key, this.isMobile = false});
 
   @override
-  State<NurseSampleTrackingWidget> createState() => _NurseSampleTrackingWidgetState();
+  State<NurseSampleTrackingWidget> createState() =>
+      _NurseSampleTrackingWidgetState();
 }
 
 class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
@@ -39,12 +35,14 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
 
   static const List<String> _stageFilters = [
     'All',
-    'Barcode Generated',
-    'Collected',
-    'In Transit',
-    'Received in Lab',
-    'Processing',
+    'Fees Payment Pending',
+    'Sample Collection Pending',
+    'Sample Collected',
+    'Sample Received',
+    'Sample Verified',
+    'Process Started',
     'Completed',
+    'Sample Rejected',
   ];
 
   @override
@@ -83,31 +81,66 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
 
   String _effectiveStage(Map<String, dynamic> s) {
     final raw = (s['sample_status'] ?? '').toString().trim();
-    if (raw.isNotEmpty) return raw;
-    final status = (s['status'] ?? '').toString().trim();
-    if (status == 'Completed') return 'Completed';
-    if (status == 'Sample Collected') return 'Collected';
-    if ((s['sample_barcode'] ?? '').toString().trim().isNotEmpty) {
-      return 'Barcode Generated';
+    switch (raw) {
+      case 'Fees Payment Pending':
+      case 'Payment Pending':
+        return 'Fees Payment Pending';
+      case 'Ordered':
+      case 'Barcode Generated':
+      case 'Sample Collection Pending':
+      case 'Sample Collection Started':
+      case '':
+        final status = (s['status'] ?? '').toString().trim();
+        if (status == 'Completed') return 'Completed';
+        if (status == 'Process Started' || status == 'In Progress') return 'Process Started';
+        if (status == 'Sample Verified') return 'Sample Verified';
+        if (status == 'Sample Received') return 'Sample Received';
+        if (status == 'Sample Collected') return 'Sample Collected';
+        if (status == 'Fees Payment Pending') return 'Fees Payment Pending';
+        return 'Sample Collection Pending';
+      case 'Collected':
+      case 'Sample Collected':
+        return 'Sample Collected';
+      case 'In Transit':
+      case 'Sample Dispatched to Lab':
+      case 'Received in Lab':
+      case 'Sample Received':
+        return 'Sample Received';
+      case 'Sample Accepted':
+      case 'Process Started':
+      case 'Processing':
+      case 'Processing Started':
+      case 'Processing Completed':
+      case 'Result Entered':
+        return 'Process Started';
+      case 'Completed':
+      case 'Report Verified':
+      case 'Report Finalized':
+        return 'Completed';
+      case 'Rejected':
+      case 'Sample Rejected':
+        return 'Sample Rejected';
+      default:
+        return raw;
     }
-    return 'Ordered';
   }
 
   Color _stageColor(String stage) {
     switch (stage) {
       case 'Completed':
         return const Color(0xFF16A34A);
-      case 'Processing':
+      case 'Process Started':
         return const Color(0xFF7C3AED);
-      case 'Received in Lab':
+      case 'Sample Received':
+      case 'Sample Verified':
         return const Color(0xFF0284C7);
-      case 'In Transit':
-        return const Color(0xFFD97706);
-      case 'Collected':
+      case 'Sample Collected':
         return AppTheme.secondaryColor;
-      case 'Barcode Generated':
+      case 'Fees Payment Pending':
+        return const Color(0xFFD97706);
+      case 'Sample Collection Pending':
         return AppTheme.primaryColor;
-      case 'Rejected':
+      case 'Sample Rejected':
         return Colors.red;
       default:
         return Colors.blueGrey;
@@ -119,7 +152,9 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
     if (code.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter or scan a test barcode (e.g. SMP-20261210-00001)'),
+          content: Text(
+            'Enter or scan a test barcode (e.g. SMP-20261210-00001)',
+          ),
           backgroundColor: AppTheme.primaryColor,
         ),
       );
@@ -127,24 +162,36 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
     }
     setState(() => _isMutating = true);
     try {
-      final found = await _labController.lookupSampleByBarcode(code);
+      final res = await _labController.lookupBarcodeDetails(code);
       if (!mounted) return;
-      final id = found['id'] is int ? found['id'] as int : int.tryParse(found['id']?.toString() ?? '');
+      final scanType = (res['scan_type'] ?? 'sample').toString();
+      final pt = res['patient'] is Map
+          ? Map<String, dynamic>.from(res['patient'])
+          : null;
+      final found = res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'])
+          : null;
+      final id = found != null
+          ? (found['id'] is int
+                ? found['id'] as int
+                : int.tryParse(found['id']?.toString() ?? ''))
+          : null;
+      final filterText = scanType == 'patient'
+          ? (pt?['patient_id']?.toString() ?? pt?['name']?.toString() ?? code)
+          : code;
       setState(() {
         _stageFilter = 'All';
         _sourceFilter = 'All';
-        _searchQuery = code.toLowerCase();
-        _searchController.text = code;
+        _searchQuery = filterText.toLowerCase();
+        _searchController.text = filterText;
         _highlightedRequestId = id;
         _isMutating = false;
       });
+      final msg = scanType == 'patient'
+          ? 'Patient Scanned: ${pt?['name'] ?? 'Patient'} (${pt?['patient_id'] ?? code}) • ${(res['matches'] as List?)?.length ?? 0} Lab Order(s)'
+          : 'Sample Scanned: ${found?['sample_barcode'] ?? ''} — ${found?['patient_name'] ?? 'Patient'} (${found?['test_name'] ?? ''})';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Matched ${found['sample_barcode'] ?? ''} — ${found['patient_name'] ?? 'Patient'} (${found['test_name'] ?? ''})',
-          ),
-          backgroundColor: Colors.green,
-        ),
+        SnackBar(content: Text(msg), backgroundColor: Colors.green),
       );
     } catch (e) {
       if (!mounted) return;
@@ -155,7 +202,10 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
     }
   }
 
-  Future<void> _updateStage(Map<String, dynamic> sample, String nextStage) async {
+  Future<void> _updateStage(
+    Map<String, dynamic> sample,
+    String nextStage,
+  ) async {
     final reqId = sample['id'] is int
         ? sample['id'] as int
         : int.tryParse(sample['id']?.toString() ?? '');
@@ -163,12 +213,13 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
 
     final user = Provider.of<AuthProvider>(context, listen: false).user;
     final actorName = user?.fullname ?? 'Nurse';
-    final isIpd = (sample['order_source'] ?? '').toString().toUpperCase() == 'IPD';
+    final isIpd =
+        (sample['order_source'] ?? '').toString().toUpperCase() == 'IPD';
     final location = nextStage == 'In Transit'
         ? 'Specimen Transport to Lab'
         : isIpd
-            ? 'Ward / Bedside'
-            : 'Phlebotomy / Nursing Station';
+        ? 'Ward / Bedside'
+        : 'Phlebotomy / Nursing Station';
 
     setState(() => _isMutating = true);
     try {
@@ -193,7 +244,9 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${sample['test_name'] ?? 'Sample'} marked as "$nextStage"'),
+          content: Text(
+            '${sample['test_name'] ?? 'Sample'} marked as "$nextStage"',
+          ),
           backgroundColor: Colors.green,
         ),
       );
@@ -201,45 +254,11 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
       if (!mounted) return;
       setState(() => _isMutating = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update sample: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text('Failed to update sample: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
-    }
-  }
-
-  Future<void> _ensureAndPrintBarcode(Map<String, dynamic> sample, {bool previewDialog = false}) async {
-    Map<String, dynamic> target = sample;
-    final existingCode = (sample['sample_barcode'] ?? '').toString().trim();
-    if (existingCode.isEmpty) {
-      final reqId = sample['id'] is int ? sample['id'] as int : int.tryParse(sample['id']?.toString() ?? '');
-      if (reqId == null) return;
-      final user = Provider.of<AuthProvider>(context, listen: false).user;
-      setState(() => _isMutating = true);
-      try {
-        target = await _labController.generateSampleBarcode(
-          requestId: reqId,
-          actorName: user?.fullname ?? 'Nurse',
-        );
-        if (!mounted) return;
-        setState(() {
-          final idx = _samples.indexWhere((s) => s['id'] == reqId);
-          if (idx >= 0) _samples[idx] = target;
-          _isMutating = false;
-        });
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => _isMutating = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Barcode error: $e'), backgroundColor: Colors.red),
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
-    if (previewDialog) {
-      await SampleBarcodeLabelDialog.show(context, sample: target);
-    } else {
-      printSampleBarcodeLabel(context: context, sample: target);
     }
   }
 
@@ -285,7 +304,12 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
     // Group filtered samples by patient_display_id / patient_name
     final Map<String, List<Map<String, dynamic>>> groupedByPatient = {};
     for (final s in filtered) {
-      final pid = (s['patient_display_id'] ?? s['patient_id'] ?? s['patient_name'] ?? 'Unknown').toString();
+      final pid =
+          (s['patient_display_id'] ??
+                  s['patient_id'] ??
+                  s['patient_name'] ??
+                  'Unknown')
+              .toString();
       groupedByPatient.putIfAbsent(pid, () => []).add(s);
     }
 
@@ -306,12 +330,18 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                     children: [
                       const Text(
                         'Patient Lab Test Barcodes & Sample Collection',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Track each patient\'s ordered lab tests, unique specimen barcodes, collect samples, and print labels.',
-                        style: TextStyle(color: AppTheme.getTextSecondaryColor(context), fontSize: 13),
+                        style: TextStyle(
+                          color: AppTheme.getTextSecondaryColor(context),
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
@@ -332,15 +362,40 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
               builder: (context, constraints) {
                 final cols = constraints.maxWidth > 860 ? 4 : 2;
                 const spacing = 12.0;
-                final tileW = (constraints.maxWidth - spacing * (cols - 1)) / cols;
+                final tileW =
+                    (constraints.maxWidth - spacing * (cols - 1)) / cols;
                 return Wrap(
                   spacing: spacing,
                   runSpacing: spacing,
                   children: [
-                    _kpiTile(tileW, 'Total Test Barcodes', '$totalCount', Icons.qr_code_2, AppTheme.primaryColor),
-                    _kpiTile(tileW, 'Ready for Collection', '$readyToCollectCount', Icons.science_outlined, const Color(0xFFD97706)),
-                    _kpiTile(tileW, 'Collected / In Transit', '$collectedOrTransitCount', Icons.local_shipping_outlined, AppTheme.secondaryColor),
-                    _kpiTile(tileW, 'In Lab / Completed', '$inLabOrDoneCount', Icons.check_circle_outline, const Color(0xFF16A34A)),
+                    _kpiTile(
+                      tileW,
+                      'Total Test Barcodes',
+                      '$totalCount',
+                      Icons.qr_code_2,
+                      AppTheme.primaryColor,
+                    ),
+                    _kpiTile(
+                      tileW,
+                      'Ready for Collection',
+                      '$readyToCollectCount',
+                      Icons.science_outlined,
+                      const Color(0xFFD97706),
+                    ),
+                    _kpiTile(
+                      tileW,
+                      'Collected / In Transit',
+                      '$collectedOrTransitCount',
+                      Icons.local_shipping_outlined,
+                      AppTheme.secondaryColor,
+                    ),
+                    _kpiTile(
+                      tileW,
+                      'In Lab / Completed',
+                      '$inLabOrDoneCount',
+                      Icons.check_circle_outline,
+                      const Color(0xFF16A34A),
+                    ),
                   ],
                 );
               },
@@ -372,13 +427,18 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                           decoration: InputDecoration(
                             isDense: true,
                             hintText: 'Scan or enter barcode (SMP-...)',
-                            prefixIcon: const Icon(Icons.qr_code_scanner, size: 18),
+                            prefixIcon: const Icon(
+                              Icons.qr_code_scanner,
+                              size: 18,
+                            ),
                             suffixIcon: IconButton(
                               icon: const Icon(Icons.search, size: 18),
                               tooltip: 'Find Barcode',
                               onPressed: _isMutating ? null : _lookupBarcode,
                             ),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ),
@@ -386,10 +446,13 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                         width: widget.isMobile ? double.infinity : 280,
                         child: TextField(
                           controller: _searchController,
-                          onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                          onChanged: (v) => setState(
+                            () => _searchQuery = v.trim().toLowerCase(),
+                          ),
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText: 'Filter by patient name, ID, test, ward...',
+                            hintText:
+                                'Filter by patient name, ID, test, ward...',
                             prefixIcon: const Icon(Icons.search, size: 18),
                             suffixIcon: _searchQuery.isNotEmpty
                                 ? IconButton(
@@ -403,7 +466,9 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                                     },
                                   )
                                 : null,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ),
@@ -429,7 +494,9 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                         label: const Text('Group by Patient'),
                         selected: _groupByPatient,
                         onSelected: (v) => setState(() => _groupByPatient = v),
-                        selectedColor: AppTheme.primaryColor.withValues(alpha: 0.14),
+                        selectedColor: AppTheme.primaryColor.withValues(
+                          alpha: 0.14,
+                        ),
                       ),
                     ],
                   ),
@@ -441,18 +508,23 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                         final selected = _stageFilter == st;
                         final count = st == 'All'
                             ? _samples.length
-                            : _samples.where((s) => _effectiveStage(s) == st).length;
+                            : _samples
+                                  .where((s) => _effectiveStage(s) == st)
+                                  .length;
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
                             label: Text('$st ($count)'),
                             selected: selected,
-                            onSelected: (_) => setState(() => _stageFilter = st),
+                            onSelected: (_) =>
+                                setState(() => _stageFilter = st),
                             selectedColor: AppTheme.primaryColor,
                             labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: selected ? Colors.white : AppTheme.textPrimaryColor,
+                              color: selected
+                                  ? Colors.white
+                                  : AppTheme.textPrimaryColor,
                             ),
                           ),
                         );
@@ -474,7 +546,10 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
               Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text('Error loading barcodes: $_error', style: const TextStyle(color: Colors.red)),
+                  child: Text(
+                    'Error loading barcodes: $_error',
+                    style: const TextStyle(color: Colors.red),
+                  ),
                 ),
               )
             else if (filtered.isEmpty)
@@ -488,26 +563,43 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                 ),
                 child: Column(
                   children: [
-                    Icon(Icons.qr_code_2_outlined, size: 48, color: Colors.grey.shade400),
+                    Icon(
+                      Icons.qr_code_2_outlined,
+                      size: 48,
+                      color: Colors.grey.shade400,
+                    ),
                     const SizedBox(height: 10),
                     const Text(
                       'No patient lab test barcodes found for the current filter.',
-                      style: TextStyle(fontSize: 14, color: AppTheme.textSecondaryColor),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: AppTheme.textSecondaryColor,
+                      ),
                     ),
                   ],
                 ),
               )
             else if (_groupByPatient)
-              ...groupedByPatient.entries.map((entry) => _buildPatientGroupCard(entry.key, entry.value))
+              ...groupedByPatient.entries.map(
+                (entry) => _buildPatientGroupCard(entry.key, entry.value),
+              )
             else
-              ...filtered.map((s) => _buildTestBarcodeRow(s, showPatientHeader: true)),
+              ...filtered.map(
+                (s) => _buildTestBarcodeRow(s, showPatientHeader: true),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _kpiTile(double width, String label, String value, IconData icon, Color color) {
+  Widget _kpiTile(
+    double width,
+    String label,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
     return Container(
       width: width,
       padding: const EdgeInsets.all(14),
@@ -531,8 +623,22 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
-                Text(label, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor), overflow: TextOverflow.ellipsis),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.textSecondaryColor,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
@@ -541,10 +647,14 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
     );
   }
 
-  Widget _buildPatientGroupCard(String patientKey, List<Map<String, dynamic>> tests) {
+  Widget _buildPatientGroupCard(
+    String patientKey,
+    List<Map<String, dynamic>> tests,
+  ) {
     final first = tests.first;
     final patientName = (first['patient_name'] ?? 'Patient').toString();
-    final patientDisplayId = (first['patient_display_id'] ?? patientKey).toString();
+    final patientDisplayId = (first['patient_display_id'] ?? patientKey)
+        .toString();
     final age = first['patient_age']?.toString() ?? '';
     final gender = first['patient_gender']?.toString() ?? '';
     final source = (first['order_source'] ?? 'OPD').toString().toUpperCase();
@@ -567,17 +677,28 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: AppTheme.primaryColor.withValues(alpha: 0.05),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-              border: Border(bottom: BorderSide(color: AppTheme.borderColor.withValues(alpha: 0.7))),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(14),
+              ),
+              border: Border(
+                bottom: BorderSide(
+                  color: AppTheme.borderColor.withValues(alpha: 0.7),
+                ),
+              ),
             ),
             child: Row(
               children: [
                 CircleAvatar(
                   radius: 18,
-                  backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.14),
+                  backgroundColor: AppTheme.primaryColor.withValues(
+                    alpha: 0.14,
+                  ),
                   child: Text(
                     patientName.isNotEmpty ? patientName[0].toUpperCase() : 'P',
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryColor,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -591,10 +712,17 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                         children: [
                           Text(
                             patientName,
-                            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimaryColor,
+                            ),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(6),
@@ -602,13 +730,22 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                             ),
                             child: Text(
                               patientDisplayId,
-                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, fontFamily: 'monospace'),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                fontFamily: 'monospace',
+                              ),
                             ),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
-                              color: source == 'IPD' ? Colors.indigo.shade50 : Colors.teal.shade50,
+                              color: source == 'IPD'
+                                  ? Colors.indigo.shade50
+                                  : Colors.teal.shade50,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -618,7 +755,9 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: source == 'IPD' ? Colors.indigo : Colors.teal,
+                                color: source == 'IPD'
+                                    ? Colors.indigo
+                                    : Colors.teal,
                               ),
                             ),
                           ),
@@ -628,22 +767,35 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
                           child: Text(
-                            [if (age.isNotEmpty) '${age}Y', if (gender.isNotEmpty) gender].join(' • '),
-                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor),
+                            [
+                              if (age.isNotEmpty) '${age}Y',
+                              if (gender.isNotEmpty) gender,
+                            ].join(' • '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondaryColor,
+                            ),
                           ),
                         ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.primaryColor,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     '${tests.length} Test${tests.length == 1 ? '' : 's'}',
-                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -653,7 +805,9 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
-              children: tests.map((t) => _buildTestBarcodeRow(t, showPatientHeader: false)).toList(),
+              children: tests
+                  .map((t) => _buildTestBarcodeRow(t, showPatientHeader: false))
+                  .toList(),
             ),
           ),
         ],
@@ -661,31 +815,45 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
     );
   }
 
-  Widget _buildTestBarcodeRow(Map<String, dynamic> sample, {required bool showPatientHeader}) {
+  Widget _buildTestBarcodeRow(
+    Map<String, dynamic> sample, {
+    required bool showPatientHeader,
+  }) {
     final stage = _effectiveStage(sample);
     final stageCol = _stageColor(stage);
-    final barcode = (sample['sample_barcode'] ?? '').toString().trim();
     final testName = (sample['test_name'] ?? 'Lab Test').toString();
     final sampleType = (sample['sample_type'] ?? 'Serum').toString();
-    final containerType = (sample['container_type'] ?? 'Standard Tube').toString();
+    final containerType = (sample['container_type'] ?? 'Standard Tube')
+        .toString();
     final doctorName = (sample['doctor_name'] ?? 'Doctor').toString();
     final collectedBy = (sample['collected_by'] ?? '').toString();
-    final isHighlighted = _highlightedRequestId != null && sample['id'] == _highlightedRequestId;
+    final isHighlighted =
+        _highlightedRequestId != null && sample['id'] == _highlightedRequestId;
 
     String orderedStr = '--';
     if (sample['created_at'] != null) {
       final dt = DateTime.tryParse(sample['created_at'].toString());
-      if (dt != null) orderedStr = DateFormat('dd MMM yyyy, hh:mm a').format(dt.toLocal());
+      if (dt != null)
+        orderedStr = DateFormat('dd MMM yyyy, hh:mm a').format(dt.toLocal());
     }
 
-    final canCollect = stage == 'Ordered' || stage == 'Barcode Generated' || stage == 'Rejected';
-    final canDispatch = stage == 'Collected';
+    final isPending =
+        stage == 'Ordered' ||
+        stage == 'Barcode Generated' ||
+        stage == 'Sample Collection Pending' ||
+        stage == 'Rejected' ||
+        stage == 'Sample Rejected';
+    final isStarted = stage == 'Sample Collection Started';
+    final canCollect = isPending || isStarted;
+    final canDispatch = stage == 'Collected' || stage == 'Sample Collected';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isHighlighted ? AppTheme.primaryColor.withValues(alpha: 0.05) : AppTheme.backgroundColor,
+        color: isHighlighted
+            ? AppTheme.primaryColor.withValues(alpha: 0.05)
+            : AppTheme.backgroundColor,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isHighlighted ? AppTheme.primaryColor : AppTheme.borderColor,
@@ -698,7 +866,11 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
           if (showPatientHeader) ...[
             Text(
               '${sample['patient_name'] ?? 'Patient'} (${sample['patient_display_id'] ?? '--'}) • ${sample['order_source'] ?? 'OPD'}',
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryColor),
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.primaryColor,
+              ),
             ),
             const SizedBox(height: 6),
           ],
@@ -715,18 +887,29 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                         Expanded(
                           child: Text(
                             testName,
-                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimaryColor),
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimaryColor,
+                            ),
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: stageCol.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Text(
                             stage,
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: stageCol),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: stageCol,
+                            ),
                           ),
                         ),
                       ],
@@ -734,93 +917,117 @@ class _NurseSampleTrackingWidgetState extends State<NurseSampleTrackingWidget> {
                     const SizedBox(height: 4),
                     Text(
                       '$sampleType • $containerType',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondaryColor, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondaryColor,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'Dr. $doctorName • Ordered: $orderedStr',
-                      style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondaryColor),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondaryColor,
+                      ),
                     ),
                     if (collectedBy.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(
                           'Collected by: $collectedBy',
-                          style: const TextStyle(fontSize: 11.5, color: AppTheme.secondaryColor, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.secondaryColor,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                   ],
                 ),
               ),
-              if (!widget.isMobile && barcode.isNotEmpty) ...[
-                const SizedBox(width: 14),
-                SizedBox(
-                  width: 210,
-                  child: Code128BarcodeWidget(
-                    data: barcode,
-                    height: 36,
-                  ),
-                ),
-              ],
             ],
           ),
-          if (widget.isMobile && barcode.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Code128BarcodeWidget(data: barcode, height: 38),
-          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (isPending)
+                OutlinedButton.icon(
+                  onPressed: _isMutating
+                      ? null
+                      : () => _updateStage(sample, 'Sample Collection Started'),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                  label: const Text(
+                    'Start Collection',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.primaryColor,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 34),
+                  ),
+                ),
               if (canCollect)
                 ElevatedButton.icon(
-                  onPressed: _isMutating ? null : () => _updateStage(sample, 'Collected'),
-                  icon: const Icon(Icons.biotech_outlined, size: 16, color: Colors.white),
-                  label: const Text('Collect & Label Sample', style: TextStyle(color: Colors.white, fontSize: 12)),
+                  onPressed: _isMutating
+                      ? null
+                      : () => _updateStage(sample, 'Sample Collected'),
+                  icon: const Icon(
+                    Icons.biotech_outlined,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  label: Text(
+                    (stage == 'Rejected' || stage == 'Sample Rejected')
+                        ? 'Recollect Sample'
+                        : 'Collect Sample',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.secondaryColor,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     minimumSize: const Size(0, 34),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                 ),
               if (canDispatch)
                 ElevatedButton.icon(
-                  onPressed: _isMutating ? null : () => _updateStage(sample, 'In Transit'),
-                  icon: const Icon(Icons.local_shipping_outlined, size: 16, color: Colors.white),
-                  label: const Text('Send to Lab', style: TextStyle(color: Colors.white, fontSize: 12)),
+                  onPressed: _isMutating
+                      ? null
+                      : () => _updateStage(sample, 'Sample Dispatched to Lab'),
+                  icon: const Icon(
+                    Icons.local_shipping_outlined,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  label: const Text(
+                    'Dispatch to Lab',
+                    style: TextStyle(color: Colors.white, fontSize: 12),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFD97706),
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     minimumSize: const Size(0, 34),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                 ),
-              OutlinedButton.icon(
-                onPressed: _isMutating ? null : () => _ensureAndPrintBarcode(sample, previewDialog: false),
-                icon: const Icon(Icons.print_outlined, size: 16),
-                label: const Text('Print Barcode', style: TextStyle(fontSize: 12)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.primaryColor,
-                  side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.45)),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: const Size(0, 34),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _isMutating ? null : () => _ensureAndPrintBarcode(sample, previewDialog: true),
-                icon: const Icon(Icons.qr_code_2, size: 16),
-                label: const Text('Preview Label', style: TextStyle(fontSize: 12)),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.textSecondaryColor,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  minimumSize: const Size(0, 34),
-                ),
-              ),
             ],
           ),
         ],

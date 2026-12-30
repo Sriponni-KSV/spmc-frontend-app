@@ -54,9 +54,10 @@ class HomeVisitParityDialogs {
     BuildContext context, {
     required int visitId,
   }) async {
-    final reasonCtrl = TextEditingController(text: 'Patient Recovered');
+    final reasonCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
-    String selectedReason = 'Patient Recovered';
+    String? selectedReason;
+    String? reasonError;
     const reasons = [
       'Patient Recovered',
       'Patient Hospitalized',
@@ -106,14 +107,24 @@ class HomeVisitParityDialogs {
                     readOnly: true,
                     height: 48,
                     onChanged: (v) {
-                      if (v != null && v.isNotEmpty) {
-                        setDState(() {
-                          selectedReason = v;
-                          reasonCtrl.text = v;
-                        });
-                      }
+                      setDState(() {
+                        selectedReason = (v != null && v.isNotEmpty) ? v : null;
+                        reasonCtrl.text = selectedReason ?? '';
+                        reasonError = null;
+                      });
                     },
                   ),
+                  if (reasonError != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      reasonError!,
+                      style: const TextStyle(
+                        color: AppTheme.dangerColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   _labeledField(
                     label: dCtx.hv('Notes / Remarks', 'குறிப்புகள்'),
@@ -137,7 +148,18 @@ class HomeVisitParityDialogs {
                   backgroundColor: AppTheme.dangerColor,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: () => Navigator.of(ctx).pop(true),
+                onPressed: () {
+                  if (selectedReason == null || selectedReason!.trim().isEmpty) {
+                    setDState(() {
+                      reasonError = dCtx.hv(
+                        'Please select a discontinuation reason',
+                        'நிறுத்துவதற்கான காரணத்தைத் தேர்ந்தெடுக்கவும்',
+                      );
+                    });
+                    return;
+                  }
+                  Navigator.of(ctx).pop(true);
+                },
                 child: Text(dCtx.hv('Stop Care Plan', 'திட்டத்தை நிறுத்து')),
               ),
             ],
@@ -599,7 +621,7 @@ class HomeVisitParityDialogs {
                         dropdownMap: {
                           for (final p in procedureMasters)
                             '${p['id']}':
-                                '${p['name'] ?? p['procedure_name']} (₹${p['procedure_charge'] ?? 0})',
+                                '${dCtx.hvProcedure('${p['name'] ?? p['procedure_name']}')} (₹${p['procedure_charge'] ?? 0})',
                         },
                         value: selectedId?.toString(),
                         allowFreeText: false,
