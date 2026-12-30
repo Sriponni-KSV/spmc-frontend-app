@@ -7,6 +7,7 @@ import '../controllers/patient_rewards_controller.dart';
 import '../controllers/pharmacy_loyalty_controller.dart';
 import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
+import '../widgets/custom_dropdown_search.dart';
 import '../widgets/monthly_membership_registration_dialog.dart';
 
 class AdminRewardsDashboardView extends StatefulWidget {
@@ -36,6 +37,8 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
   List<Map<String, dynamic>> _phBenefits = [];
   List<Map<String, dynamic>> _monthlyMemberships = [];
   Map<String, dynamic> _monthlyMembershipSettings = {};
+  Map<String, dynamic> _departmentReports = {};
+  Map<String, dynamic> _membershipDiscountReport = {};
 
   final TextEditingController _patientSearchCtrl = TextEditingController();
 
@@ -65,6 +68,8 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
         _phCtrl.fetchBenefits(),
         _monthlyMembershipCtrl.fetchMemberships(),
         _monthlyMembershipCtrl.fetchSettings(),
+        _monthlyMembershipCtrl.fetchDepartmentReports(),
+        _monthlyMembershipCtrl.fetchMembershipDiscountReport(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -76,6 +81,8 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
         _phBenefits = res[5] as List<Map<String, dynamic>>;
         _monthlyMemberships = res[6] as List<Map<String, dynamic>>;
         _monthlyMembershipSettings = res[7] as Map<String, dynamic>;
+        _departmentReports = res[8] as Map<String, dynamic>;
+        _membershipDiscountReport = res[9] as Map<String, dynamic>;
       });
     } catch (e) {
       if (mounted)
@@ -126,6 +133,833 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
       });
     } catch (e) {
       _showSnack(e.toString().replaceAll('Exception: ', ''), isError: true);
+    }
+  }
+
+  Future<void> _configureMembershipDiscounts() async {
+    final cfg = Map<String, dynamic>.from(
+      (_monthlyMembershipSettings['membership_discount_config'] as Map?) ?? {},
+    );
+    bool phEnabled = cfg['pharmacy_enabled'] != false;
+    bool labEnabled = cfg['lab_enabled'] != false;
+    bool allowStacking = cfg['allow_stacking_with_coins'] != false;
+
+    final phPctCtrl = TextEditingController(
+      text: (cfg['pharmacy_discount_pct'] ?? 5).toString(),
+    );
+    final phMaxCtrl = TextEditingController(
+      text: (cfg['pharmacy_max_discount_amount'] ?? 500).toString(),
+    );
+    final phMinBillCtrl = TextEditingController(
+      text: (cfg['pharmacy_min_bill_amount'] ?? 100).toString(),
+    );
+    final phExclItemsCtrl = TextEditingController(
+      text: ((cfg['pharmacy_excluded_items'] as List?) ?? []).join(', '),
+    );
+    final phExclCatsCtrl = TextEditingController(
+      text: ((cfg['pharmacy_excluded_categories'] as List?) ?? []).join(', '),
+    );
+
+    final labPctCtrl = TextEditingController(
+      text: (cfg['lab_discount_pct'] ?? 10).toString(),
+    );
+    final labPkgPctCtrl = TextEditingController(
+      text: (cfg['lab_package_discount_pct'] ?? 10).toString(),
+    );
+    final labMaxCtrl = TextEditingController(
+      text: (cfg['lab_max_discount_amount'] ?? 1000).toString(),
+    );
+    final labMinBillCtrl = TextEditingController(
+      text: (cfg['lab_min_bill_amount'] ?? 500).toString(),
+    );
+    final labExclItemsCtrl = TextEditingController(
+      text: ((cfg['lab_excluded_items'] as List?) ?? []).join(', '),
+    );
+    final labExclCatsCtrl = TextEditingController(
+      text: ((cfg['lab_excluded_categories'] as List?) ?? []).join(', '),
+    );
+
+    final promoPctCtrl = TextEditingController(
+      text: (cfg['promo_discount_pct'] ?? 0).toString(),
+    );
+    final validFromCtrl = TextEditingController(
+      text: (cfg['offer_valid_from'] ?? '').toString(),
+    );
+    final validUntilCtrl = TextEditingController(
+      text: (cfg['offer_valid_until'] ?? '').toString(),
+    );
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Membership Discount Management (Pharmacy & Lab)'),
+          content: SizedBox(
+            width: 620,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable Pharmacy Membership Discounts'),
+                    value: phEnabled,
+                    onChanged: (v) => setDlg(() => phEnabled = v),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: phPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Pharmacy Discount %',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: phMaxCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Pharmacy Max ₹ (0=No Cap)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: phMinBillCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Min Bill (> ₹)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: phExclItemsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Excluded Pharmacy Medicines (comma-separated)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: phExclCatsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Excluded Pharmacy Categories (comma-separated)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable Laboratory Membership Discounts'),
+                    value: labEnabled,
+                    onChanged: (v) => setDlg(() => labEnabled = v),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: labPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Lab Test %',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: labPkgPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Lab Package %',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: labMaxCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Lab Max ₹ (0=No Cap)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: labMinBillCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Min Bill (> ₹)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: labExclItemsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Excluded Lab Tests (comma-separated)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: labExclCatsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Excluded Lab Categories (comma-separated)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Allow Stacking Membership Discount with Reward Coin Redemption',
+                    ),
+                    value: allowStacking,
+                    onChanged: (v) => setDlg(() => allowStacking = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: promoPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Extra Promo %',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: validFromCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Valid From (YYYY-MM-DD)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: validUntilCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Valid Until (YYYY-MM-DD)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save Discount Rules'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      try {
+        List<String> splitCsv(String raw) => raw
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final updated = await _monthlyMembershipCtrl.updateSettings({
+          'membership_discount_config': {
+            'pharmacy_enabled': phEnabled,
+            'pharmacy_discount_pct':
+                double.tryParse(phPctCtrl.text.trim()) ?? 5,
+            'pharmacy_max_discount_amount':
+                double.tryParse(phMaxCtrl.text.trim()) ?? 500,
+            'pharmacy_min_bill_amount':
+                double.tryParse(phMinBillCtrl.text.trim()) ?? 100,
+            'pharmacy_apply_to_all': true,
+            'pharmacy_excluded_items': splitCsv(phExclItemsCtrl.text),
+            'pharmacy_excluded_categories': splitCsv(phExclCatsCtrl.text),
+            'lab_enabled': labEnabled,
+            'lab_discount_pct': double.tryParse(labPctCtrl.text.trim()) ?? 10,
+            'lab_package_discount_pct':
+                double.tryParse(labPkgPctCtrl.text.trim()) ?? 10,
+            'lab_max_discount_amount':
+                double.tryParse(labMaxCtrl.text.trim()) ?? 1000,
+            'lab_min_bill_amount':
+                double.tryParse(labMinBillCtrl.text.trim()) ?? 500,
+            'lab_apply_to_all': true,
+            'lab_excluded_items': splitCsv(labExclItemsCtrl.text),
+            'lab_excluded_categories': splitCsv(labExclCatsCtrl.text),
+            'allow_stacking_with_coins': allowStacking,
+            'promo_discount_pct':
+                double.tryParse(promoPctCtrl.text.trim()) ?? 0,
+            'offer_valid_from': validFromCtrl.text.trim().isEmpty
+                ? null
+                : validFromCtrl.text.trim(),
+            'offer_valid_until': validUntilCtrl.text.trim().isEmpty
+                ? null
+                : validUntilCtrl.text.trim(),
+          },
+        });
+        if (!mounted) return;
+        setState(() => _monthlyMembershipSettings = updated);
+        _showSnack('Membership discount rules updated.');
+      } catch (e) {
+        _showSnack(e.toString().replaceAll('Exception: ', ''), isError: true);
+      }
+    }
+  }
+
+  Future<void> _configureHospitalRedemptionSettings() async {
+    final s = Map<String, dynamic>.from(_monthlyMembershipSettings);
+    bool hospEnabled = s['hospital_redemption_enabled'] != false;
+    bool allowOpd = s['allow_opd_coin_redemption'] != false;
+    bool restoreOnRefund = s['refund_restore_coins'] != false;
+    final cprCtrl = TextEditingController(
+      text: (s['coins_per_rupee'] ?? 10).toString(),
+    );
+    final opdEarnPctCtrl = TextEditingController(
+      text: (s['opd_earning_percentage'] ?? 2).toString(),
+    );
+    final memEarnPctCtrl = TextEditingController(
+      text: (s['member_earning_percentage'] ?? 5).toString(),
+    );
+    final minCoinsCtrl = TextEditingController(
+      text: (s['min_redeem_coins'] ?? 10).toString(),
+    );
+    final expiryCtrl = TextEditingController(
+      text: (s['coin_expiry_days'] ?? '').toString(),
+    );
+    final promoTitleCtrl = TextEditingController(
+      text: (s['promo_offer_title'] ?? '').toString(),
+    );
+    final promoMultCtrl = TextEditingController(
+      text: (s['promo_bonus_multiplier'] ?? 1.0).toString(),
+    );
+    final excludedKeywordsCtrl = TextEditingController(
+      text:
+          (s['excluded_item_keywords'] ?? 'Registration Fee, Handling Charge')
+              .toString(),
+    );
+
+    final rawRules = Map<String, dynamic>.from(
+      (s['department_rules'] as Map?) ?? {},
+    );
+    final deptNames = [
+      'Pharmacy',
+      'Lab',
+      'Consultation',
+      'Radiology',
+      'IPD',
+      'Emergency',
+      'OT',
+      'Other',
+    ];
+    final Map<String, Map<String, dynamic>> rules = {
+      for (final d in deptNames)
+        d: Map<String, dynamic>.from(
+          (rawRules[d] as Map?) ??
+              {
+                'enabled': d != 'Other',
+                'opd_min_coins': 10,
+                'opd_max_discount_pct': 20,
+                'opd_max_discount_amount': 500,
+                'member_min_coins': 10,
+                'member_max_discount_pct': 100,
+                'member_max_discount_amount': 0,
+                'member_extra_discount_pct': 0,
+                'eligible_categories': ['All'],
+              },
+        ),
+    };
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Hospital-Wide Reward Redemption Settings'),
+          content: SizedBox(
+            width: 680,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable Hospital-Wide Coin Redemption'),
+                    value: hospEnabled,
+                    onChanged: (v) => setDlg(() => hospEnabled = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Allow Regular OPD Patients to Redeem Coins',
+                    ),
+                    value: allowOpd,
+                    onChanged: (v) => setDlg(() => allowOpd = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Restore Redeemed Coins on Refund / Cancellation',
+                    ),
+                    value: restoreOnRefund,
+                    onChanged: (v) => setDlg(() => restoreOnRefund = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: opdEarnPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'OPD Earn %',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: memEarnPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Membership Earn %',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: cprCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Coins per ₹1 (e.g. 10)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: minCoinsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Default Min Coins',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: expiryCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Coin Expiry (Days, blank=never)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: promoTitleCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Promotional Offer Title (Optional)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: promoMultCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Earn Multiplier (e.g. 1.0)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: excludedKeywordsCtrl,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Excluded Charges (comma-separated, e.g. Registration Fee, Handling Charge)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  const Text(
+                    'Department Rules (OPD vs Membership)',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  const SizedBox(height: 8),
+                  ...deptNames.map((dept) {
+                    final r = rules[dept]!;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  dept,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                Switch(
+                                  value: r['enabled'] == true,
+                                  onChanged: (v) =>
+                                      setDlg(() => r['enabled'] = v),
+                                ),
+                              ],
+                            ),
+                            if (r['enabled'] == true) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: CustomDropdownSearch(
+                                      label: 'OPD Limit Mode',
+                                      hint: 'Select OPD Limit Mode',
+                                      value: (r['opd_limit_mode'] ?? '') ==
+                                              'no_limit'
+                                          ? 'No Limit'
+                                          : ((r['opd_limit_mode'] ?? '') ==
+                                                    'percentage'
+                                                ? 'Percentage Limit'
+                                                : 'Percentage + Amount'),
+                                      dropdownItems: const [
+                                        'No Limit',
+                                        'Percentage Limit',
+                                        'Percentage + Amount',
+                                      ],
+                                      height: 44,
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      borderColor: Colors.transparent,
+                                      focusedBorderColor: AppTheme.primaryColor,
+                                      popupBgColor: Colors.white,
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setDlg(
+                                            () => r['opd_limit_mode'] =
+                                                v == 'No Limit'
+                                                ? 'no_limit'
+                                                : (v == 'Percentage Limit'
+                                                      ? 'percentage'
+                                                      : 'percentage_and_amount'),
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: CustomDropdownSearch(
+                                      label: 'Member Limit Mode',
+                                      hint: 'Select Member Limit Mode',
+                                      value: (r['member_limit_mode'] ??
+                                                  'no_limit') ==
+                                              'no_limit'
+                                          ? 'No Limit'
+                                          : ((r['member_limit_mode'] ?? '') ==
+                                                    'percentage'
+                                                ? 'Percentage Limit'
+                                                : 'Percentage + Amount'),
+                                      dropdownItems: const [
+                                        'No Limit',
+                                        'Percentage Limit',
+                                        'Percentage + Amount',
+                                      ],
+                                      height: 44,
+                                      fillColor: const Color(0xFFF1F5F9),
+                                      borderColor: Colors.transparent,
+                                      focusedBorderColor: AppTheme.primaryColor,
+                                      popupBgColor: Colors.white,
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setDlg(
+                                            () => r['member_limit_mode'] =
+                                                v == 'No Limit'
+                                                ? 'no_limit'
+                                                : (v == 'Percentage Limit'
+                                                      ? 'percentage'
+                                                      : 'percentage_and_amount'),
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  if ((r['opd_limit_mode'] ?? '') != 'no_limit')
+                                    Expanded(
+                                      child: TextFormField(
+                                        initialValue:
+                                            '${r['opd_max_discount_pct'] ?? 20}',
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'OPD Max %',
+                                          isDense: true,
+                                        ),
+                                        onChanged: (v) =>
+                                            r['opd_max_discount_pct'] =
+                                                double.tryParse(v) ?? 20,
+                                      ),
+                                    ),
+                                  if ((r['opd_limit_mode'] ?? '') ==
+                                      'percentage_and_amount') ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextFormField(
+                                        initialValue:
+                                            '${r['opd_max_discount_amount'] ?? 500}',
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'OPD Max ₹',
+                                          isDense: true,
+                                        ),
+                                        onChanged: (v) =>
+                                            r['opd_max_discount_amount'] =
+                                                double.tryParse(v) ?? 0,
+                                      ),
+                                    ),
+                                  ],
+                                  if ((r['member_limit_mode'] ?? '') !=
+                                      'no_limit') ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextFormField(
+                                        initialValue:
+                                            '${r['member_max_discount_pct'] ?? 100}',
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Member Max %',
+                                          isDense: true,
+                                        ),
+                                        onChanged: (v) =>
+                                            r['member_max_discount_pct'] =
+                                                double.tryParse(v) ?? 100,
+                                      ),
+                                    ),
+                                  ],
+                                  if ((r['member_limit_mode'] ?? '') ==
+                                      'percentage_and_amount') ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextFormField(
+                                        initialValue:
+                                            '${r['member_max_discount_amount'] ?? 0}',
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Member Max ₹',
+                                          isDense: true,
+                                        ),
+                                        onChanged: (v) =>
+                                            r['member_max_discount_amount'] =
+                                                double.tryParse(v) ?? 0,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      initialValue:
+                                          '${r['opd_min_coins'] ?? 10}',
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'OPD Min Coins',
+                                        isDense: true,
+                                      ),
+                                      onChanged: (v) => r['opd_min_coins'] =
+                                          int.tryParse(v) ?? 10,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextFormField(
+                                      initialValue:
+                                          '${r['member_min_coins'] ?? 10}',
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Member Min Coins',
+                                        isDense: true,
+                                      ),
+                                      onChanged: (v) => r['member_min_coins'] =
+                                          int.tryParse(v) ?? 10,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 2,
+                                    child: TextFormField(
+                                      initialValue:
+                                          ((r['eligible_categories']
+                                                      as List?) ??
+                                                  ['All'])
+                                              .join(', '),
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Eligible Categories (comma-separated or All)',
+                                        isDense: true,
+                                      ),
+                                      onChanged: (v) =>
+                                          r['eligible_categories'] = v
+                                              .split(',')
+                                              .map((e) => e.trim())
+                                              .where((e) => e.isNotEmpty)
+                                              .toList(),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save Settings'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      try {
+        final updated = await _monthlyMembershipCtrl.updateSettings({
+          'hospital_redemption_enabled': hospEnabled,
+          'allow_opd_coin_redemption': allowOpd,
+          'refund_restore_coins': restoreOnRefund,
+          'coins_per_rupee': int.tryParse(cprCtrl.text.trim()) ?? 10,
+          'opd_earning_percentage':
+              double.tryParse(opdEarnPctCtrl.text.trim()) ?? 2.0,
+          'member_earning_percentage':
+              double.tryParse(memEarnPctCtrl.text.trim()) ?? 5.0,
+          'min_redeem_coins': int.tryParse(minCoinsCtrl.text.trim()) ?? 10,
+          'coin_expiry_days': int.tryParse(expiryCtrl.text.trim()),
+          'promo_offer_title': promoTitleCtrl.text.trim().isEmpty
+              ? null
+              : promoTitleCtrl.text.trim(),
+          'promo_bonus_multiplier':
+              double.tryParse(promoMultCtrl.text.trim()) ?? 1.0,
+          'excluded_item_keywords': excludedKeywordsCtrl.text.trim(),
+          'department_rules': rules,
+        });
+        if (!mounted) return;
+        setState(() => _monthlyMembershipSettings = updated);
+        _showSnack('Hospital-wide redemption settings updated.');
+      } catch (e) {
+        _showSnack(e.toString().replaceAll('Exception: ', ''), isError: true);
+      }
     }
   }
 
@@ -686,6 +1520,16 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
                 ),
               ),
               OutlinedButton.icon(
+                onPressed: _configureMembershipDiscounts,
+                icon: const Icon(Icons.percent_rounded, size: 16),
+                label: const Text('Membership Discounts'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _configureHospitalRedemptionSettings,
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: const Text('Hospital Redemption Settings'),
+              ),
+              OutlinedButton.icon(
                 onPressed: _showCreateBenefitDialog,
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Add Reward Benefit'),
@@ -740,6 +1584,103 @@ class _AdminRewardsDashboardViewState extends State<AdminRewardsDashboardView>
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Membership Discount Usage Report (Pharmacy & Lab)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Membership Discount Usage Report (Pharmacy & Lab)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                const SizedBox(height: 8),
+                if (((_membershipDiscountReport['summary'] as List?) ?? [])
+                    .isEmpty)
+                  const Text(
+                    'No membership discounts applied yet.',
+                    style: TextStyle(color: Colors.grey),
+                  )
+                else
+                  ...((_membershipDiscountReport['summary'] as List?) ?? [])
+                      .map(
+                        (m) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            '${m['department']} • ${m['applied_count']} discounted bills',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            'Original Total: ₹${m['original_total']} | Reversed: ${m['reversed_count'] ?? 0}',
+                          ),
+                          trailing: Text(
+                            '-₹${m['total_discount_given']}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.teal,
+                            ),
+                          ),
+                        ),
+                      ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Department-Wise Earning & Redemption Report
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Department-Wise Reward Coin Redemption Report',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                const SizedBox(height: 8),
+                if (((_departmentReports['departments'] as List?) ?? [])
+                    .isEmpty)
+                  const Text(
+                    'No department redemptions recorded yet.',
+                    style: TextStyle(color: Colors.grey),
+                  )
+                else
+                  ...((_departmentReports['departments'] as List?) ?? []).map(
+                    (d) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${d['department']} • ${d['redemption_count']} redemptions',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Member: ${d['member_redemptions'] ?? 0} | OPD: ${d['opd_redemptions'] ?? 0} | Reversed: ${d['reversed_count'] ?? 0}',
+                      ),
+                      trailing: Text(
+                        '${d['coins_redeemed']} Coins (₹${d['discount_rupees']})',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

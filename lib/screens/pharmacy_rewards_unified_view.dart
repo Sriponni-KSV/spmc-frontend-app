@@ -161,16 +161,18 @@ class _OpdIpdPatientRewardsTabState extends State<_OpdIpdPatientRewardsTab> {
   Future<void> _load() async {
     setState(() => _isLoading = true);
     try {
+      final role = Provider.of<AuthProvider>(context, listen: false).user?.role;
+      final isAdmin = role == 'Admin' || role == 'Super Admin';
       final res = await Future.wait([
         _ptCtrl.fetchDashboard(),
         _ptCtrl.fetchSettings(),
-        _ptCtrl.fetchAuditLogs(),
+        if (isAdmin) _ptCtrl.fetchAuditLogs(),
       ]);
       if (!mounted) return;
       setState(() {
         _ptDashboard = res[0] as Map<String, dynamic>;
         _ptSettings = res[1] as Map<String, dynamic>;
-        _ptAuditLogs = res[2] as List<Map<String, dynamic>>;
+        _ptAuditLogs = isAdmin ? (res[2] as List<Map<String, dynamic>>) : [];
       });
     } catch (e) {
       if (mounted)
@@ -416,11 +418,21 @@ class _OpdIpdPatientRewardsTabState extends State<_OpdIpdPatientRewardsTab> {
                           fontSize: 15,
                         ),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: _showPtSettingsDialog,
-                        icon: const Icon(Icons.settings_outlined, size: 15),
-                        label: const Text('OPD/IPD Rules'),
-                      ),
+                      if (Provider.of<AuthProvider>(
+                            context,
+                            listen: false,
+                          ).user?.role ==
+                          'Admin' ||
+                          Provider.of<AuthProvider>(
+                            context,
+                            listen: false,
+                          ).user?.role ==
+                          'Super Admin')
+                        OutlinedButton.icon(
+                          onPressed: _showPtSettingsDialog,
+                          icon: const Icon(Icons.settings_outlined, size: 15),
+                          label: const Text('OPD/IPD Rules'),
+                        ),
                     ],
                   ),
                 ),

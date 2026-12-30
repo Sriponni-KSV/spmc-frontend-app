@@ -62,7 +62,9 @@ void showDocumentViewer(
   if (pdfUrl != null && !isImage) {
     _pdfViewCounter++;
     viewType = 'pdf-iframe-$_pdfViewCounter';
-    final targetUrl = pdfUrl;
+    final targetUrl = (isPdf && !pdfUrl.contains('#'))
+        ? '$pdfUrl#view=FitH&navpanes=0'
+        : pdfUrl;
     ui_web.platformViewRegistry.registerViewFactory(viewType, (int viewId) {
       final iframe = html.IFrameElement()
         ..src = targetUrl
@@ -76,12 +78,17 @@ void showDocumentViewer(
   showDialog(
     context: context,
     builder: (context) {
+      final screenSize = MediaQuery.of(context).size;
+      final isMobile = screenSize.width < 650;
       return Dialog(
+        insetPadding: isMobile
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 16)
+            : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.8,
-          height: MediaQuery.of(context).size.height * 0.85,
+          width: isMobile ? screenSize.width : screenSize.width * 0.85,
+          height: isMobile ? screenSize.height * 0.9 : screenSize.height * 0.88,
           child: Column(
             children: [
               // Header

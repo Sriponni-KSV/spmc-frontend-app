@@ -339,4 +339,58 @@ class AppointmentController {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
   }
+
+  Future<Map<String, dynamic>> checkDoctorAvailability({
+    int? doctorId,
+    String? doctorName,
+    required String date,
+    String? time,
+    int? excludeAppointmentId,
+  }) async {
+    try {
+      final queryParams = <String, String>{
+        'date': date,
+        if (doctorId != null) 'doctor_id': doctorId.toString(),
+        if (doctorName != null && doctorName.isNotEmpty) 'doctor_name': doctorName,
+        if (time != null && time.isNotEmpty) 'time': time,
+        if (excludeAppointmentId != null)
+          'exclude_appointment_id': excludeAppointmentId.toString(),
+      };
+      final uri = Uri.parse('$baseUrl/appointments/doctor-availability')
+          .replace(queryParameters: queryParams);
+      final response = await ApiService.get(uri.toString());
+      final body = jsonDecode(response.body);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body['data'] ?? {});
+      }
+      throw Exception(body['message'] ?? 'Failed to check doctor availability');
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  Future<Map<String, dynamic>> nurseReviewAppointment({
+    required int appointmentId,
+    required String action,
+    List<Map<String, String>>? suggestedSlots,
+    String? reason,
+  }) async {
+    try {
+      final response = await ApiService.patch(
+        '$baseUrl/appointments/$appointmentId/nurse-review',
+        {
+          'action': action,
+          if (suggestedSlots != null) 'suggested_slots': suggestedSlots,
+          if (reason != null) 'reason': reason,
+        },
+      );
+      final body = jsonDecode(response.body);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body);
+      }
+      throw Exception(body['message'] ?? 'Failed to review appointment');
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
 }

@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../controllers/notification_controller.dart';
 import '../providers/language_provider.dart';
+import '../core/routes/route_constants.dart';
+import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/modal_history_helper.dart';
 
@@ -446,6 +449,23 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
     final String title = _translateNotificationText(rawTitle, isTamil);
     final String message = _translateNotificationText(rawMessage, isTamil);
     final String formattedDate = _formatDate(n['created_at']?.toString());
+    final String rawType = (n['type'] ?? '').toString().toUpperCase();
+    final meta = n['metadata'] is Map ? n['metadata'] as Map : const {};
+    final String category = (meta['category'] ?? '').toString().isNotEmpty
+        ? meta['category'].toString()
+        : (rawType.startsWith('LAB_')
+            ? 'Laboratory'
+            : (rawType.startsWith('APPOINTMENT') ||
+                    rawType.startsWith('CONSULTATION') ||
+                    rawType == 'DOCTOR_CALLED' ||
+                    rawType == 'PRESCRIPTION_GENERATED'
+                ? 'Consultation'
+                : (rawType == 'WALLET_REWARD' ? 'Rewards' : 'General')));
+    final Color catColor = category == 'Laboratory'
+        ? Colors.purple.shade700
+        : (category == 'Consultation'
+            ? Colors.blue.shade700
+            : (category == 'Rewards' ? Colors.green.shade700 : Colors.grey.shade700));
 
     final cardContent = Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -500,9 +520,34 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                   ),
                 ],
                 const SizedBox(height: 5),
-                Text(
-                  formattedDate,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: catColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        category,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: catColor,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      formattedDate,
+                      style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -523,8 +568,6 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
       ),
     );
 
-    if (widget.onNotificationTap == null) return cardContent;
-
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () {
@@ -536,10 +579,45 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
             widget.onNotificationsUpdated?.call(updated);
           });
         }
-        widget.onNotificationTap!(n);
+        if (widget.onNotificationTap != null) {
+          widget.onNotificationTap!(n);
+          return;
+        }
+        _navigateByNotification(n);
       },
       child: cardContent,
     );
+  }
+
+  void _navigateByNotification(Map<String, dynamic> n) {
+    if (!mounted) return;
+    final type = (n['type'] ?? '').toString().toUpperCase();
+    final title = (n['title'] ?? '').toString().toLowerCase();
+    final message = (n['message'] ?? '').toString().toLowerCase();
+    final isAppointment =
+        type.startsWith('APPOINTMENT') ||
+        title.contains('appointment') ||
+        title.contains('consultation') ||
+        title.contains('alternative slot') ||
+        message.contains('appointment') ||
+        message.contains('consultation');
+    if (!isAppointment) return;
+
+    final role =
+        (Provider.of<AuthProvider>(context, listen: false).user?.role ?? '')
+            .trim()
+            .toLowerCase();
+    if (role == 'nurse') {
+      context.go(AppRoutes.nurseAppointments);
+    } else if (role == 'doctor') {
+      context.go(AppRoutes.doctorAppointments);
+    } else if (role == 'admin' || role == 'super admin') {
+      context.go(AppRoutes.adminAppointments);
+    } else if (role == 'patient') {
+      context.go(AppRoutes.patientAppointments);
+    } else if (role == 'receptionist' || role == 'front desk') {
+      context.go(AppRoutes.receptionAppointments);
+    }
   }
 }
 

@@ -4,6 +4,8 @@ import 'nurse_shift_master_screen.dart';
 import 'regional_address_master_screen.dart';
 import 'attendance_management_view.dart';
 import 'payroll_management_view.dart';
+import 'pharmacy_rewards_unified_view.dart';
+import 'consultation_queue_view.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1336,6 +1338,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         }
         return const AccessDeniedWidget();
       case 27:
+        if (user?.role == 'Admin' || user?.role == 'Super Admin') {
+          return PharmacyRewardsUnifiedView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 28:
+        if ((user?.hasPermission('opd_assistance') ?? false) ||
+            (user?.hasPermission('conduct_consultations') ?? false) ||
+            user?.role == 'Admin' ||
+            user?.role == 'Super Admin') {
+          return ConsultationQueueView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 29:
         if (user?.role == 'Admin' ||
             user?.role == 'Super Admin' ||
             user?.role == 'Supervisor') {
@@ -3371,6 +3386,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _safeGoRoute(AppRoutes.adminPayroll);
         break;
       case 27:
+        _safeGoRoute(AppRoutes.adminMembershipRewards);
+        break;
+      case 28:
+        _safeGoRoute(AppRoutes.adminConsultationQueue);
+        break;
+      case 29:
         _safeGoRoute(AppRoutes.adminInsurance);
         break;
       default:
@@ -4622,6 +4643,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         return 'Staff Management / Payroll Management';
       case 27:
+        return 'Membership & Rewards';
+      case 28:
+        return 'Smart Consultation Queue';
+      case 29:
         return 'Billing / Insurance & TPA';
       default:
         return 'Admin Dashboard';

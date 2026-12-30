@@ -8,7 +8,11 @@ class LabController {
   String get baseUrl => ApiEndpoints.baseUrl;
 
   /// Fetch all lab requests, with optional filters
-  Future<List<Map<String, dynamic>>> fetchLabRequests({String? status, int? patientId}) async {
+  Future<List<Map<String, dynamic>>> fetchLabRequests({
+    String? status,
+    int? patientId,
+    String? department,
+  }) async {
     try {
       String url = '$baseUrl/lab/requests';
       final List<String> queryParams = [];
@@ -17,6 +21,9 @@ class LabController {
       }
       if (patientId != null) {
         queryParams.add('patient_id=$patientId');
+      }
+      if (department != null && department.isNotEmpty) {
+        queryParams.add('department=${Uri.encodeComponent(department)}');
       }
       if (queryParams.isNotEmpty) {
         url += '?${queryParams.join('&')}';
@@ -329,6 +336,7 @@ class LabController {
     String? sampleStatus,
     String? source,
     String? search,
+    String? department,
   }) async {
     try {
       String url = '$baseUrl/lab/samples';
@@ -341,6 +349,9 @@ class LabController {
       }
       if (search != null && search.trim().isNotEmpty) {
         params.add('search=${Uri.encodeComponent(search.trim())}');
+      }
+      if (department != null && department.isNotEmpty && department != 'All') {
+        params.add('department=${Uri.encodeComponent(department)}');
       }
       if (params.isNotEmpty) {
         url += '?${params.join('&')}';
@@ -355,6 +366,32 @@ class LabController {
         );
       } else {
         throw Exception(body['message'] ?? 'Failed to fetch lab samples');
+      }
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  /// Lookup a sample OR patient by scanned/entered barcode or Patient ID
+  Future<Map<String, dynamic>> lookupBarcodeDetails(
+    String barcode, {
+    bool sampleOnly = false,
+    String? inspectorName,
+  }) async {
+    try {
+      final queryParams = <String>[
+        if (sampleOnly) 'sample_only=true',
+        if (inspectorName != null && inspectorName.trim().isNotEmpty)
+          'inspector_name=${Uri.encodeComponent(inspectorName.trim())}',
+      ];
+      final qs = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
+      final url = '$baseUrl/lab/samples/lookup/${Uri.encodeComponent(barcode.trim())}$qs';
+      final response = await ApiService.get(url);
+      final body = ApiService.decodeJsonResponse(response);
+      if (response.statusCode == 200 && body['success'] == true) {
+        return Map<String, dynamic>.from(body);
+      } else {
+        throw Exception(body['message'] ?? 'Invalid or unknown barcode');
       }
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
@@ -460,6 +497,137 @@ class LabController {
       }
     } catch (e) {
       throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
+  Future<Map<String, dynamic>> createTechnician(Map<String, dynamic> payload) async {
+    final res = await ApiService.post('$baseUrl/lab/resources/technicians', payload);
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+      return Map<String, dynamic>.from(body['data'] ?? {});
+    }
+    throw Exception(body['message'] ?? 'Failed to add technician');
+  }
+
+  Future<Map<String, dynamic>> updateTechnicianProfile(int id, Map<String, dynamic> payload) async {
+    final res = await ApiService.put('$baseUrl/lab/resources/technicians/$id', payload);
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+      return Map<String, dynamic>.from(body['data'] ?? {});
+    }
+    throw Exception(body['message'] ?? 'Failed to update technician');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTechnicianLeaves() async {
+    final res = await ApiService.get('$baseUrl/lab/resources/leaves');
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode == 200 && body['success'] == true && body['data'] is List) {
+      return List<Map<String, dynamic>>.from(body['data']);
+    }
+    throw Exception(body['message'] ?? 'Failed to load technician leaves');
+  }
+
+  Future<Map<String, dynamic>> createTechnicianLeave(Map<String, dynamic> payload) async {
+    final res = await ApiService.post('$baseUrl/lab/resources/leaves', payload);
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+      return Map<String, dynamic>.from(body['data'] ?? {});
+    }
+    throw Exception(body['message'] ?? 'Failed to record leave');
+  }
+
+  Future<Map<String, dynamic>> createEquipment(Map<String, dynamic> payload) async {
+    final res = await ApiService.post('$baseUrl/lab/resources/machines', payload);
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+      return Map<String, dynamic>.from(body['data'] ?? {});
+    }
+    throw Exception(body['message'] ?? 'Failed to add equipment');
+  }
+
+  Future<Map<String, dynamic>> updateEquipment(int id, Map<String, dynamic> payload) async {
+    final res = await ApiService.put('$baseUrl/lab/resources/machines/$id', payload);
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+      return Map<String, dynamic>.from(body['data'] ?? {});
+    }
+    throw Exception(body['message'] ?? 'Failed to update equipment');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMaintenanceRecords({int? equipmentId}) async {
+    final qs = equipmentId != null ? '?equipment_id=$equipmentId' : '';
+    final res = await ApiService.get('$baseUrl/lab/resources/maintenance$qs');
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode == 200 && body['success'] == true && body['data'] is List) {
+      return List<Map<String, dynamic>>.from(body['data']);
+    }
+    throw Exception(body['message'] ?? 'Failed to load maintenance records');
+  }
+
+  Future<Map<String, dynamic>> createMaintenanceRecord(Map<String, dynamic> payload) async {
+    final res = await ApiService.post('$baseUrl/lab/resources/maintenance', payload);
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body['success'] == true) {
+      return Map<String, dynamic>.from(body['data'] ?? {});
+    }
+    throw Exception(body['message'] ?? 'Failed to save maintenance record');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTechnicianTestMappings() async {
+    final res = await ApiService.get('$baseUrl/lab/resources/mappings/technician-tests');
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode == 200 && body['success'] == true && body['data'] is List) {
+      return List<Map<String, dynamic>>.from(body['data']);
+    }
+    throw Exception(body['message'] ?? 'Failed to load technician-test mappings');
+  }
+
+  Future<void> assignTechnicianToTest(int techId, int testId, {bool isPrimary = true}) async {
+    final res = await ApiService.post('$baseUrl/lab/resources/mappings/technician-tests', {
+      'technician_id': techId,
+      'lab_test_id': testId,
+      'is_primary': isPrimary,
+    });
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['success'] != true) {
+      throw Exception(body['message'] ?? 'Failed to map technician to test');
+    }
+  }
+
+  Future<void> removeTechnicianTestMapping(int mappingId) async {
+    final res = await ApiService.delete('$baseUrl/lab/resources/mappings/technician-tests/$mappingId');
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['success'] != true) {
+      throw Exception(body['message'] ?? 'Failed to remove mapping');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTestEquipmentMappings() async {
+    final res = await ApiService.get('$baseUrl/lab/resources/mappings/test-equipment');
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode == 200 && body['success'] == true && body['data'] is List) {
+      return List<Map<String, dynamic>>.from(body['data']);
+    }
+    throw Exception(body['message'] ?? 'Failed to load test-equipment mappings');
+  }
+
+  Future<void> assignEquipmentToTest(int testId, int equipmentId, {bool isPrimary = true}) async {
+    final res = await ApiService.post('$baseUrl/lab/resources/mappings/test-equipment', {
+      'lab_test_id': testId,
+      'equipment_id': equipmentId,
+      'is_primary': isPrimary,
+    });
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['success'] != true) {
+      throw Exception(body['message'] ?? 'Failed to map equipment to test');
+    }
+  }
+
+  Future<void> removeTestEquipmentMapping(int mappingId) async {
+    final res = await ApiService.delete('$baseUrl/lab/resources/mappings/test-equipment/$mappingId');
+    final body = ApiService.decodeJsonResponse(res);
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['success'] != true) {
+      throw Exception(body['message'] ?? 'Failed to remove mapping');
     }
   }
 }
