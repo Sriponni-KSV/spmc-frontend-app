@@ -758,7 +758,7 @@ class _DepartmentManagementViewState extends State<DepartmentManagementView> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Department Name *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                        AppTheme.requiredLabel('Department Name *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: nameCtrl,
@@ -772,7 +772,7 @@ class _DepartmentManagementViewState extends State<DepartmentManagementView> {
                         ),
                         const SizedBox(height: 14),
 
-                        const Text('Department Code *', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
+                        AppTheme.requiredLabel('Department Code *', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Color(0xFF334155))),
                         const SizedBox(height: 6),
                         TextFormField(
                           controller: codeCtrl,

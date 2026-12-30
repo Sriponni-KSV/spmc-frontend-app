@@ -18,6 +18,7 @@ class HomeVisitVoiceAssistantPanel extends StatefulWidget {
   final List<Map<String, dynamic>> catalogMedicines;
   final List<Map<String, dynamic>> medicationScheduleRows;
   final VoidCallback onEntriesConfirmed;
+  final void Function(Map<String, dynamic> extracted)? onExtracted;
   final void Function(String message)? onToast;
 
   const HomeVisitVoiceAssistantPanel({
@@ -28,6 +29,7 @@ class HomeVisitVoiceAssistantPanel extends StatefulWidget {
     this.catalogMedicines = const [],
     this.medicationScheduleRows = const [],
     required this.onEntriesConfirmed,
+    this.onExtracted,
     this.onToast,
   });
 
@@ -223,7 +225,7 @@ class _HomeVisitVoiceAssistantPanelState
         transcript: text,
         language: _selectedLang,
         consentConfirmed: _consentConfirmed,
-        activityAt: _recordedActivityTime.toIso8601String(),
+        activityAt: _recordedActivityTime.toUtc().toIso8601String(),
         clientEventId: HomeVisitSyncQueueService.instance
             .generateEventId(widget.visitId, 'voice_draft'),
       );
@@ -235,16 +237,22 @@ class _HomeVisitVoiceAssistantPanelState
               ? Map<String, dynamic>.from(draft!['extracted_json'])
               : <String, dynamic>{});
 
+      final normalized = (extracted['normalized_transcript'] ?? '').toString().trim();
       setState(() {
         _isParsing = false;
         _activeDraftId = draft?['id'] is int ? draft!['id'] : null;
         _parserSource = (res['source'] ?? 'rule_based').toString();
         _extracted = extracted;
+        if (normalized.isNotEmpty) {
+          _transcriptCtrl.text = normalized;
+          _baseTranscript = normalized;
+        }
         _statusText = context.hv(
-          'Draft saved — review and confirm extracted items below.',
-          'வரைவு சேமிக்கப்பட்டது — கீழே பிரித்தெடுக்கப்பட்ட விவரங்களைச் சரிபார்த்து உறுதிப்படுத்தவும்.',
+          'Categorized into matching fields below — review and save.',
+          'கீழே உள்ள தொடர்புடைய புலங்களில் வகைப்படுத்தப்பட்டது — சரிபார்த்து சேமிக்கவும்.',
         );
       });
+      widget.onExtracted?.call(extracted);
       await _autoSaveLocalDraft();
     } catch (e) {
       if (!mounted) return;
@@ -299,7 +307,7 @@ class _HomeVisitVoiceAssistantPanelState
         widget.visitId,
         draftId: _activeDraftId,
         verifiedData: data,
-        activityAt: _recordedActivityTime.toIso8601String(),
+        activityAt: _recordedActivityTime.toUtc().toIso8601String(),
       );
       await HomeVisitSyncQueueService.instance.clearDraft(widget.visitId);
       if (!mounted) return;

@@ -159,6 +159,11 @@ class _NewPatientRegistrationViewState
   final TextEditingController _physicalActivityController =
       TextEditingController();
   String? _selectedGender;
+  String _preferredLanguage = 'English';
+  String _voiceCallLanguage = 'English';
+  bool _smsOptIn = true;
+  bool _voiceCallOptIn = true;
+  String _notificationChannel = 'SMS';
   PatientModel? _matchedExistingPatient;
   String _lastCheckedPhone = '';
   bool _isSearchingPhone = false;
@@ -501,6 +506,20 @@ class _NewPatientRegistrationViewState
     _selectedGender = ['Male', 'Female', 'Other'].contains(p.gender)
         ? p.gender
         : null;
+    _preferredLanguage =
+        ['Tamil', 'English', 'Both'].contains(p.preferredLanguage)
+            ? p.preferredLanguage
+            : 'English';
+    _voiceCallLanguage =
+        ['Tamil', 'English', 'Bilingual'].contains(p.voiceCallLanguage)
+            ? p.voiceCallLanguage
+            : 'English';
+    _smsOptIn = p.smsOptIn;
+    _voiceCallOptIn = p.voiceCallOptIn;
+    _notificationChannel =
+        ['SMS', 'Voice', 'Both'].contains(p.notificationChannel)
+            ? p.notificationChannel
+            : 'SMS';
 
     _emergencyContactNameController.text = p.emergencyContactName;
     _emergencyContactRelationController.text = p.emergencyContactRelation;
@@ -1643,6 +1662,121 @@ class _NewPatientRegistrationViewState
                           },
                         ),
                       ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildLabel('Preferred SMS Language'),
+                        DropdownButtonFormField<String>(
+                          value: _preferredLanguage,
+                          decoration: InputDecoration(
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'English', child: Text('English')),
+                            DropdownMenuItem(value: 'Tamil', child: Text('Tamil (தமிழ்)')),
+                            DropdownMenuItem(value: 'Both', child: Text('Both (Tamil & English)')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _preferredLanguage = val);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildLabel('Preferred Voice Call Language'),
+                        DropdownButtonFormField<String>(
+                          value: _voiceCallLanguage,
+                          decoration: InputDecoration(
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'English', child: Text('English')),
+                            DropdownMenuItem(value: 'Tamil', child: Text('Tamil (தமிழ்)')),
+                            DropdownMenuItem(value: 'Bilingual', child: Text('Bilingual (Tamil & English)')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _voiceCallLanguage = val);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 24,
+                runSpacing: 8,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _smsOptIn,
+                        onChanged: (v) => setState(() => _smsOptIn = v ?? true),
+                      ),
+                      const Text('Enable SMS Notifications'),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _voiceCallOptIn,
+                        onChanged: (v) => setState(() => _voiceCallOptIn = v ?? true),
+                      ),
+                      const Text('Enable Automated Voice Calls (Recommended for Elderly Patients)'),
+                    ],
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: DropdownButtonFormField<String>(
+                      value: _notificationChannel,
+                      decoration: InputDecoration(
+                        labelText: 'Preferred Notification Channel',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'SMS', child: Text('SMS Only')),
+                        DropdownMenuItem(value: 'Voice', child: Text('Automated Voice Call Only')),
+                        DropdownMenuItem(value: 'Both', child: Text('Both SMS & Voice Call')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _notificationChannel = v);
+                      },
                     ),
                   ),
                 ],
@@ -3968,6 +4102,11 @@ class _NewPatientRegistrationViewState
         foodHabits: _foodHabitsController.text.trim(),
         physicalActivity: _physicalActivityController.text.trim(),
         isQuickRegister: existing?.isQuickRegister ?? false,
+        preferredLanguage: _preferredLanguage,
+        voiceCallLanguage: _voiceCallLanguage,
+        smsOptIn: _smsOptIn,
+        voiceCallOptIn: _voiceCallOptIn,
+        notificationChannel: _notificationChannel,
       );
 
       if (existing != null && existing.id != null) {

@@ -4,6 +4,8 @@ import 'nurse_shift_master_screen.dart';
 import 'regional_address_master_screen.dart';
 import 'attendance_management_view.dart';
 import 'payroll_management_view.dart';
+import 'pharmacy_rewards_unified_view.dart';
+import 'consultation_queue_view.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1336,6 +1338,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         }
         return const AccessDeniedWidget();
       case 27:
+        if (user?.role == 'Admin' || user?.role == 'Super Admin') {
+          return PharmacyRewardsUnifiedView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 28:
+        if ((user?.hasPermission('opd_assistance') ?? false) ||
+            (user?.hasPermission('conduct_consultations') ?? false) ||
+            user?.role == 'Admin' ||
+            user?.role == 'Super Admin') {
+          return ConsultationQueueView(isMobile: isMobile);
+        }
+        return const AccessDeniedWidget();
+      case 29:
         if (user?.role == 'Admin' ||
             user?.role == 'Super Admin' ||
             user?.role == 'Supervisor') {
@@ -3371,6 +3386,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _safeGoRoute(AppRoutes.adminPayroll);
         break;
       case 27:
+        _safeGoRoute(AppRoutes.adminMembershipRewards);
+        break;
+      case 28:
+        _safeGoRoute(AppRoutes.adminConsultationQueue);
+        break;
+      case 29:
         _safeGoRoute(AppRoutes.adminInsurance);
         break;
       default:
@@ -4622,6 +4643,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 26:
         return 'Staff Management / Payroll Management';
       case 27:
+        return 'Membership & Rewards';
+      case 28:
+        return 'Smart Consultation Queue';
+      case 29:
         return 'Billing / Insurance & TPA';
       default:
         return 'Admin Dashboard';
@@ -13591,6 +13616,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ─────────────────────────────────────────────────────────────────────────
 
   final List<Map<String, dynamic>> _medicationCatalog = [];
+  final List<Map<String, dynamic>> _pharmacyReplenishmentRequests = [];
+  bool _showAdminReplenishmentPanel = true;
   bool _isMedCatalogLoading = false;
   String? _medCatalogError;
   String _medCatalogSearch = '';
@@ -13609,14 +13636,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     });
     try {
       final url = '$_medBaseUrl/inventory/medicine-catalog';
-      final resp = await ApiService.get(url);
-      final body = ApiService.decodeJsonResponse(resp);
+      final prUrl = '$_medBaseUrl/inventory/purchase-requests';
+      final results = await Future.wait([
+        ApiService.get(url),
+        ApiService.get(prUrl),
+      ]);
+      final body = ApiService.decodeJsonResponse(results[0]);
+      final prBody = ApiService.decodeJsonResponse(results[1]);
       if (mounted) {
+        final rawPr = List<Map<String, dynamic>>.from(prBody['data'] ?? []);
+        final pharmPr = rawPr.where((pr) {
+          final cat = (pr['category'] ?? '').toString().trim().toLowerCase();
+          final status = (pr['status'] ?? '').toString().trim().toLowerCase();
+          return cat != 'food stock' && cat != 'food' && status == 'pending';
+        }).toList();
         setState(() {
           _medicationCatalog.clear();
           _medicationCatalog.addAll(
             List<Map<String, dynamic>>.from(body['data'] ?? []),
           );
+          _pharmacyReplenishmentRequests.clear();
+          _pharmacyReplenishmentRequests.addAll(pharmPr);
           _isMedCatalogLoading = false;
         });
       }
@@ -15138,6 +15178,219 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Future<void> _approveAdminReplenishmentRequest(Map<String, dynamic> pr) async {
+    try {
+      final res = await ApiService.post(
+        '$_medBaseUrl/inventory/purchase-requests/${pr['id']}/process',
+        {'status': 'Approved'},
+      );
+      final body = ApiService.decodeJsonResponse(res);
+      if (res.statusCode == 200 && body['success'] == true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Replenishment request for "${pr['item_name']}" approved!'),
+              backgroundColor: const Color(0xFF0284C7),
+            ),
+          );
+        }
+        _loadMedicationCatalog();
+      } else {
+        throw Exception(body['message'] ?? 'Failed to approve request');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _rejectAdminReplenishmentRequest(Map<String, dynamic> pr) async {
+    final reasonCtrl = TextEditingController();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          'Reject Request — ${pr['item_name'] ?? ''}',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Rejection Reason (Optional)',
+            hintText: 'Enter reason for rejecting this request',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.dangerColor,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final res = await ApiService.post(
+        '$_medBaseUrl/inventory/purchase-requests/${pr['id']}/process',
+        {
+          'status': 'Rejected',
+          if (reasonCtrl.text.trim().isNotEmpty)
+            'rejection_reason': reasonCtrl.text.trim(),
+        },
+      );
+      final body = ApiService.decodeJsonResponse(res);
+      if (res.statusCode == 200 && body['success'] == true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Replenishment request for "${pr['item_name']}" rejected.'),
+              backgroundColor: AppTheme.dangerColor,
+            ),
+          );
+        }
+        _loadMedicationCatalog();
+      } else {
+        throw Exception(body['message'] ?? 'Failed to reject request');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppTheme.dangerColor,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _fulfillAdminReplenishmentRequest(Map<String, dynamic> pr) async {
+    final formKey = GlobalKey<FormState>();
+    final qtyCtrl = TextEditingController(text: '${pr['quantity'] ?? ''}');
+    bool isSaving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Text(
+            'Fulfill Request — ${pr['item_name'] ?? ''}',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Requested Quantity: ${pr['quantity'] ?? 0} • Requested by: ${pr['requested_by'] ?? 'Pharmacy'}',
+                    style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondaryColor),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      label: AppTheme.requiredLabel('Confirmed Received Quantity *'),
+                    ),
+                    validator: (v) {
+                      final n = int.tryParse(v ?? '');
+                      if (n == null || n <= 0) {
+                        return 'Enter valid quantity > 0';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDState(() => isSaving = true);
+                      try {
+                        final res = await ApiService.post(
+                          '$_medBaseUrl/inventory/purchase-requests/${pr['id']}/process',
+                          {
+                            'status': 'Purchased',
+                            'received_quantity': int.parse(qtyCtrl.text.trim()),
+                          },
+                        );
+                        final body = ApiService.decodeJsonResponse(res);
+                        if (res.statusCode == 200 && body['success'] == true) {
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Replenishment request fulfilled & stock updated!'),
+                                backgroundColor: Color(0xFF16A34A),
+                              ),
+                            );
+                          }
+                          _loadMedicationCatalog();
+                        } else {
+                          throw Exception(body['message'] ?? 'Failed to fulfill request');
+                        }
+                      } catch (e) {
+                        setDState(() => isSaving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(e.toString().replaceFirst('Exception: ', '')),
+                              backgroundColor: AppTheme.dangerColor,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Confirm & Fulfill'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMedicationCatalog(bool isMobile) {
     // Load on first access
     if (_medicationCatalog.isEmpty &&
@@ -15216,6 +15469,197 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ],
                 ),
         ),
+
+        // ── Pharmacy Replenishment Requests (synced from Pharmacy Portal) ─────
+        if (_pharmacyReplenishmentRequests.isNotEmpty) ...[
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              isMobile ? 16 : 24,
+              8,
+              isMobile ? 16 : 24,
+              4,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                boxShadow: AppTheme.cardShadow,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.assignment_late_outlined,
+                        size: 18,
+                        color: AppTheme.primaryColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Pharmacy Replenishment Requests (${_pharmacyReplenishmentRequests.where((r) => (r['status'] ?? '') == 'Pending').length} Pending)',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
+                            color: AppTheme.textPrimaryColor,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _loadMedicationCatalog,
+                        icon: const Icon(Icons.refresh, size: 15),
+                        label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => setState(
+                          () => _showAdminReplenishmentPanel =
+                              !_showAdminReplenishmentPanel,
+                        ),
+                        icon: Icon(
+                          _showAdminReplenishmentPanel
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 18,
+                        ),
+                        label: Text(
+                          _showAdminReplenishmentPanel ? 'Hide' : 'Show',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_showAdminReplenishmentPanel) ...[
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 190),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: _pharmacyReplenishmentRequests.map((pr) {
+                            final statusStr = (pr['status'] ?? 'Pending').toString();
+                            final isPending = statusStr == 'Pending';
+                            final isApproved = statusStr == 'Approved';
+                            final isRejected = statusStr == 'Rejected';
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isPending
+                                    ? const Color(0xFFFFFBEB)
+                                    : isApproved
+                                        ? const Color(0xFFF0F9FF)
+                                        : isRejected
+                                            ? const Color(0xFFFEF2F2)
+                                            : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isPending
+                                      ? const Color(0xFFFDE68A)
+                                      : isApproved
+                                          ? const Color(0xFFBAE6FD)
+                                          : isRejected
+                                              ? const Color(0xFFFECACA)
+                                              : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${pr['item_name'] ?? ''} (${pr['quantity'] ?? 0})',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${pr['category'] ?? 'Medicine'} • Requested by: ${pr['requested_by'] ?? 'Pharmacy'} • Status: $statusStr',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.textSecondaryColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isPending || isApproved)
+                                    Wrap(
+                                      spacing: 6,
+                                      children: [
+                                        if (isPending)
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: const Color(0xFF0284C7),
+                                              side: const BorderSide(color: Color(0xFF0284C7)),
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                              minimumSize: const Size(0, 30),
+                                            ),
+                                            onPressed: () => _approveAdminReplenishmentRequest(pr),
+                                            child: const Text('Approve', style: TextStyle(fontSize: 11.5)),
+                                          ),
+                                        OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: AppTheme.dangerColor,
+                                            side: BorderSide(color: AppTheme.dangerColor.withValues(alpha: 0.5)),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            minimumSize: const Size(0, 30),
+                                          ),
+                                          onPressed: () => _rejectAdminReplenishmentRequest(pr),
+                                          child: const Text('Reject', style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF0D9488),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                            minimumSize: const Size(0, 30),
+                                          ),
+                                          onPressed: () => _fulfillAdminReplenishmentRequest(pr),
+                                          child: const Text('Fulfill', style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                      ],
+                                    )
+                                  else
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: isRejected
+                                            ? const Color(0xFFFEE2E2)
+                                            : AppTheme.successBg,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        statusStr,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isRejected
+                                              ? AppTheme.dangerColor
+                                              : AppTheme.successColor,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
 
         // ── Stats & Actions Row ──────────────────────────────────────────────
         Padding(
@@ -22406,6 +22850,8 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
         'Front Desk',
         'Lab',
         'Pharmacy',
+        'Pharmacy Admin',
+        'Inventory Manager',
       ];
       final rNames = rolesList
           .map((r) => r['role_name']?.toString() ?? '')
@@ -22418,6 +22864,8 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
                 r == 'Anaesthetist' ||
                 r == 'Lab' ||
                 r == 'Pharmacy' ||
+                r == 'Pharmacy Admin' ||
+                r == 'Inventory Manager' ||
                 r == _selectedRole;
           })
           .toList();
@@ -22451,6 +22899,8 @@ class _EditStaffDialogState extends State<EditStaffDialog> {
               'Front Desk',
               'Lab',
               'Pharmacy',
+              'Pharmacy Admin',
+              'Inventory Manager',
             ];
             if (_selectedRole != null && !_roles.contains(_selectedRole)) {
               _roles.add(_selectedRole!);
@@ -23038,6 +23488,8 @@ class _AddUserDialogState extends State<AddUserDialog> {
     'Front Desk',
     'Lab',
     'Pharmacy',
+    'Pharmacy Admin',
+    'Inventory Manager',
   ];
   int? _selectedSpecializationId;
   List<Map<String, dynamic>> _specializations = [];
@@ -23399,6 +23851,8 @@ class _AddUserDialogState extends State<AddUserDialog> {
         'Front Desk',
         'Lab',
         'Pharmacy',
+        'Pharmacy Admin',
+        'Inventory Manager',
       ];
 
       final names = rolesList

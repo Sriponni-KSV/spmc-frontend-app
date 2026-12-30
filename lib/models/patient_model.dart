@@ -57,6 +57,11 @@ class PatientModel {
   final String foodHabits;
   final String physicalActivity;
   final bool isQuickRegister;
+  final String preferredLanguage;
+  final String voiceCallLanguage;
+  final bool smsOptIn;
+  final bool voiceCallOptIn;
+  final String notificationChannel;
 
   PatientModel({
     this.id,
@@ -91,6 +96,11 @@ class PatientModel {
     required this.foodHabits,
     required this.physicalActivity,
     this.isQuickRegister = false,
+    this.preferredLanguage = 'English',
+    this.voiceCallLanguage = 'English',
+    this.smsOptIn = true,
+    this.voiceCallOptIn = true,
+    this.notificationChannel = 'SMS',
     this.patientId,
     this.barcode,
     this.createdAt,
@@ -135,6 +145,11 @@ class PatientModel {
       'foodHabits': foodHabits,
       'physicalActivity': physicalActivity,
       'isQuickRegister': isQuickRegister,
+      'preferred_language': preferredLanguage,
+      'voice_call_language': voiceCallLanguage,
+      'sms_opt_in': smsOptIn,
+      'voice_call_opt_in': voiceCallOptIn,
+      'notification_channel': notificationChannel,
       'created_at': createdAt,
     };
   }
@@ -183,6 +198,11 @@ class PatientModel {
       isQuickRegister: (json['isQuickRegister'] ?? json['is_quick_register']) == true ||
           (json['isQuickRegister'] ?? json['is_quick_register']).toString() == '1' ||
           (json['isQuickRegister'] ?? json['is_quick_register']).toString().toLowerCase() == 'true',
+      preferredLanguage: (json['preferred_language'] ?? json['preferredLanguage'] ?? 'English').toString(),
+      voiceCallLanguage: (json['voice_call_language'] ?? json['voiceCallLanguage'] ?? 'English').toString(),
+      smsOptIn: json['sms_opt_in'] != false && json['smsOptIn'] != false,
+      voiceCallOptIn: json['voice_call_opt_in'] != false && json['voiceCallOptIn'] != false,
+      notificationChannel: (json['notification_channel'] ?? json['notificationChannel'] ?? 'SMS').toString(),
       patientId: json['patientId']?.toString() ?? json['patient_id']?.toString(),
       barcode: json['barcode']?.toString(),
       createdAt: (json['createdAt'] ?? json['created_at']) != null ? DateFormatter.toUi(json['createdAt'] ?? json['created_at']) : null,

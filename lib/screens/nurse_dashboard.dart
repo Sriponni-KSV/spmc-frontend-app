@@ -16,6 +16,7 @@ import 'appointments_view.dart';
 import 'doctors_view.dart';
 import 'nurse_profile_view.dart';
 import 'opd_management.dart';
+import 'consultation_queue_view.dart';
 import 'ipd_management.dart';
 import 'ot_management.dart';
 import 'home_visit_list_view.dart';
@@ -50,6 +51,7 @@ class NurseDashboardScreen extends StatefulWidget {
   final bool isEditingProfile;
   final int? selectedHomeVisitId;
   final bool isReadOnlyHomeVisit;
+  final String? initialAppointmentDate;
   const NurseDashboardScreen({
     Key? key,
     this.initialIndex = 0,
@@ -60,6 +62,7 @@ class NurseDashboardScreen extends StatefulWidget {
     this.isEditingProfile = false,
     this.selectedHomeVisitId,
     this.isReadOnlyHomeVisit = false,
+    this.initialAppointmentDate,
   }) : super(key: key);
 
   @override
@@ -575,6 +578,9 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
         context.go(AppRoutes.nurseSampleTracking);
         break;
       case 12:
+        context.go(AppRoutes.nurseConsultationQueue);
+        break;
+      case 13:
         context.go(AppRoutes.nurseInsurance);
         break;
       default:
@@ -740,11 +746,14 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
 
               // Main Content Area
               Expanded(
-                child: Column(
-                  children: [
-                    if (_selectedIndex != 0) _buildHeader(context, isMobile),
-                    Expanded(child: _buildMainContent(isMobile)),
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    children: [
+                      if (_selectedIndex != 0 && constraints.maxHeight > 90)
+                        _buildHeader(context, isMobile),
+                      Expanded(child: _buildMainContent(isMobile)),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -928,6 +937,7 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
             startWithBookingForm: _forceBookingForm || widget.forceBooking,
             initialPatient: _selectedPatientForBooking,
             initialDoctor: _selectedDoctorForBooking,
+            initialFilterDate: widget.initialAppointmentDate,
           );
         }
         return const AccessDeniedWidget();
@@ -968,6 +978,8 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
       case 11:
         return NurseSampleTrackingWidget(isMobile: isMobile);
       case 12:
+        return ConsultationQueueView(isMobile: isMobile);
+      case 13:
         return const InsuranceManagementScreen();
       default:
         return _buildDashboardView(isMobile);
@@ -2113,6 +2125,24 @@ class _NurseDashboardScreenState extends State<NurseDashboardScreen> {
     final type = (n['type'] ?? '').toString();
     final title = (n['title'] ?? '').toString().toLowerCase();
     final message = (n['message'] ?? '').toString().toLowerCase();
+
+    if (type.toUpperCase().startsWith('APPOINTMENT') ||
+        title.contains('appointment') ||
+        title.contains('consultation') ||
+        title.contains('alternative slot') ||
+        message.contains('appointment') ||
+        message.contains('consultation')) {
+      final dateMatch = RegExp(r'\b(\d{4}-\d{2}-\d{2})\b').firstMatch(message);
+      final targetDate = dateMatch?.group(1);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.go(
+            '${AppRoutes.nurseAppointments}${targetDate != null ? '?date=$targetDate' : ''}',
+          );
+        }
+      });
+      return;
+    }
 
     Map<String, dynamic> metadata = {};
     if (n['metadata'] != null) {

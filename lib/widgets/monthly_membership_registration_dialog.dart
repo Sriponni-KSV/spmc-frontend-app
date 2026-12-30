@@ -63,6 +63,10 @@ class _MonthlyMembershipRegistrationDialogState
       int.tryParse('${widget.settings['membership_validity_days'] ?? 30}') ??
       30;
 
+  double get _regFee =>
+      double.tryParse('${widget.settings['membership_registration_fee'] ?? 0}') ??
+      0;
+
   bool get _alreadyActive => _membership?['live_status'] == 'Active';
 
   @override
@@ -252,7 +256,11 @@ class _MonthlyMembershipRegistrationDialogState
             context,
           ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
         ),
-        const Text('Free • Lifetime validity • No payment required'),
+        Text(
+          _regFee > 0
+              ? 'Registration Fee: ₹${_regFee.toStringAsFixed(_regFee.truncateToDouble() == _regFee ? 0 : 2)} • Validity: $_validityDays days'
+              : 'Free • Lifetime validity • No payment required',
+        ),
         if (!widget.hideMobileLookup) ...[
           const SizedBox(height: 12),
           Row(

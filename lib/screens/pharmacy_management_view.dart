@@ -423,8 +423,8 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
                   padding: EdgeInsets.symmetric(horizontal: widget.isMobile ? 12 : 4),
                   child: Text(
                     widget.isMobile
-                        ? 'Rx (${_prescriptions.where((p) => p["pharmacy_status"] == "Pending").length})'
-                        : '${context.tr('prescriptions', fallback: 'Prescriptions')} (${_prescriptions.where((p) => p["pharmacy_status"] == "Pending").length})',
+                        ? 'Rx (${_prescriptions.where((p) => !_isPrescriptionDispensed(p)).length})'
+                        : '${context.tr('prescriptions', fallback: 'Prescriptions')} (${_prescriptions.where((p) => !_isPrescriptionDispensed(p)).length})',
                   ),
                 ),
               ),
@@ -516,11 +516,11 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
     }).length;
 
     final pendingOrders = _prescriptions
-        .where((p) => p['pharmacy_status'] != 'Dispensed')
+        .where((p) => !_isPrescriptionDispensed(p))
         .length;
 
     final dispensedToday = _prescriptions.where((p) {
-      if (p['pharmacy_status'] != 'Dispensed') return false;
+      if (!_isPrescriptionDispensed(p)) return false;
       final updatedAtStr = p['updated_at']?.toString() ?? p['created_at']?.toString();
       if (updatedAtStr == null) return false;
       final dt = DateTime.tryParse(updatedAtStr)?.toLocal();
@@ -763,7 +763,7 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
             child: Row(children: [
               const Icon(Icons.event_busy_outlined, color: AppTheme.warningColor, size: 16),
               const SizedBox(width: 8),
-              const Text('Expiring Soon', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              const Text('Expiry Alerts', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -774,17 +774,31 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
           ),
           const Divider(height: 1),
           if (_expiringItems.isEmpty)
-            const Padding(padding: EdgeInsets.all(16), child: Text('No medicines expiring soon ✅', style: TextStyle(color: Colors.grey, fontSize: 12)))
+            const Padding(padding: EdgeInsets.all(16), child: Text('No expired or expiring medicines ✅', style: TextStyle(color: Colors.grey, fontSize: 12)))
           else
             ...(_expiringItems.take(5).map((item) {
               DateTime? exp;
-              try { exp = DateTime.parse(item['expiry_date']); } catch (_) {}
-              final daysLeft = exp != null ? exp.difference(DateTime.now()).inDays : null;
+              try { exp = DateTime.parse(item['expiry_date'].toString()).toLocal(); } catch (_) {}
+              final now = DateTime.now();
+              final today = DateTime(now.year, now.month, now.day);
+              final daysLeft = exp != null
+                  ? DateTime(exp.year, exp.month, exp.day).difference(today).inDays
+                  : null;
+              final String statusLabel;
+              if (daysLeft == null) {
+                statusLabel = 'Unknown';
+              } else if (daysLeft < 0) {
+                statusLabel = 'EXPIRED (${-daysLeft}d ago)';
+              } else if (daysLeft == 0) {
+                statusLabel = 'Expires today';
+              } else {
+                statusLabel = '${daysLeft}d left';
+              }
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(children: [
                   Expanded(child: Text(item['name'] ?? '', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500))),
-                  Text(daysLeft != null ? '${daysLeft}d left' : 'Unknown',
+                  Text(statusLabel,
                       style: TextStyle(fontSize: 11,
                           color: (daysLeft ?? 100) <= 7 ? AppTheme.dangerColor : AppTheme.warningColor,
                           fontWeight: FontWeight.bold)),
@@ -799,6 +813,11 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
   // ══════════════════════════════════════════════════════════════════════════
   // TAB 1: PRESCRIPTIONS QUEUE
   // ══════════════════════════════════════════════════════════════════════════
+
+  bool _isPrescriptionDispensed(dynamic p) {
+    final stat = (p?['pharmacy_status'] ?? 'Pending').toString();
+    return stat == 'Dispensed' || stat == 'Billed' || stat == 'Completed';
+  }
 
   Widget _buildPrescriptionsTab() {
     final filtered = _prescriptions.where((p) {
@@ -858,6 +877,11 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
     }
 
     // On desktop, show side-by-side view
+    final hasSelectedInFiltered = _selectedPrescription != null &&
+        filtered.any((p) =>
+            p['id'] == _selectedPrescription!['id'] &&
+            p['type'] == _selectedPrescription!['type']);
+
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Row(
@@ -870,9 +894,34 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
           const SizedBox(width: 24),
           Expanded(
             flex: 6,
-            child: _selectedPrescription == null
-                ? _buildLastActivityPanel()
-                : _buildPrescriptionDetail(),
+            child: filtered.isEmpty
+                ? Card(
+                    color: Colors.white,
+                    child: Padding(
+                      padding: const EdgeInsets.all(40),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.search_off_rounded, size: 42, color: Colors.grey.shade400),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'No matching prescriptions',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Try a different patient name or ID.',
+                              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : (!hasSelectedInFiltered
+                    ? _buildLastActivityPanel()
+                    : _buildPrescriptionDetail()),
           ),
         ],
       ),
@@ -922,7 +971,22 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: AppTheme.getBorderColor(context))),
             focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1.5)),
           ),
-          onChanged: (v) => setState(() => _searchQuery = v),
+          onChanged: (v) {
+            final q = v.toLowerCase();
+            final nextFiltered = _prescriptions.where((p) {
+              return (p['patient_name'] ?? '').toString().toLowerCase().contains(q) ||
+                  (p['patient_display_id'] ?? '').toString().toLowerCase().contains(q);
+            }).toList();
+            setState(() {
+              _searchQuery = v;
+              if (_selectedPrescription != null &&
+                  !nextFiltered.any((p) =>
+                      p['id'] == _selectedPrescription!['id'] &&
+                      p['type'] == _selectedPrescription!['type'])) {
+                _selectedPrescription = null;
+              }
+            });
+          },
         ),
         const SizedBox(height: 12),
         if (filtered.isEmpty)
@@ -947,7 +1011,7 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
                 final isSelected = _selectedPrescription != null &&
                     _selectedPrescription!['id'] == pres['id'] &&
                     _selectedPrescription!['type'] == pres['type'];
-                final isDispensed = pres['pharmacy_status'] == 'Dispensed';
+                final isDispensed = _isPrescriptionDispensed(pres);
                 final createdAtStr = pres['created_at']?.toString();
                 final isToday = createdAtStr != null &&
                     DateTime.tryParse(createdAtStr)?.toLocal().year == DateTime.now().year &&
@@ -1069,7 +1133,7 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
 
     // Most recently dispensed
     final lastDispensed = sorted.firstWhere(
-      (p) => p['pharmacy_status'] == 'Dispensed',
+      (p) => _isPrescriptionDispensed(p),
       orElse: () => null,
     );
     // Most recently prescribed (any status)
@@ -1148,7 +1212,7 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
     required Color iconColor,
     required Map<String, dynamic> pres,
   }) {
-    final isDispensed = pres['pharmacy_status'] == 'Dispensed';
+    final isDispensed = _isPrescriptionDispensed(pres);
     final isOpd = pres['type'] == 'outpatient';
     final items = (pres['items'] as List<dynamic>? ?? []);
     final createdAtStr = pres['created_at']?.toString();
@@ -1254,7 +1318,7 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
 
     final pres = _selectedPrescription!;
     final items = (pres['items'] as List<dynamic>? ?? []);
-    final isDispensed = pres['pharmacy_status'] == 'Dispensed';
+    final isDispensed = _isPrescriptionDispensed(pres);
     final isOpd = pres['type'] == 'outpatient';
 
     final createdAtStr = pres['created_at']?.toString();
@@ -1485,7 +1549,8 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
                         builder: (_) {
                           DateTime? exp;
                           try {
-                            exp = DateTime.parse(stock['expiry_date']);
+                            final rawExp = DateTime.parse(stock['expiry_date'].toString());
+                            exp = rawExp.isUtc ? rawExp.toLocal() : rawExp;
                           } catch (_) {}
                           final daysLeft = exp != null ? exp.difference(DateTime.now()).inDays : null;
                           final isExpired = (daysLeft ?? 1) < 0;
@@ -1817,7 +1882,12 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
                     final threshold = (item['threshold'] ?? 10) as int;
                     final isLow = qty <= threshold;
                     DateTime? expiry;
-                    try { if (item['expiry_date'] != null) expiry = DateTime.parse(item['expiry_date']); } catch (_) {}
+                    try {
+                      if (item['expiry_date'] != null) {
+                        final rawExp = DateTime.parse(item['expiry_date'].toString());
+                        expiry = rawExp.isUtc ? rawExp.toLocal() : rawExp;
+                      }
+                    } catch (_) {}
                     final isExpired = expiry != null && expiry.isBefore(DateTime.now());
                     final daysLeft = expiry != null ? expiry.difference(DateTime.now()).inDays : null;
 
@@ -1923,7 +1993,10 @@ class _PharmacyManagementViewState extends State<PharmacyManagementView>
       items: _expiringItems,
       itemBuilder: (item) {
         DateTime? exp;
-        try { exp = DateTime.parse(item['expiry_date']); } catch (_) {}
+        try {
+          final rawExp = DateTime.parse(item['expiry_date'].toString());
+          exp = rawExp.isUtc ? rawExp.toLocal() : rawExp;
+        } catch (_) {}
         final daysLeft = exp != null ? exp.difference(DateTime.now()).inDays : null;
         final isExpired = (daysLeft ?? 1) < 0;
         final urgencyColor = isExpired

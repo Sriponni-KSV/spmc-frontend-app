@@ -302,6 +302,33 @@ class AppTheme {
     ),
   );
 
+  /// Renders a form field label where any `*` is always styled in red.
+  static Widget requiredLabel(String text, {TextStyle? style}) {
+    final trimmed = text.trimRight();
+    if (!trimmed.contains('*')) {
+      return Text(text, style: style);
+    }
+    final spans = <InlineSpan>[];
+    final parts = text.split('*');
+    for (int i = 0; i < parts.length; i++) {
+      if (parts[i].isNotEmpty) {
+        spans.add(TextSpan(text: parts[i], style: style));
+      }
+      if (i < parts.length - 1) {
+        spans.add(
+          TextSpan(
+            text: '*',
+            style: (style ?? const TextStyle()).copyWith(
+              color: Colors.red,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        );
+      }
+    }
+    return Text.rich(TextSpan(children: spans));
+  }
+
   // ── Input Decoration ──────────────────────────────────────────────────────
   static InputDecoration standardInputDecoration({
     BuildContext? context,
@@ -311,8 +338,12 @@ class AppTheme {
     String? hintText,
   }) {
     final dark = context != null && isDark(context);
+    final labelTxtStyle = TextStyle(
+      color: dark ? darkTextSecondaryColor : textSecondaryColor,
+      fontSize: 14,
+    );
     return InputDecoration(
-      labelText: label,
+      label: label != null ? requiredLabel(label, style: labelTxtStyle) : null,
       hintText: hintText,
       prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20) : null,
       suffixIcon: suffixIcon,
@@ -320,10 +351,7 @@ class AppTheme {
       filled: true,
       fillColor: dark ? darkInputFillColor : const Color(0xFFF1F5F9),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      labelStyle: TextStyle(
-        color: dark ? darkTextSecondaryColor : textSecondaryColor,
-        fontSize: 14,
-      ),
+      labelStyle: labelTxtStyle,
       hintStyle: TextStyle(
         color: dark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
         fontSize: 14,

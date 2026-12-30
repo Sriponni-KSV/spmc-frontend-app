@@ -2,6 +2,7 @@
 import 'dart:html' as html;
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'salary_slip_pdf.dart';
 
 String _csvEscape(String value) {
   final escaped = value.replaceAll('"', '""');
@@ -101,7 +102,7 @@ void printAttendancePdf({
   html.window.open(url, '_blank');
 }
 
-void printSalarySlipPdf({
+Future<void> printSalarySlipPdf({
   required BuildContext context,
   required String hospitalName,
   required String employeeName,
@@ -121,7 +122,53 @@ void printSalarySlipPdf({
   required String paymentDate,
   required String paymentStatus,
   required String payrollStatus,
-}) {
+  bool downloadOnly = false,
+}) async {
+  if (downloadOnly) {
+    try {
+      final bytes = await buildSalarySlipPdfBytes(
+        hospitalName: hospitalName,
+        employeeName: employeeName,
+        employeeId: employeeId,
+        department: department,
+        designation: designation,
+        salaryMonth: salaryMonth,
+        presentDays: presentDays,
+        paidLeave: paidLeave,
+        unpaidLeave: unpaidLeave,
+        approvedOtHours: approvedOtHours,
+        monthlySalary: monthlySalary,
+        otAmount: otAmount,
+        employeePf: employeePf,
+        leaveDeduction: leaveDeduction,
+        netSalary: netSalary,
+        paymentDate: paymentDate,
+        paymentStatus: paymentStatus,
+        payrollStatus: payrollStatus,
+      );
+      final fileName = salarySlipFileName(employeeName, salaryMonth);
+      final blob = html.Blob([bytes], 'application/pdf');
+      final url = html.Url.createObjectUrlFromBlob(blob);
+      final anchor = html.AnchorElement(href: url)
+        ..setAttribute('download', fileName)
+        ..style.display = 'none';
+      html.document.body?.append(anchor);
+      anchor.click();
+      anchor.remove();
+      html.Url.revokeObjectUrl(url);
+      return;
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to download salary slip PDF: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
+  }
   final htmlContent = '''
 <!DOCTYPE html>
 <html>

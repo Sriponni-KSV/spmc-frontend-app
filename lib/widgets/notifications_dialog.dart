@@ -1,6 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../controllers/notification_controller.dart';
+import '../providers/language_provider.dart';
+import '../core/routes/route_constants.dart';
+import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/modal_history_helper.dart';
 
@@ -144,11 +150,62 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
     }
   }
 
+  String _t(bool isTamil, String en, String ta) => isTamil ? ta : en;
+
+  String _translateNotificationText(String raw, bool isTamil) {
+    if (!isTamil || raw.trim().isEmpty) return raw;
+    String out = raw;
+    const replacements = <List<String>>[
+      ['Notifications & Alerts', 'அறிவிப்புகள் மற்றும் எச்சரிக்கைகள்'],
+      ['Hospital updates, clinical alerts & system logs', 'மருத்துவமனை அறிவிப்புகள், மருத்துவ எச்சரிக்கைகள் & பதிவுகள்'],
+      ['New Home Visit Assigned', 'புதிய வீட்டு வருகை ஒதுக்கப்பட்டது'],
+      ['Home Visit Assigned', 'வீட்டு வருகை ஒதுக்கப்பட்டது'],
+      ['Home Visit Scheduled', 'வீட்டு வருகை திட்டமிடப்பட்டது'],
+      ['Home Visit Completed', 'வீட்டு வருகை முடிந்தது'],
+      ['Home Visit Cancelled', 'வீட்டு வருகை ரத்து செய்யப்பட்டது'],
+      ['Home Visit Discontinued', 'வீட்டு வருகை நிறுத்தப்பட்டது'],
+      ['Home Visit Started', 'வீட்டு வருகை தொடங்கப்பட்டது'],
+      ['Home Visit Care', 'வீட்டுப் பராமரிப்பு வருகை'],
+      ['Home Visit', 'வீட்டு வருகை'],
+      ['Shift Handover', 'ஷிப்ட் ஒப்படைப்பு'],
+      ['Vitals Alert', 'உயிர் அறிகுறி எச்சரிக்கை'],
+      ['Medication Reminder', 'மருந்து நினைவூட்டல்'],
+      ['Invoice Generated', 'கட்டண ரசீது உருவாக்கப்பட்டது'],
+      ['Payment Received', 'கட்டணம் பெறப்பட்டது'],
+      ['Hospital Notification', 'மருத்துவமனை அறிவிப்பு'],
+      ['has been assigned to you', 'உங்களுக்கு ஒதுக்கப்பட்டுள்ளது'],
+      ['is scheduled for', 'திட்டமிடப்பட்டுள்ளது:'],
+      ['has been completed', 'முடிக்கப்பட்டது'],
+      ['has been cancelled', 'ரத்து செய்யப்பட்டது'],
+      ['Morning Shift', 'காலை ஷிப்ட்'],
+      ['Night Shift', 'இரவு ஷிப்ட்'],
+      ['Patient:', 'நோயாளி:'],
+      ['Patient ', 'நோயாளி '],
+    ];
+    for (final pair in replacements) {
+      out = out.replaceAll(pair[0], pair[1]);
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool isTamil = Provider.of<LanguageProvider>(context).isTamil;
     final unread = _items.where((n) => n['is_read'] != true).toList();
     final read = _items.where((n) => n['is_read'] == true).toList();
     final bool isMobile = MediaQuery.of(context).size.width < 600;
+    final String displayTitle =
+        widget.title == 'Notifications & Alerts'
+            ? _t(isTamil, 'Notifications & Alerts', 'அறிவிப்புகள் மற்றும் எச்சரிக்கைகள்')
+            : _translateNotificationText(widget.title, isTamil);
+    final String displaySubtitle =
+        widget.subtitle == 'Hospital updates, clinical alerts & system logs'
+            ? _t(
+                isTamil,
+                'Hospital updates, clinical alerts & system logs',
+                'மருத்துவமனை அறிவிப்புகள், மருத்துவ எச்சரிக்கைகள் & பதிவுகள்',
+              )
+            : _translateNotificationText(widget.subtitle, isTamil);
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -190,7 +247,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.title,
+                        displayTitle,
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -199,7 +256,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        widget.subtitle,
+                        displaySubtitle,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.textSecondaryColor,
@@ -213,7 +270,7 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                   onPressed: _close,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'Close',
+                  tooltip: _t(isTamil, 'Close', 'வெளியேறு'),
                 ),
               ],
             ),
@@ -229,9 +286,9 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                     TextButton.icon(
                       onPressed: _isMutating ? null : _markAllAsRead,
                       icon: const Icon(Icons.done_all, size: 15, color: AppTheme.primaryColor),
-                      label: const Text(
-                        'Mark all as read',
-                        style: TextStyle(
+                      label: Text(
+                        _t(isTamil, 'Mark all as read', 'அனைத்தையும் படித்ததாகக் குறி'),
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.primaryColor,
                           fontWeight: FontWeight.bold,
@@ -242,9 +299,9 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                     TextButton.icon(
                       onPressed: _isMutating ? null : _clearAll,
                       icon: const Icon(Icons.delete_sweep_outlined, size: 16, color: AppTheme.logoRed),
-                      label: const Text(
-                        'Clear All',
-                        style: TextStyle(
+                      label: Text(
+                        _t(isTamil, 'Clear All', 'அனைத்தையும் அழி'),
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppTheme.logoRed,
                           fontWeight: FontWeight.bold,
@@ -279,18 +336,22 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                                 color: Colors.grey.shade400,
                               ),
                               const SizedBox(height: 14),
-                              const Text(
-                                'No Notifications Right Now',
-                                style: TextStyle(
+                              Text(
+                                _t(isTamil, 'No Notifications Right Now', 'தற்போது அறிவிப்புகள் இல்லை'),
+                                style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
                                   color: AppTheme.textPrimaryColor,
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              const Text(
-                                "You're all caught up! New updates, alerts,\nand system notices will appear here.",
-                                style: TextStyle(
+                              Text(
+                                _t(
+                                  isTamil,
+                                  "You're all caught up! New updates, alerts,\nand system notices will appear here.",
+                                  'புதிய அறிவிப்புகள், எச்சரிக்கைகள் மற்றும்\nகணினிச் செய்திகள் இங்கே தோன்றும்.',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textSecondaryColor,
                                 ),
@@ -306,9 +367,9 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                                 padding: const EdgeInsets.symmetric(vertical: 6.0),
                                 child: Row(
                                   children: [
-                                    const Text(
-                                      'NEW ALERTS',
-                                      style: TextStyle(
+                                    Text(
+                                      _t(isTamil, 'NEW ALERTS', 'புதிய எச்சரிக்கைகள்'),
+                                      style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 11,
                                         color: AppTheme.dangerColor,
@@ -333,21 +394,21 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                                   ],
                                 ),
                               ),
-                              ...unread.map(_buildNotificationCard),
+                              ...unread.map((n) => _buildNotificationCard(n, isTamil)),
                             ],
                             if (read.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 6.0),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6.0),
                                 child: Text(
-                                  'EARLIER',
-                                  style: TextStyle(
+                                  _t(isTamil, 'EARLIER', 'முந்தையவை'),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 11,
                                     color: AppTheme.textSecondaryColor,
                                   ),
                                 ),
                               ),
-                              ...read.map(_buildNotificationCard),
+                              ...read.map((n) => _buildNotificationCard(n, isTamil)),
                             ],
                           ],
                         ),
@@ -363,12 +424,15 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                 TextButton.icon(
                   onPressed: _isLoading ? null : _refresh,
                   icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    _t(isTamil, 'Refresh', 'புதுப்பி'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 OutlinedButton(
                   onPressed: _close,
                   style: AppTheme.cancelButton,
-                  child: const Text('Close'),
+                  child: Text(_t(isTamil, 'Close', 'வெளியேறு')),
                 ),
               ],
             ),
@@ -378,11 +442,30 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
     );
   }
 
-  Widget _buildNotificationCard(Map<String, dynamic> n) {
+  Widget _buildNotificationCard(Map<String, dynamic> n, bool isTamil) {
     final bool isUnread = n['is_read'] != true;
-    final String title = n['title']?.toString() ?? 'Hospital Notification';
-    final String message = n['message']?.toString() ?? '';
+    final String rawTitle = n['title']?.toString() ?? 'Hospital Notification';
+    final String rawMessage = n['message']?.toString() ?? '';
+    final String title = _translateNotificationText(rawTitle, isTamil);
+    final String message = _translateNotificationText(rawMessage, isTamil);
     final String formattedDate = _formatDate(n['created_at']?.toString());
+    final String rawType = (n['type'] ?? '').toString().toUpperCase();
+    final meta = n['metadata'] is Map ? n['metadata'] as Map : const {};
+    final String category = (meta['category'] ?? '').toString().isNotEmpty
+        ? meta['category'].toString()
+        : (rawType.startsWith('LAB_')
+            ? 'Laboratory'
+            : (rawType.startsWith('APPOINTMENT') ||
+                    rawType.startsWith('CONSULTATION') ||
+                    rawType == 'DOCTOR_CALLED' ||
+                    rawType == 'PRESCRIPTION_GENERATED'
+                ? 'Consultation'
+                : (rawType == 'WALLET_REWARD' ? 'Rewards' : 'General')));
+    final Color catColor = category == 'Laboratory'
+        ? Colors.purple.shade700
+        : (category == 'Consultation'
+            ? Colors.blue.shade700
+            : (category == 'Rewards' ? Colors.green.shade700 : Colors.grey.shade700));
 
     final cardContent = Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -437,9 +520,34 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                   ),
                 ],
                 const SizedBox(height: 5),
-                Text(
-                  formattedDate,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: catColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        category,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: catColor,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      formattedDate,
+                      style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -452,15 +560,13 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
                 size: 18,
                 color: AppTheme.primaryColor,
               ),
-              tooltip: 'Mark as read',
+              tooltip: _t(isTamil, 'Mark as read', 'படித்ததாகக் குறி'),
               onPressed: _isMutating ? null : () => _markOneAsRead(n['id']),
             ),
           ],
         ],
       ),
     );
-
-    if (widget.onNotificationTap == null) return cardContent;
 
     return InkWell(
       borderRadius: BorderRadius.circular(10),
@@ -473,10 +579,45 @@ class _NotificationsDialogState extends State<NotificationsDialog> {
             widget.onNotificationsUpdated?.call(updated);
           });
         }
-        widget.onNotificationTap!(n);
+        if (widget.onNotificationTap != null) {
+          widget.onNotificationTap!(n);
+          return;
+        }
+        _navigateByNotification(n);
       },
       child: cardContent,
     );
+  }
+
+  void _navigateByNotification(Map<String, dynamic> n) {
+    if (!mounted) return;
+    final type = (n['type'] ?? '').toString().toUpperCase();
+    final title = (n['title'] ?? '').toString().toLowerCase();
+    final message = (n['message'] ?? '').toString().toLowerCase();
+    final isAppointment =
+        type.startsWith('APPOINTMENT') ||
+        title.contains('appointment') ||
+        title.contains('consultation') ||
+        title.contains('alternative slot') ||
+        message.contains('appointment') ||
+        message.contains('consultation');
+    if (!isAppointment) return;
+
+    final role =
+        (Provider.of<AuthProvider>(context, listen: false).user?.role ?? '')
+            .trim()
+            .toLowerCase();
+    if (role == 'nurse') {
+      context.go(AppRoutes.nurseAppointments);
+    } else if (role == 'doctor') {
+      context.go(AppRoutes.doctorAppointments);
+    } else if (role == 'admin' || role == 'super admin') {
+      context.go(AppRoutes.adminAppointments);
+    } else if (role == 'patient') {
+      context.go(AppRoutes.patientAppointments);
+    } else if (role == 'receptionist' || role == 'front desk') {
+      context.go(AppRoutes.receptionAppointments);
+    }
   }
 }
 
@@ -502,19 +643,103 @@ class NotificationBellButton extends StatefulWidget {
 class _NotificationBellButtonState extends State<NotificationBellButton> {
   final NotificationController _controller = NotificationController();
   List<Map<String, dynamic>> _localNotifications = [];
+  final Set<String> _knownIds = {};
+  bool _hasInitialLoad = false;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     if (widget.notifications == null) {
-      _loadNotifications();
+      _loadNotifications(isPoll: false);
+      _pollTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => _loadNotifications(isPoll: true),
+      );
     }
   }
 
-  Future<void> _loadNotifications() async {
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadNotifications({bool isPoll = false}) async {
     final list = await _controller.fetchNotifications();
-    if (mounted) {
-      setState(() => _localNotifications = list);
+    if (!mounted) return;
+
+    final List<Map<String, dynamic>> newlyArrived = [];
+    for (final n in list) {
+      final idStr = (n['id'] ?? '').toString();
+      if (idStr.isEmpty) continue;
+      if (_hasInitialLoad && isPoll && !_knownIds.contains(idStr) && n['is_read'] != true) {
+        newlyArrived.add(n);
+      }
+      _knownIds.add(idStr);
+    }
+    _hasInitialLoad = true;
+
+    setState(() => _localNotifications = list);
+
+    if (newlyArrived.isNotEmpty && mounted) {
+      final latest = newlyArrived.first;
+      final title = (latest['title'] ?? 'New Notification').toString();
+      final msg = (latest['message'] ?? latest['body'] ?? '').toString();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF0F172A),
+          duration: const Duration(seconds: 5),
+          content: Row(
+            children: [
+              const Icon(Icons.notifications_active, color: Color(0xFF38BDF8), size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (msg.isNotEmpty)
+                      Text(
+                        msg,
+                        style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'View',
+            textColor: const Color(0xFF38BDF8),
+            onPressed: () {
+              if (!mounted) return;
+              NotificationsDialog.show(
+                context,
+                subtitle: widget.subtitle,
+                initialNotifications: _localNotifications,
+                onNotificationTap: widget.onNotificationTap,
+                onNotificationsUpdated: (updated) {
+                  if (widget.onNotificationsUpdated != null) {
+                    widget.onNotificationsUpdated!(updated);
+                  } else if (mounted) {
+                    setState(() => _localNotifications = updated);
+                  }
+                },
+              );
+            },
+          ),
+        ),
+      );
     }
   }
 
@@ -535,7 +760,9 @@ class _NotificationBellButtonState extends State<NotificationBellButton> {
                 ? AppTheme.logoRed
                 : AppTheme.getTextSecondaryColor(context),
           ),
-          tooltip: 'Notifications',
+          tooltip: Provider.of<LanguageProvider>(context).isTamil
+              ? 'அறிவிப்புகள்'
+              : 'Notifications',
           onPressed: () {
             NotificationsDialog.show(
               context,

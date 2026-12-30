@@ -1606,7 +1606,7 @@ class _NewConsultationViewState extends State<NewConsultationView> {
             TextField(
               controller: titleCtrl,
               decoration: InputDecoration(
-                labelText: 'Template Title *',
+                label: AppTheme.requiredLabel('Template Title *'),
                 hintText: 'e.g. Acute Migraine Protocol',
                 filled: true,
                 fillColor: const Color(0xFFF1F5F9),

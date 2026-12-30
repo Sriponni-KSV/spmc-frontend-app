@@ -1875,10 +1875,10 @@ class _DoctorIPDManagementScreenState extends State<DoctorIPDManagementScreen>
                             TextField(
                               controller: progressController,
                               maxLines: 3,
-                              decoration: const InputDecoration(
-                                labelText: 'Progress Note / Observations *',
+                              decoration: InputDecoration(
+                                label: AppTheme.requiredLabel('Progress Note / Observations *'),
                                 isDense: true,
-                                border: OutlineInputBorder(),
+                                border: const OutlineInputBorder(),
                               ),
                             ),
                             const SizedBox(height: 14),

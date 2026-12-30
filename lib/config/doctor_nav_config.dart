@@ -33,6 +33,9 @@ class DoctorNavConfig {
   /// My Consultations (Visible)
   static const bool showMyConsultations = true;
 
+  /// Smart Consultation Queue (Visible)
+  static const bool showConsultationQueue = true;
+
   /// Lab Reports (Visible)
   static const bool showLabReports = true;
 
@@ -142,6 +145,13 @@ class DoctorNavConfig {
         label: 'My Consultations',
         permissionRequired: 'conduct_consultations',
         isVisible: showMyConsultations,
+      ),
+      const DoctorNavItem(
+        index: 10,
+        icon: Icons.queue_play_next_outlined,
+        label: 'Consultation Queue',
+        permissionRequired: 'conduct_consultations',
+        isVisible: showConsultationQueue,
       ),
       const DoctorNavItem(
         index: 6,

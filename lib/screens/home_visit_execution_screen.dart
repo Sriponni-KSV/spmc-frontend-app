@@ -16679,7 +16679,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
   }
 
   void _showDiscontinueDialog(BuildContext context, HomeVisitModel visit) {
-    String selectedReason = 'Patient Cured / Fully Recovered';
+    String? selectedReason;
     final notesCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     bool isSubmitting = false;
@@ -16805,9 +16805,17 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         },
                         value: selectedReason,
                         onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() => selectedReason = val);
+                          setDialogState(() => selectedReason = val);
+                        },
+                        validator: (val) {
+                          if (val == null || val.trim().isEmpty) {
+                            return context.tr(
+                              'select_valid_reason',
+                              fallback:
+                                  'Please select a valid discontinuation reason',
+                            );
                           }
+                          return null;
                         },
                       ),
                       const SizedBox(height: 14),
@@ -16889,7 +16897,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                         );
                         final success = await homeVisitCtrl.cancelVisit(
                           visit.id,
-                          selectedReason,
+                          selectedReason ?? '',
                           notesCtrl.text.trim(),
                         );
                         setDialogState(() => isSubmitting = false);

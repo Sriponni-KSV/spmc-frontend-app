@@ -45,6 +45,8 @@ class AppRoutes {
   static const String adminAttendance = '/admin/attendance';
   static const String adminPayroll = '/admin/payroll';
   static const String adminInsurance = '/admin/insurance';
+  static const String adminMembershipRewards = '/admin/membership-rewards';
+  static const String adminConsultationQueue = '/admin/consultation-queue';
 
   // Nurse Routes
   static const String nurseDashboard = '/nurse/dashboard';
@@ -65,6 +67,7 @@ class AppRoutes {
   static const String nurseOt = '/nurse/ot-management';
   static const String nurseSampleTracking = '/nurse/lab-sample-barcodes';
   static const String nurseHomeVisits = '/nurse/home-visits';
+  static const String nurseConsultationQueue = '/nurse/consultation-queue';
   static const String nurseAttendance = '/nurse/my-attendance';
   static const String nurseInsurance = '/nurse/insurance';
   static const String nurseHomeVisitExecute = '/nurse/home-visits/execute/:id';
@@ -90,6 +93,7 @@ class AppRoutes {
   static const String doctorAppointments = '/doctor/appointments';
   static const String doctorAttendance = '/doctor/my-attendance';
   static const String doctorInsurance = '/doctor/insurance';
+  static const String doctorConsultationQueue = '/doctor/consultation-queue';
 
   // Reception & Front Desk Routes
   static const String receptionDashboard = '/reception/dashboard';
@@ -108,9 +112,12 @@ class AppRoutes {
   static const String frontDeskProfileEdit = '/reception/profile/edit';
   static const String frontDeskAttendance = '/reception/my-attendance';
   static const String frontDeskInsurance = '/reception/insurance';
+  static const String frontDeskConsultationQueue =
+      '/reception/consultation-queue';
 
   // Lab Routes
   static const String labDashboard = '/lab/dashboard';
+  static const String radiologyDashboard = '/radiology/dashboard';
   static const String labPending = '/lab/pending-tests';
   static const String labCompleted = '/lab/completed-tests';
   static const String labProfile = '/lab/profile';
@@ -127,6 +134,11 @@ class AppRoutes {
   static const String pharmacyBilling = '/pharmacy/billing';
   static const String pharmacyAttendance = '/pharmacy/my-attendance';
   static const String pharmacyLoyalty = '/pharmacy/loyalty';
+
+  // Inventory Manager Portal Routes
+  static const String inventoryDashboard = '/inventory-portal/dashboard';
+  static const String inventoryProfile = '/inventory-portal/profile';
+  static const String inventoryAttendance = '/inventory-portal/my-attendance';
 
   // Patient Portal Feature Flag & Routes
   static bool get showPatientPortal => true;

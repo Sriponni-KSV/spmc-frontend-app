@@ -6,6 +6,14 @@ if [ ! -d "_flutter" ]; then
 fi
 export PATH="$PATH:$(pwd)/_flutter/bin"
 
+if [ ! -f ".env" ]; then
+  if [ -f ".env.example" ]; then
+    cp .env.example .env
+  else
+    touch .env
+  fi
+fi
+
 flutter config --no-analytics
 flutter config --enable-web
 flutter pub get

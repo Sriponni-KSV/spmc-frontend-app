@@ -242,92 +242,113 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 650;
         if (isNarrow) {
-          Widget buildCompactItem(
+          Widget buildMobileCard(
             String label,
             int count,
             IconData icon,
             Color color,
           ) {
             return Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(icon, color: color, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$count',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: color,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade600,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.025),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(icon, color: color, size: 19),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$count',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimaryColor,
+                              height: 1.1,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           }
 
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                buildCompactItem(
-                  context.tr('total', fallback: 'Total'),
-                  totalCount,
-                  Icons.home_work_outlined,
-                  AppTheme.primaryColor,
-                ),
-                Container(height: 22, width: 1, color: const Color(0xFFE2E8F0)),
-                buildCompactItem(
-                  context.tr('scheduled', fallback: 'Scheduled'),
-                  scheduledCount,
-                  Icons.calendar_today_outlined,
-                  Colors.orange.shade700,
-                ),
-                Container(height: 22, width: 1, color: const Color(0xFFE2E8F0)),
-                buildCompactItem(
-                  context.tr('active', fallback: 'Active'),
-                  inProgressCount,
-                  Icons.hourglass_top_outlined,
-                  const Color(0xFF0284C7),
-                ),
-                Container(height: 22, width: 1, color: const Color(0xFFE2E8F0)),
-                buildCompactItem(
-                  context.tr('completed_status', fallback: 'Completed'),
-                  completedCount,
-                  Icons.check_circle_outline,
-                  AppTheme.secondaryColor,
-                ),
-              ],
-            ),
+          return Column(
+            children: [
+              Row(
+                children: [
+                  buildMobileCard(
+                    context.tr('total', fallback: 'Total'),
+                    totalCount,
+                    Icons.home_work_outlined,
+                    AppTheme.primaryColor,
+                  ),
+                  const SizedBox(width: 10),
+                  buildMobileCard(
+                    context.tr('scheduled', fallback: 'Scheduled'),
+                    scheduledCount,
+                    Icons.calendar_today_outlined,
+                    Colors.orange.shade700,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  buildMobileCard(
+                    context.tr('active', fallback: 'Active'),
+                    inProgressCount,
+                    Icons.hourglass_top_outlined,
+                    const Color(0xFF0284C7),
+                  ),
+                  const SizedBox(width: 10),
+                  buildMobileCard(
+                    context.tr('completed_status', fallback: 'Completed'),
+                    completedCount,
+                    Icons.check_circle_outline,
+                    AppTheme.secondaryColor,
+                  ),
+                ],
+              ),
+            ],
           );
         }
         return Row(
@@ -375,11 +396,13 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
         final hintText = isNurse
             ? context.tr('search_patient_hint', fallback: 'Search patient, patient ID, visit #...')
             : context.tr('search_patient_admin_hint', fallback: 'Search patient, patient ID, nurse, visit #...');
+        final double ctrlHeight = isMobile ? 38 : 42;
         final searchField = SizedBox(
           width: isMobile ? double.infinity : 340,
-          height: 42,
+          height: ctrlHeight,
           child: TextField(
             controller: _searchController,
+            style: TextStyle(fontSize: isMobile ? 12.5 : 13.5),
             onChanged: (val) {
               setState(() {
                 _searchQuery = val;
@@ -388,12 +411,18 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
             },
             decoration: InputDecoration(
               hintText: hintText,
-              hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-              prefixIcon: const Icon(
-                Icons.search,
-                size: 18,
+              hintStyle: TextStyle(
+                fontSize: isMobile ? 12 : 13,
                 color: Colors.grey,
               ),
+              prefixIcon: Icon(
+                Icons.search,
+                size: isMobile ? 17 : 18,
+                color: Colors.grey,
+              ),
+              prefixIconConstraints: isMobile
+                  ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                  : null,
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(
@@ -459,7 +488,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
           value: _dateFilterType,
           allowFreeText: false,
           readOnly: true,
-          height: 42,
+          height: ctrlHeight,
           fillColor: Colors.white,
           borderColor: AppTheme.primaryColor.withValues(alpha: 0.5),
           focusedBorderColor: AppTheme.primaryColor,
@@ -497,7 +526,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
           value: _selectedStatusFilter,
           allowFreeText: false,
           readOnly: true,
-          height: 42,
+          height: ctrlHeight,
           fillColor: Colors.white,
           borderColor: AppTheme.primaryColor.withValues(alpha: 0.5),
           focusedBorderColor: AppTheme.primaryColor,
@@ -512,8 +541,8 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
         );
 
         final refreshBtn = SizedBox(
-          height: 42,
-          width: 42,
+          height: ctrlHeight,
+          width: ctrlHeight,
           child: OutlinedButton(
             style: OutlinedButton.styleFrom(
               padding: EdgeInsets.zero,
@@ -532,10 +561,10 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
               ).fetchVisits();
               _fetchPatients();
             },
-            child: const Icon(
+            child: Icon(
               Icons.refresh_rounded,
               color: AppTheme.primaryColor,
-              size: 20,
+              size: isMobile ? 18 : 20,
             ),
           ),
         );
@@ -545,13 +574,13 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               searchField,
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Row(
                 children: [
                   Expanded(child: dateDropdown),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(child: statusDropdown),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   refreshBtn,
                 ],
               ),
@@ -581,111 +610,111 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
   ) {
     if (totalVisits == 0) return const SizedBox.shrink();
 
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: AppTheme.cardShadow,
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isNarrow = constraints.maxWidth < 650;
-          if (isNarrow) {
-            return Column(
-              children: [
-                Text(
-                  context.showingEntries(
-                    start: startIndex + 1,
-                    end: endIndex,
-                    total: totalVisits,
-                    itemType: 'visits',
-                  ),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.textSecondaryColor,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: EdgeInsets.zero,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            context.tr('rows', fallback: 'Rows: '),
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                          DropdownButton<int>(
-                            value: _itemsPerPage,
-                            underline: const SizedBox.shrink(),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textPrimaryColor,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            items: [5, 10, 20, 50].map((int val) {
-                              return DropdownMenuItem<int>(
-                                value: val,
-                                child: Text('$val'),
-                              );
-                            }).toList(),
-                            onChanged: (val) {
-                              if (val != null) {
-                                setState(() {
-                                  _itemsPerPage = val;
-                                  _currentPage = 1;
-                                });
-                              }
-                            },
-                          ),
-                        ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 650;
+        return Container(
+          margin: EdgeInsets.only(top: isNarrow ? 8 : 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 12 : 16,
+            vertical: isNarrow ? 6 : 8,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+            boxShadow: AppTheme.cardShadow,
+          ),
+          child: isNarrow
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${startIndex + 1}–$endIndex of $totalVisits',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondaryColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.chevron_left, size: 20),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            onPressed: _currentPage > 1
-                                ? () => setState(() => _currentPage--)
-                                : null,
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          context.tr('rows', fallback: 'Rows: '),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Colors.grey,
                           ),
-                          Text(
-                            '$_currentPage / $totalPages',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
+                        ),
+                        DropdownButton<int>(
+                          value: _itemsPerPage,
+                          isDense: true,
+                          underline: const SizedBox.shrink(),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textPrimaryColor,
+                            fontWeight: FontWeight.bold,
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.chevron_right, size: 20),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            onPressed: _currentPage < totalPages
-                                ? () => setState(() => _currentPage++)
-                                : null,
+                          items: [5, 10, 20, 50].map((int val) {
+                            return DropdownMenuItem<int>(
+                              value: val,
+                              child: Text('$val'),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _itemsPerPage = val;
+                                _currentPage = 1;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.chevron_left, size: 18),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          }
-          return Row(
+                          onPressed: _currentPage > 1
+                              ? () => setState(() => _currentPage--)
+                              : null,
+                        ),
+                        Text(
+                          '$_currentPage/$totalPages',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.chevron_right, size: 18),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          onPressed: _currentPage < totalPages
+                              ? () => setState(() => _currentPage++)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              : Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
@@ -758,9 +787,9 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                 ),
               ),
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1418,6 +1447,8 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                             (visit.status == 'Verified' ||
                                 visit.status == 'Completed')
                             ? 'This visit has already been ${visit.status.toLowerCase()}.'
+                            : _isPastScheduledDate(visit)
+                            ? 'Cannot execute a visit scheduled for a past date (${visit.formattedScheduledDate}).'
                             : 'This visit is scheduled for ${visit.formattedScheduledDate}.';
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -2080,7 +2111,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
   }
 
   void _showDiscontinueDialog(BuildContext context, HomeVisitModel visit) {
-    String selectedReason = 'Patient Cured / Fully Recovered';
+    String? selectedReason;
     final notesCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
@@ -2234,7 +2265,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                         },
                         value: selectedReason,
                         onChanged: (val) {
-                          setDialogState(() => selectedReason = val ?? '');
+                          setDialogState(() => selectedReason = val);
                         },
                         validator: (val) {
                           const validReasons = [
@@ -2331,7 +2362,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                   );
                   final success = await homeVisitCtrl.cancelVisit(
                     visit.id,
-                    selectedReason,
+                    selectedReason ?? '',
                     notesCtrl.text.trim(),
                   );
                   if (dialogCtx.mounted) {
@@ -2808,10 +2839,23 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
         : 'Morning Shift (07:00 AM - 07:00 PM) • $raw';
   }
 
+  bool _isPastScheduledDate(HomeVisitModel visit) {
+    final clean = visit.scheduledDate.split('T')[0].trim();
+    final parsed = DateTime.tryParse(clean);
+    if (parsed == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final visitDay = DateTime(parsed.year, parsed.month, parsed.day);
+    return visitDay.isBefore(today);
+  }
+
   bool _isExecuteButtonEnabled(HomeVisitModel visit) {
     final status = visit.status.toLowerCase();
     // Completed/Verified 12-hour shifts stay closed; the next shift has its own visit assigned to a different nurse.
     if (status == 'verified' || status == 'completed' || status == 'cancelled') {
+      return false;
+    }
+    if (status == 'scheduled' && _isPastScheduledDate(visit)) {
       return false;
     }
     return true;

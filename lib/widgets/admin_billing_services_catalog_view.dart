@@ -144,10 +144,10 @@ class _AdminBillingServicesCatalogViewState
                       children: [
                         TextFormField(
                           controller: nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Service Name *',
+                          decoration: InputDecoration(
+                            label: AppTheme.requiredLabel('Service Name *'),
                             hintText: 'e.g. Minor Surgical Dressing',
-                            prefixIcon: Icon(Icons.receipt_long_outlined),
+                            prefixIcon: const Icon(Icons.receipt_long_outlined),
                           ),
                           validator: (v) =>
                               (v == null || v.trim().isEmpty) ? 'Name is required' : null,
@@ -155,9 +155,9 @@ class _AdminBillingServicesCatalogViewState
                         const SizedBox(height: 14),
                         DropdownButtonFormField<String>(
                           value: catVal,
-                          decoration: const InputDecoration(
-                            labelText: 'Category *',
-                            prefixIcon: Icon(Icons.category_outlined),
+                          decoration: InputDecoration(
+                            label: AppTheme.requiredLabel('Category *'),
+                            prefixIcon: const Icon(Icons.category_outlined),
                           ),
                           items: _categories
                               .where((c) => c != 'All')
@@ -171,10 +171,10 @@ class _AdminBillingServicesCatalogViewState
                         TextFormField(
                           controller: priceCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Price (₹) *',
+                          decoration: InputDecoration(
+                            label: AppTheme.requiredLabel('Price (₹) *'),
                             hintText: 'e.g. 500.00',
-                            prefixIcon: Icon(Icons.currency_rupee),
+                            prefixIcon: const Icon(Icons.currency_rupee),
                           ),
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) return 'Price is required';
