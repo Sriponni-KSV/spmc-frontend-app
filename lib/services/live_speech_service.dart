@@ -24,6 +24,160 @@ class LiveSpeechService {
   void Function(String error)? _onError;
   void Function(double level)? _onSoundLevel;
 
+  static const Map<String, int> _tamilUnits = {
+    'பூஜ்ஜியம்': 0, 'பூஜ்யம்': 0, 'சைபர்': 0, 'ஜீரோ': 0,
+    'ஒன்று': 1, 'ஒன்னு': 1, 'ஒண்ணு': 1, 'ஒண்னு': 1, 'ஒனு': 1, 'ஒரு': 1,
+    'இரண்டு': 2, 'ரெண்டு': 2, 'ரண்டு': 2, 'ரேண்டு': 2,
+    'மூன்று': 3, 'மூணு': 3, 'மூனு': 3, 'முனு': 3,
+    'நான்கு': 4, 'நாலு': 4, 'நாளு': 4,
+    'ஐந்து': 5, 'அஞ்சு': 5, 'அஞ்சி': 5, 'ஆஞ்சு': 5,
+    'ஆறு': 6, 'ஆரு': 6,
+    'ஏழு': 7, 'ஏலு': 7, 'எழு': 7,
+    'எட்டு': 8, 'ஏட்டு': 8,
+    'ஒன்பது': 9, 'ஒம்பது': 9, 'ஒம்போது': 9, 'ஒன்போது': 9,
+  };
+
+  static const Map<String, String> _standaloneTamilDigits = {
+    'பூஜ்ஜியம்': '0', 'பூஜ்யம்': '0', 'சைபர்': '0', 'ஜீரோ': '0',
+    'ஒன்று': '1', 'ஒன்னு': '1', 'ஒண்ணு': '1', 'ஒண்னு': '1', 'ஒனு': '1',
+    'இரண்டு': '2', 'ரெண்டு': '2', 'ரண்டு': '2', 'ரேண்டு': '2',
+    'மூன்று': '3', 'மூணு': '3', 'மூனு': '3', 'முனு': '3',
+    'நான்கு': '4', 'நாலு': '4', 'நாளு': '4',
+    'ஐந்து': '5', 'அஞ்சு': '5', 'அஞ்சி': '5', 'ஆஞ்சு': '5',
+    'ஆறு': '6', 'ஆரு': '6',
+    'ஏழு': '7', 'ஏலு': '7',
+    'எட்டு': '8', 'ஏட்டு': '8',
+    'ஒன்பது': '9', 'ஒம்பது': '9', 'ஒம்போது': '9', 'ஒன்போது': '9',
+  };
+
+  static const Map<String, String> _standaloneTanglishDigits = {
+    'zero': '0',
+    'onnu': '1', 'ondru': '1', 'onnuu': '1',
+    'rendu': '2', 'rend': '2', 'irandu': '2',
+    'moonu': '3', 'munu': '3', 'moondru': '3',
+    'naalu': '4', 'nalu': '4', 'naangu': '4',
+    'anju': '5', 'anji': '5', 'aindhu': '5',
+    'aaru': '6', 'aru': '6',
+    'ezhu': '7', 'elu': '7',
+    'ettu': '8', 'yettu': '8',
+    'onbadhu': '9', 'ombadhu': '9', 'ombodhu': '9', 'onbodu': '9',
+    'pathu': '10', 'paththu': '10',
+  };
+
+  static const List<List<Object>> _tamilTeens = [
+    ['பத்தொன்பது', '19'], ['பத்தொம்பது', '19'], ['பத்தொம்போது', '19'],
+    ['பதினெட்டு', '18'], ['பதினேட்டு', '18'],
+    ['பதினேழு', '17'], ['பதினேலு', '17'],
+    ['பதினாறு', '16'], ['பதினாரு', '16'],
+    ['பதினைந்து', '15'], ['பதினஞ்சு', '15'], ['பதினஞ்சி', '15'],
+    ['பதினான்கு', '14'], ['பதினாலு', '14'],
+    ['பதிமூன்று', '13'], ['பதிமூணு', '13'], ['பதிமூனு', '13'],
+    ['பன்னிரண்டு', '12'], ['பன்னெண்டு', '12'], ['பனெண்டு', '12'],
+    ['பதினொன்று', '11'], ['பதினொன்னு', '11'], ['பதினொண்ணு', '11'], ['பதினொண்னு', '11'],
+    ['பத்து', '10'],
+  ];
+
+  static const List<List<Object>> _tamilTens = [
+    ['தொண்ணூற்றி', 90], ['தொண்ணூத்தி', 90], ['தொன்னூத்தி', 90], ['தொண்ணூத்து', 90], ['தொன்னூத்து', 90], ['தொண்ணூறு', 90], ['தொன்னூறு', 90],
+    ['எண்பத்தி', 80], ['எம்பத்தி', 80], ['என்பத்தி', 80], ['எண்பத்து', 80], ['எம்பத்து', 80], ['எண்பது', 80], ['எம்பது', 80],
+    ['எழுபத்தி', 70], ['எழுபத்து', 70], ['எலுபத்தி', 70], ['எழுபது', 70], ['எலுபது', 70],
+    ['அறுபத்தி', 60], ['அறுபத்து', 60], ['அருபத்தி', 60], ['அறுபது', 60], ['அருபது', 60],
+    ['ஐம்பத்தி', 50], ['அம்பத்தி', 50], ['ஐம்பத்து', 50], ['அம்பத்து', 50], ['ஐம்பது', 50], ['அம்பது', 50],
+    ['நாற்பத்தி', 40], ['நாப்பத்தி', 40], ['நாற்பத்து', 40], ['நாப்பத்து', 40], ['நாற்பது', 40], ['நாப்பது', 40],
+    ['முப்பத்தி', 30], ['முப்பத்து', 30], ['முப்பது', 30],
+    ['இருபத்தி', 20], ['இருவத்தி', 20], ['இருபத்து', 20], ['இருவது', 20], ['இருபது', 20],
+  ];
+
+  static const List<List<Object>> _tamilHundreds = [
+    ['முந்நூற்று', 300], ['முந்நூற்றி', 300], ['முந்நூத்தி', 300], ['முந்நூத்து', 300], ['முந்நூறு', 300],
+    ['இருநூற்று', 200], ['இருநூற்றி', 200], ['இருநூத்தி', 200], ['இருநூத்து', 200], ['இருநூறு', 200],
+    ['நூற்று', 100], ['நூற்றி', 100], ['நூத்தி', 100], ['நூத்து', 100], ['நூறு', 100],
+  ];
+
+  /// Converts spoken colloquial/formal Tamil & Tanglish number words to digits live.
+  static String normalizeSpokenNumbers(String text) {
+    if (text.trim().isEmpty) return text;
+    var out = text;
+
+    // 1. Compound tens + units (e.g. "எண்பத்தி ரெண்டு" -> "82")
+    final unitKeys = _tamilUnits.keys.join('|');
+    for (final entry in _tamilTens) {
+      final word = entry[0] as String;
+      final val = entry[1] as int;
+      if (word.endsWith('தி') || word.endsWith('றி') || word.endsWith('து')) {
+        final re = RegExp('$word\\s*($unitKeys)');
+        out = out.replaceAllMapped(re, (m) {
+          final u = m.group(1) ?? '';
+          return '${val + (_tamilUnits[u] ?? 0)}';
+        });
+      }
+    }
+    for (final entry in _tamilTens) {
+      final word = entry[0] as String;
+      final val = entry[1] as int;
+      out = out.replaceAll(word, '$val');
+    }
+
+    // 2. Teens & 10
+    for (final entry in _tamilTeens) {
+      out = out.replaceAll(entry[0] as String, entry[1] as String);
+    }
+
+    // 3. Hundreds + remainder (e.g. "நூத்தி 20" -> "120")
+    for (final entry in _tamilHundreds) {
+      final word = entry[0] as String;
+      final val = entry[1] as int;
+      final reNum = RegExp('$word\\s*(\\d{1,2})\\b');
+      out = out.replaceAllMapped(reNum, (m) {
+        final rem = int.tryParse(m.group(1) ?? '0') ?? 0;
+        return '${val + rem}';
+      });
+      final reUnit = RegExp('$word\\s*($unitKeys)');
+      out = out.replaceAllMapped(reUnit, (m) {
+        final u = m.group(1) ?? '';
+        return '${val + (_tamilUnits[u] ?? 0)}';
+      });
+      out = out.replaceAll(word, '$val');
+    }
+
+    // 4. Standalone colloquial & formal Tamil digits (skip "ஒரு" article)
+    final tamilKeys = (_standaloneTamilDigits.keys.toList()
+          ..sort((a, b) => b.length.compareTo(a.length)))
+        .join('|');
+    final tamilRe = RegExp(
+      r'(^|[\s,;:/()\-\.])(' + tamilKeys + r')(?=$|[\s,;:/()\-\.])',
+    );
+    out = out.replaceAllMapped(tamilRe, (m) {
+      final prefix = m.group(1) ?? '';
+      final word = m.group(2) ?? '';
+      return '$prefix${_standaloneTamilDigits[word] ?? word}';
+    });
+
+    // 5. Standalone Tanglish digits (e.g. "onnu" -> "1", "anju" -> "5")
+    final tanglishKeys = (_standaloneTanglishDigits.keys.toList()
+          ..sort((a, b) => b.length.compareTo(a.length)))
+        .join('|');
+    final tanglishRe = RegExp(r'\b(' + tanglishKeys + r')\b', caseSensitive: false);
+    out = out.replaceAllMapped(tanglishRe, (m) {
+      final word = (m.group(1) ?? '').toLowerCase();
+      return _standaloneTanglishDigits[word] ?? word;
+    });
+
+    // 6. Spoken decimals ("98 புள்ளி 6" -> "98.6")
+    out = out.replaceAllMapped(
+      RegExp(r'(\d{1,3})\s*(?:புள்ளி|பாயிண்ட்|point|dot)\s*(\d{1,2})', caseSensitive: false),
+      (m) => '${m.group(1)}.${m.group(2)}',
+    );
+
+    // 7. Spoken BP slash ("120 பை 80" / "120க்கு 80" -> "120/80")
+    out = out.replaceAllMapped(
+      RegExp(r'(\b\d{2,3})\s*(?:பை|பய்|ஓவர்|க்கு|over|by)\s*(\d{2,3}\b)', caseSensitive: false),
+      (m) => '${m.group(1)}/${m.group(2)}',
+    );
+
+    return out;
+  }
+
   bool get isListening => _isListening;
 
   void _commitSessionText() {
@@ -134,7 +288,7 @@ class LiveSpeechService {
           _sessionText = words;
           final combined = _buildCombinedText(words);
           if (combined.isNotEmpty) {
-            _onResult?.call(combined);
+            _onResult?.call(normalizeSpokenNumbers(combined));
           }
           if (result.finalResult) {
             _commitSessionText();
@@ -258,7 +412,7 @@ class LiveSpeechService {
 
       final started = startWebSpeechRecognition(
         onResult: (text) {
-          onResult(text);
+          onResult(normalizeSpokenNumbers(text));
         },
         onStatus: (status) {
           if (status == 'notListening' || status == 'done') {
