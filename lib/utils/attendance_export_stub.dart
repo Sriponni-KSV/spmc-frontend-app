@@ -67,31 +67,37 @@ Future<void> printSalarySlipPdf({
   required String paymentStatus,
   required String payrollStatus,
   bool downloadOnly = false,
+  Uint8List? prebuiltPdfBytes,
 }) async {
   try {
-    final bytes = await buildSalarySlipPdfBytes(
-      hospitalName: hospitalName,
-      employeeName: employeeName,
-      employeeId: employeeId,
-      department: department,
-      designation: designation,
-      salaryMonth: salaryMonth,
-      presentDays: presentDays,
-      paidLeave: paidLeave,
-      unpaidLeave: unpaidLeave,
-      approvedOtHours: approvedOtHours,
-      monthlySalary: monthlySalary,
-      otAmount: otAmount,
-      employeePf: employeePf,
-      leaveDeduction: leaveDeduction,
-      netSalary: netSalary,
-      paymentDate: paymentDate,
-      paymentStatus: paymentStatus,
-      payrollStatus: payrollStatus,
-    );
+    final bytes = (prebuiltPdfBytes != null && prebuiltPdfBytes.isNotEmpty)
+        ? prebuiltPdfBytes
+        : await buildSalarySlipPdfBytes(
+            hospitalName: hospitalName,
+            employeeName: employeeName,
+            employeeId: employeeId,
+            department: department,
+            designation: designation,
+            salaryMonth: salaryMonth,
+            presentDays: presentDays,
+            paidLeave: paidLeave,
+            unpaidLeave: unpaidLeave,
+            approvedOtHours: approvedOtHours,
+            monthlySalary: monthlySalary,
+            otAmount: otAmount,
+            employeePf: employeePf,
+            leaveDeduction: leaveDeduction,
+            netSalary: netSalary,
+            paymentDate: paymentDate,
+            paymentStatus: paymentStatus,
+            payrollStatus: payrollStatus,
+          );
     final fileName = salarySlipFileName(employeeName, salaryMonth);
     if (downloadOnly) {
-      await Printing.sharePdf(bytes: bytes, filename: fileName);
+      final shared = await Printing.sharePdf(bytes: bytes, filename: fileName);
+      if (!shared) {
+        await Printing.layoutPdf(onLayout: (_) async => bytes, name: fileName);
+      }
     } else {
       await Printing.layoutPdf(onLayout: (_) async => bytes, name: fileName);
     }

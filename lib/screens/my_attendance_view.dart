@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../config/api_config.dart';
@@ -597,8 +598,16 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
     final hasCompletedToday = _todayRecords.any((r) =>
         r['shift_name'] == _selectedShift &&
         (r['out_time'] != null));
-    final isOnApprovedLeave = _approvedLeaveToday != null &&
-        _approvedLeaveToday!['admin_override_punch'] != true;
+    final bool isOnApprovedLeave = () {
+      final leave = _approvedLeaveToday;
+      if (leave == null) return false;
+      if (leave['status'] != null && leave['status'].toString().trim() != 'Approved') {
+        return false;
+      }
+      if (leave['admin_override_punch'] == true) return false;
+      final lt = (leave['leave_type'] ?? '').toString().toLowerCase();
+      return !RegExp(r'\b(half|partial)\b').hasMatch(lt);
+    }();
     final todayPrimary = _todayRecords.isNotEmpty ? _todayRecords.first : null;
     final activeOrToday = _openRecord ?? todayPrimary;
 
@@ -792,7 +801,9 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          onPressed: (_isActionLoading || !hasOpenPunch) ? null : _punchOut,
+                          onPressed: (_isActionLoading || !hasOpenPunch || isOnApprovedLeave)
+                              ? null
+                              : _punchOut,
                           icon: const Icon(Icons.logout_rounded, size: 18),
                           label: const Text('Punch OUT', style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
@@ -816,7 +827,7 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'You are on Approved Leave (${_approvedLeaveToday!['leave_type']}) today. Attendance punching is disabled unless authorised by Admin.',
+                            'You have approved leave for today (${_approvedLeaveToday!['leave_type']}). Punch In is not permitted.',
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
                           ),
                         ),
@@ -851,7 +862,11 @@ class _MyAttendanceViewState extends State<MyAttendanceView> {
                     ),
                     _statusTile(
                       'OUT Time',
-                      _formatTimeDisplay(activeOrToday?['out_time']?.toString()),
+                      (activeOrToday != null &&
+                              activeOrToday['in_time'] != null &&
+                              activeOrToday['out_time'] == null)
+                          ? 'OUT PENDING'
+                          : _formatTimeDisplay(activeOrToday?['out_time']?.toString()),
                       const Color(0xFFDC2626),
                     ),
                     _statusTile(
@@ -1304,7 +1319,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     if (rawTs != null && rawTs.isNotEmpty) {
       final parsed = DateTime.tryParse(rawTs);
       if (parsed != null) {
-        return DateFormat('hh:mm a').format(parsed);
+        return DateFormat('hh:mm a').format(parsed.toLocal());
       }
     }
     return '--';
@@ -1659,8 +1674,34 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
       final unpaidLeave = '${rec['unpaid_leave_days'] ?? 0} days';
       final otHours = fmtOtHrs(rec['approved_ot_minutes']);
 
-      void triggerPrintOrPdf({bool downloadOnly = false}) {
-        printSalarySlipPdf(
+      Future<void> triggerPrintOrPdf({bool downloadOnly = false}) async {
+        Uint8List? serverPdfBytes;
+        if (downloadOnly && rec['id'] != null) {
+          try {
+            final pdfRes = await ApiService.get('$_baseUrl/payroll/me/slips/${rec['id']}/pdf');
+            final contentType = (pdfRes.headers['content-type'] ?? '').toLowerCase();
+            if (pdfRes.statusCode == 200 &&
+                contentType.contains('application/pdf') &&
+                pdfRes.bodyBytes.isNotEmpty) {
+              serverPdfBytes = pdfRes.bodyBytes;
+            } else if (pdfRes.statusCode == 403) {
+              final errBody = ApiService.decodeJsonResponse(pdfRes);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(errBody['message']?.toString() ?? 'Unauthorized to download this salary slip.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+              return;
+            }
+          } catch (_) {
+            // Fall back to client-side PDF generation if backend PDF stream is unreachable or 404
+          }
+        }
+        if (!context.mounted) return;
+        await printSalarySlipPdf(
           context: context,
           hospitalName: hospitalName,
           employeeName: '${rec['employee_name'] ?? ''}',
@@ -1681,6 +1722,7 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
           paymentStatus: payStatus,
           payrollStatus: '${rec['status'] ?? 'Finalized'}',
           downloadOnly: downloadOnly,
+          prebuiltPdfBytes: serverPdfBytes,
         );
       }
 
@@ -1812,14 +1854,25 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
     );
   }
 
+  bool _isBlockingApprovedLeave(Map<String, dynamic>? leave) {
+    if (leave == null) return false;
+    if (leave['status'] != null &&
+        leave['status'].toString().trim() != 'Approved') {
+      return false;
+    }
+    if (leave['admin_override_punch'] == true) return false;
+    final lt = (leave['leave_type'] ?? '').toString().toLowerCase();
+    if (RegExp(r'\b(half|partial)\b').hasMatch(lt)) return false;
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasOpenPunch = _openRecord != null;
     final hasCompletedCurrentShift = _todayRecords.any((r) =>
         r['shift_name'] == _assignedShift &&
         (r['out_time'] != null));
-    final isOnApprovedLeave = _approvedLeaveToday != null &&
-        _approvedLeaveToday!['admin_override_punch'] != true;
+    final isOnApprovedLeave = _isBlockingApprovedLeave(_approvedLeaveToday);
     final blockedByWeeklyOff = _isDoctor && _isWeeklyOff;
 
     final canPunchIn = !_loading && !_busy && !blockedByWeeklyOff && _hasAssignedShift && !hasOpenPunch && !hasCompletedCurrentShift && !isOnApprovedLeave;
@@ -1954,6 +2007,24 @@ class _ProfilePunchActionsBarState extends State<ProfilePunchActionsBar> {
               ),
             ),
           ],
+          if (isOnApprovedLeave)
+            Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Text(
+                'You have approved leave for today. Punch In is not permitted.',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFFB45309),
+                ),
+              ),
+            ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(

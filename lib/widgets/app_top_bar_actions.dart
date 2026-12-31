@@ -21,6 +21,8 @@ class AppTopBarActions extends StatelessWidget {
   final bool showSettings;
   /// Whether to display the Language (Translate) quick-toggle pill.
   final bool showLanguageToggle;
+  /// Approved languages for the current portal module (e.g. `['en']` for Pharmacy).
+  final List<String> supportedLanguages;
 
   const AppTopBarActions({
     super.key,
@@ -28,6 +30,7 @@ class AppTopBarActions extends StatelessWidget {
     this.liveClockWidget,
     this.showSettings = true,
     this.showLanguageToggle = false,
+    this.supportedLanguages = const ['en'],
   });
 
   @override
@@ -38,7 +41,9 @@ class AppTopBarActions extends StatelessWidget {
         authRole == 'Pharmacy' ||
         authRole == 'Pharmacy Admin' ||
         authRole == 'Inventory Manager';
-    final bool effectiveShowSettings = showSettings && !isPharmacyOrInventory;
+    final List<String> effectiveLanguages =
+        isPharmacyOrInventory ? const ['en'] : supportedLanguages;
+    final bool effectiveShowSettings = showSettings;
     final isDark = AppTheme.isDark(context);
 
     final iconColor =
@@ -55,7 +60,7 @@ class AppTopBarActions extends StatelessWidget {
         // Tapping this pill immediately switches the entire UI between
         // English and Tamil. It is NOT a settings panel — it is a one-tap
         // language toggle, the same action as "Translate".
-        if (showLanguageToggle) ...[
+        if (showLanguageToggle && effectiveLanguages.contains('ta')) ...[
           Tooltip(
             message: languageProvider.isTamil
                 ? 'Switch to English'
@@ -123,7 +128,10 @@ class AppTopBarActions extends StatelessWidget {
               fallback: 'Settings',
             ),
             child: InkWell(
-              onTap: () => AppSettingsDialog.show(context),
+              onTap: () => AppSettingsDialog.show(
+                context,
+                supportedLanguages: effectiveLanguages,
+              ),
               borderRadius: BorderRadius.circular(20),
               child: Container(
                 height: 34,

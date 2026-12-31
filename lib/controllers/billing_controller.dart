@@ -47,6 +47,31 @@ class BillingController {
     }
   }
 
+  /// Update an existing billing service item
+  Future<Map<String, dynamic>> updateBillingService({
+    required int id,
+    required String name,
+    required String category,
+    required double price,
+    String? description,
+  }) async {
+    try {
+      final response = await ApiService.put('$baseUrl/billing/services/$id', {
+        'name': name,
+        'category': category,
+        'price': price,
+        'description': description ?? '',
+      });
+      final body = jsonDecode(response.body);
+      if (response.statusCode != 200 || body['success'] != true) {
+        throw Exception(body['message'] ?? 'Failed to update billing service');
+      }
+      return Map<String, dynamic>.from(body['data']);
+    } catch (e) {
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
+  }
+
   /// Fetch all invoices
   Future<List<Map<String, dynamic>>> fetchInvoices() async {
     try {
@@ -274,7 +299,10 @@ class BillingController {
     required String paymentMode,
     String? transactionReference,
     double? discount,
+    double? discountPercent,
     int? coinsToRedeem,
+    String? idempotencyKey,
+    bool? insuranceSettled,
   }) async {
     try {
       final response = await ApiService.post('$baseUrl/billing/payments', {
@@ -283,7 +311,10 @@ class BillingController {
         'payment_mode': paymentMode,
         'transaction_reference': transactionReference ?? '',
         if (discount != null) 'discount': discount,
+        if (discountPercent != null) 'discount_percent': discountPercent,
         if (coinsToRedeem != null && coinsToRedeem > 0) 'coins_to_redeem': coinsToRedeem,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty) 'idempotency_key': idempotencyKey,
+        if (paymentMode == 'Insurance') 'insurance_settled': insuranceSettled ?? false,
       });
       final body = jsonDecode(response.body);
       if (response.statusCode != 200) {

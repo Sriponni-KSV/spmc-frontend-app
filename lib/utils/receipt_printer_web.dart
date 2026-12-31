@@ -453,6 +453,27 @@ Future<void> printHospitalReceipt({
               <span>- ₹${discount.toStringAsFixed(2)}</span>
             </div>
             ''' : ''}
+            ${() {
+              final taxableAmt = double.tryParse((invoice['taxable_amount'] ?? '').toString()) ??
+                  (totalAmount - discount).clamp(0.0, double.infinity);
+              final gstRateVal = double.tryParse((invoice['gst_rate'] ?? 0).toString()) ?? 0.0;
+              final rawGstAmt = double.tryParse((invoice['gst_amount'] ?? 0).toString()) ?? 0.0;
+              final gstAmtVal = rawGstAmt > 0
+                  ? rawGstAmt
+                  : (gstRateVal > 0
+                      ? double.parse((taxableAmt * (gstRateVal / 100.0)).toStringAsFixed(2))
+                      : 0.0);
+              final igstAmtVal = double.tryParse((invoice['igst_amount'] ?? 0).toString()) ?? 0.0;
+              final bool isInterstate = invoice['is_interstate'] == true || igstAmtVal > 0;
+              final String taxRows = (gstAmtVal > 0 || gstRateVal > 0)
+                  ? (isInterstate
+                      ? '<div class="sum-row"><span style="color:#475569;">IGST (${gstRateVal.toStringAsFixed(1)}%):</span><span>₹${(igstAmtVal > 0 ? igstAmtVal : gstAmtVal).toStringAsFixed(2)}</span></div>'
+                      : '<div class="sum-row"><span style="color:#475569;">CGST (${(gstRateVal / 2).toStringAsFixed(1)}%):</span><span>₹${(gstAmtVal / 2).toStringAsFixed(2)}</span></div>'
+                        '<div class="sum-row"><span style="color:#475569;">SGST (${(gstRateVal / 2).toStringAsFixed(1)}%):</span><span>₹${(gstAmtVal / 2).toStringAsFixed(2)}</span></div>') +
+                    '<div class="sum-row" style="font-weight:600;"><span>Total GST (${gstRateVal.toStringAsFixed(1)}%):</span><span>₹${gstAmtVal.toStringAsFixed(2)}</span></div>'
+                  : '<div class="sum-row" style="color:#64748b;"><span>GST (Tax Exempt 0%):</span><span>₹0.00</span></div>';
+              return '<div class="sum-row"><span style="color:#475569;">Taxable Amount:</span><span>₹${taxableAmt.toStringAsFixed(2)}</span></div>$taxRows';
+            }()}
             <div class="sum-row sum-total">
               <span>Net Payable Amount:</span>
               <span>₹${netAmount.toStringAsFixed(2)}</span>

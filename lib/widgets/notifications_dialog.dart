@@ -643,9 +643,12 @@ class NotificationBellButton extends StatefulWidget {
 class _NotificationBellButtonState extends State<NotificationBellButton> {
   final NotificationController _controller = NotificationController();
   List<Map<String, dynamic>> _localNotifications = [];
+  static final Set<String> _shownPopupIds = {};
   final Set<String> _knownIds = {};
   bool _hasInitialLoad = false;
   Timer? _pollTimer;
+  OverlayEntry? _activePopupEntry;
+  Timer? _popupDismissTimer;
 
   @override
   void initState() {
@@ -653,94 +656,269 @@ class _NotificationBellButtonState extends State<NotificationBellButton> {
     if (widget.notifications == null) {
       _loadNotifications(isPoll: false);
       _pollTimer = Timer.periodic(
-        const Duration(seconds: 20),
+        const Duration(seconds: 8),
         (_) => _loadNotifications(isPoll: true),
       );
+    } else {
+      for (final n in widget.notifications!) {
+        final idStr = (n['id'] ?? '').toString();
+        if (idStr.isNotEmpty) _knownIds.add(idStr);
+      }
+      _hasInitialLoad = true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant NotificationBellButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.notifications != null) {
+      final newlyArrived = <Map<String, dynamic>>[];
+      for (final n in widget.notifications!) {
+        final idStr = (n['id'] ?? '').toString();
+        if (idStr.isEmpty) continue;
+        if (_hasInitialLoad &&
+            !_knownIds.contains(idStr) &&
+            !_shownPopupIds.contains(idStr) &&
+            n['is_read'] != true) {
+          newlyArrived.add(n);
+        }
+        _knownIds.add(idStr);
+      }
+      _hasInitialLoad = true;
+      if (newlyArrived.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showNotificationPopup(newlyArrived);
+        });
+      }
     }
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _dismissPopup();
     super.dispose();
   }
 
+  void _dismissPopup() {
+    _popupDismissTimer?.cancel();
+    _popupDismissTimer = null;
+    _activePopupEntry?.remove();
+    _activePopupEntry = null;
+  }
+
+  String _formatReceivedTime(Map<String, dynamic> n) {
+    final raw = (n['created_at'] ?? n['timestamp'] ?? '').toString().trim();
+    if (raw.isEmpty) return DateFormat('hh:mm a').format(DateTime.now());
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) return '';
+    return DateFormat('hh:mm a').format(dt.toLocal());
+  }
+
   Future<void> _loadNotifications({bool isPoll = false}) async {
-    final list = await _controller.fetchNotifications();
-    if (!mounted) return;
+    try {
+      final list = await _controller.fetchNotifications();
+      if (!mounted) return;
 
-    final List<Map<String, dynamic>> newlyArrived = [];
-    for (final n in list) {
-      final idStr = (n['id'] ?? '').toString();
-      if (idStr.isEmpty) continue;
-      if (_hasInitialLoad && isPoll && !_knownIds.contains(idStr) && n['is_read'] != true) {
-        newlyArrived.add(n);
+      final List<Map<String, dynamic>> newlyArrived = [];
+      for (final n in list) {
+        final idStr = (n['id'] ?? '').toString();
+        if (idStr.isEmpty) continue;
+        if (_hasInitialLoad &&
+            isPoll &&
+            !_knownIds.contains(idStr) &&
+            !_shownPopupIds.contains(idStr) &&
+            n['is_read'] != true) {
+          newlyArrived.add(n);
+        }
+        _knownIds.add(idStr);
       }
-      _knownIds.add(idStr);
+      _hasInitialLoad = true;
+
+      setState(() => _localNotifications = list);
+
+      if (newlyArrived.isNotEmpty && mounted) {
+        _showNotificationPopup(newlyArrived);
+      }
+    } catch (_) {
+      // Keep polling active across temporary network interruptions
     }
-    _hasInitialLoad = true;
+  }
 
-    setState(() => _localNotifications = list);
+  void _showNotificationPopup(List<Map<String, dynamic>> newlyArrived) {
+    if (!mounted || newlyArrived.isEmpty) return;
+    for (final n in newlyArrived) {
+      final idStr = (n['id'] ?? '').toString();
+      if (idStr.isNotEmpty) _shownPopupIds.add(idStr);
+    }
 
-    if (newlyArrived.isNotEmpty && mounted) {
-      final latest = newlyArrived.first;
-      final title = (latest['title'] ?? 'New Notification').toString();
-      final msg = (latest['message'] ?? latest['body'] ?? '').toString();
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFF0F172A),
-          duration: const Duration(seconds: 5),
-          content: Row(
-            children: [
-              const Icon(Icons.notifications_active, color: Color(0xFF38BDF8), size: 20),
-              const SizedBox(width: 10),
-              Expanded(
+    final latest = newlyArrived.first;
+    final title = (latest['title'] ?? 'New Notification').toString();
+    final msg = (latest['message'] ?? latest['body'] ?? '').toString();
+    final receivedTime = _formatReceivedTime(latest);
+    final extraCount = newlyArrived.length - 1;
+
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+
+    _dismissPopup();
+
+    _activePopupEntry = OverlayEntry(
+      builder: (overlayCtx) {
+        final isMobile = MediaQuery.sizeOf(overlayCtx).width < 600;
+        return Positioned(
+          top: isMobile ? 16 : 68,
+          right: isMobile ? 12 : 20,
+          left: isMobile ? 12 : null,
+          child: Material(
+            color: Colors.transparent,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isMobile ? double.infinity : 380),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF334155)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33000000),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.notifications_active,
+                          color: Color(0xFF38BDF8),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            extraCount > 0
+                                ? 'New Notification (+$extraCount more)'
+                                : 'New Notification',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF38BDF8),
+                            ),
+                          ),
+                        ),
+                        if (receivedTime.isNotEmpty)
+                          Text(
+                            receivedTime,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: _dismissPopup,
+                          borderRadius: BorderRadius.circular(6),
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.close,
+                              size: 16,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Text(
                       title,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                        color: Colors.white,
+                      ),
                     ),
-                    if (msg.isNotEmpty)
+                    if (msg.isNotEmpty) ...[
+                      const SizedBox(height: 4),
                       Text(
                         msg,
-                        style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFFE2E8F0),
+                          height: 1.35,
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: _dismissPopup,
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFF94A3B8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('Dismiss', style: TextStyle(fontSize: 12)),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: () {
+                            _dismissPopup();
+                            if (!mounted) return;
+                            final currentList = widget.notifications ?? _localNotifications;
+                            NotificationsDialog.show(
+                              context,
+                              subtitle: widget.subtitle,
+                              initialNotifications: currentList,
+                              onNotificationTap: widget.onNotificationTap,
+                              onNotificationsUpdated: (updated) {
+                                if (widget.onNotificationsUpdated != null) {
+                                  widget.onNotificationsUpdated!(updated);
+                                } else if (mounted) {
+                                  setState(() => _localNotifications = updated);
+                                }
+                              },
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0284C7),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                          ),
+                          child: const Text('View', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-          action: SnackBarAction(
-            label: 'View',
-            textColor: const Color(0xFF38BDF8),
-            onPressed: () {
-              if (!mounted) return;
-              NotificationsDialog.show(
-                context,
-                subtitle: widget.subtitle,
-                initialNotifications: _localNotifications,
-                onNotificationTap: widget.onNotificationTap,
-                onNotificationsUpdated: (updated) {
-                  if (widget.onNotificationsUpdated != null) {
-                    widget.onNotificationsUpdated!(updated);
-                  } else if (mounted) {
-                    setState(() => _localNotifications = updated);
-                  }
-                },
-              );
-            },
-          ),
-        ),
-      );
-    }
+        );
+      },
+    );
+
+    overlay.insert(_activePopupEntry!);
+    _popupDismissTimer = Timer(const Duration(seconds: 7), () {
+      if (mounted) {
+        _dismissPopup();
+      } else {
+        _activePopupEntry?.remove();
+        _activePopupEntry = null;
+      }
+    });
   }
 
   @override

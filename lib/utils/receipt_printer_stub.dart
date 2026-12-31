@@ -173,6 +173,33 @@ void printHospitalReceipt({
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
+                    pw.Text(
+                      'Taxable Amount: Rs. ${(double.tryParse((invoice['taxable_amount'] ?? '').toString()) ?? net).toStringAsFixed(2)}',
+                      style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+                    ),
+                    if ((double.tryParse((invoice['gst_amount'] ?? 0).toString()) ?? 0.0) > 0 ||
+                        (double.tryParse((invoice['gst_rate'] ?? 0).toString()) ?? 0.0) > 0) ...[
+                      if (invoice['is_interstate'] == true ||
+                          (double.tryParse((invoice['igst_amount'] ?? 0).toString()) ?? 0.0) > 0)
+                        pw.Text(
+                          'IGST (${(double.tryParse((invoice['gst_rate'] ?? 0).toString()) ?? 0.0).toStringAsFixed(1)}%): Rs. ${(double.tryParse((invoice['igst_amount'] ?? invoice['gst_amount'] ?? 0).toString()) ?? 0.0).toStringAsFixed(2)}',
+                          style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+                        )
+                      else ...[
+                        pw.Text(
+                          'CGST (${((double.tryParse((invoice['gst_rate'] ?? 0).toString()) ?? 0.0) / 2).toStringAsFixed(1)}%): Rs. ${((double.tryParse((invoice['gst_amount'] ?? 0).toString()) ?? 0.0) / 2).toStringAsFixed(2)}',
+                          style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+                        ),
+                        pw.Text(
+                          'SGST (${((double.tryParse((invoice['gst_rate'] ?? 0).toString()) ?? 0.0) / 2).toStringAsFixed(1)}%): Rs. ${((double.tryParse((invoice['gst_amount'] ?? 0).toString()) ?? 0.0) / 2).toStringAsFixed(2)}',
+                          style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+                        ),
+                      ],
+                    ] else
+                      pw.Text(
+                        'GST (Tax Exempt 0%): Rs. 0.00',
+                        style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+                      ),
                     pw.Text('Net Payable: Rs. ${net.toStringAsFixed(2)}', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
                     pw.Text('Amount Paid: Rs. ${paid.toStringAsFixed(2)}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.green800)),
                     pw.Text('Balance Due: Rs. ${due.toStringAsFixed(2)}', style: const pw.TextStyle(fontSize: 10, color: PdfColors.red800)),

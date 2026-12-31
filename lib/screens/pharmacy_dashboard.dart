@@ -687,6 +687,7 @@ class _PharmacyDashboardScreenState extends State<PharmacyDashboardScreen> {
         AppTopBarActions(
           showClock: !isMobile,
           liveClockWidget: const LiveClock(isDark: false),
+          supportedLanguages: const ['en'],
         ),
       ],
     );

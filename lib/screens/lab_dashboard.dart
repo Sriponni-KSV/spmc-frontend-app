@@ -105,6 +105,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
         }
         _isRestoringHistory = false;
         _selectedIndex = widget.initialIndex;
+        if (oldWidget.initialIndex == 2 || widget.initialIndex == 2) {
+          _searchController.clear();
+          _searchQuery = '';
+        }
       });
       if ([0, 1, 2, 6].contains(widget.initialIndex)) {
         _fetchRequests();
@@ -1657,7 +1661,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                               ),
                                             ),
                                           ),
-                                          _buildPriorityBadge(req['priority']),
+                                          _buildReportSeverityBadge(_calculateOverallReportSeverity(req)),
+                  _buildPriorityBadge(req['priority']),
                                           _buildOrderSourceBadge(req),
                                           if (req['queue_position'] != null &&
                                               req['status'] != 'Completed')
@@ -3122,7 +3127,8 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _buildPriorityBadge(req['priority']),
+                        _buildReportSeverityBadge(_calculateOverallReportSeverity(req)),
+                  _buildPriorityBadge(req['priority']),
                         _buildOrderSourceBadge(req),
                         _buildSampleStatusBadge(_effectiveSampleStage(req)),
                         buildDurationPill(),
@@ -3311,7 +3317,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
 
   Widget _buildCompletedRequestCard(Map<String, dynamic> req, bool isMobile) {
     final orderedDate = _formatDate(req['created_at']);
-    final processedDate = _formatDate(req['updated_at']);
+    final processedDate = _formatDate(
+      req['actual_completion_at'] ?? req['updated_at'],
+    );
 
     // Parse results
     List resultsList = [];
@@ -3373,6 +3381,47 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.person_outline_rounded,
+                      size: 16,
+                      color: AppTheme.textPrimaryColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: (req['patient_name'] ?? 'Unknown Patient')
+                                  .toString(),
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimaryColor,
+                              ),
+                            ),
+                            if ((req['patient_display_id'] ?? '')
+                                .toString()
+                                .trim()
+                                .isNotEmpty)
+                              TextSpan(
+                                text: ' (${req['patient_display_id']})',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 if (req['target_tat_minutes'] != null) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -3387,14 +3436,14 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
               ],
             ),
             subtitle: Padding(
-              padding: const EdgeInsets.only(top: 4.0),
+              padding: const EdgeInsets.only(top: 6.0),
               child: Wrap(
                 spacing: 10,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'Patient: ${req['patient_name']} (${req['patient_display_id']}) • Completed: $processedDate',
+                    'Completed: $processedDate',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppTheme.textSecondaryColor,
@@ -3409,6 +3458,7 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
+                  _buildReportSeverityBadge(_calculateOverallReportSeverity(req)),
                   _buildPriorityBadge(req['priority']),
                   _buildOrderSourceBadge(req),
                   if (req['completion_status'] != null)
@@ -3529,13 +3579,23 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              paramName,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.textPrimaryColor,
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    paramName,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.textPrimaryColor,
+                                    ),
+                                  ),
+                                ),
+                                if (_resolveParameterStatus(res).isNotEmpty)
+                                  _buildParameterStatusBadge(
+                                    _resolveParameterStatus(res),
+                                  ),
+                              ],
                             ),
                             const SizedBox(height: 6),
                             Container(
@@ -3583,10 +3643,11 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                   clipBehavior: Clip.antiAlias,
                   child: Table(
                     columnWidths: const {
-                      0: FlexColumnWidth(2.2),
-                      1: FlexColumnWidth(1.5),
-                      2: FlexColumnWidth(1.0),
-                      3: FlexColumnWidth(1.8),
+                      0: FlexColumnWidth(2.1),
+                      1: FlexColumnWidth(1.4),
+                      2: FlexColumnWidth(0.9),
+                      3: FlexColumnWidth(1.6),
+                      4: FlexColumnWidth(1.1),
                     },
                     children: [
                       TableRow(
@@ -3622,6 +3683,11 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                             context: context,
                             label: 'Reference Range',
                             icon: Icons.rule_outlined,
+                          ),
+                          AppTheme.tableRowHeaderCell(
+                            context: context,
+                            label: 'Status',
+                            icon: Icons.flag_outlined,
                           ),
                         ],
                       ),
@@ -3705,6 +3771,18 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textSecondaryColor,
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10.0,
+                                vertical: 8.0,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _buildParameterStatusBadge(
+                                  _resolveParameterStatus(res),
                                 ),
                               ),
                             ),
@@ -4706,6 +4784,258 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
     );
   }
 
+  String _resolveParameterStatus(Map<dynamic, dynamic> item) {
+    final valStr = (item['value'] ?? item['result'] ?? '').toString().trim();
+    final rangeStr = (item['reference_range'] ?? item['normal_range'] ?? '')
+        .toString()
+        .trim();
+    if (valStr.isNotEmpty) {
+      final bpMatch = RegExp(
+        r'^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*mmhg)?$',
+        caseSensitive: false,
+      ).firstMatch(valStr);
+      if (bpMatch != null) {
+        final sys = double.tryParse(bpMatch.group(1)!);
+        final dia = double.tryParse(bpMatch.group(2)!);
+        if (sys != null && dia != null) {
+          final twoBands = RegExp(
+            r'(\d+(?:\.\d+)?)\s*[-–to]+\s*(\d+(?:\.\d+)?)',
+            caseSensitive: false,
+          ).allMatches(rangeStr).toList();
+          if (twoBands.length >= 2) {
+            final sLow = double.tryParse(twoBands[0].group(1)!);
+            final sHigh = double.tryParse(twoBands[0].group(2)!);
+            final dLow = double.tryParse(twoBands[1].group(1)!);
+            final dHigh = double.tryParse(twoBands[1].group(2)!);
+            if (sLow != null && sHigh != null && dLow != null && dHigh != null) {
+              final sCritHigh = (sHigh + 40) > 180 ? (sHigh + 40) : 180.0;
+              final dCritHigh = (dHigh + 30) > 120 ? (dHigh + 30) : 120.0;
+              final sCritLow = (sLow * 0.7) < 70 ? (sLow * 0.7) : 70.0;
+              final dCritLow = (dLow * 0.65) < 40 ? (dLow * 0.65) : 40.0;
+              if (sys >= sCritHigh ||
+                  dia >= dCritHigh ||
+                  sys <= sCritLow ||
+                  dia <= dCritLow) {
+                return 'Critical';
+              }
+              if (sys > sHigh || dia > dHigh) return 'High';
+              if (sys < sLow || dia < dLow) return 'Low';
+              return 'Normal';
+            }
+          }
+          if (sys >= 180 || dia >= 120 || sys <= 70 || dia <= 40) {
+            return 'Critical';
+          }
+          if (sys > 129 || dia > 84) return 'High';
+          if (sys < 90 || dia < 60) return 'Low';
+          return 'Normal';
+        }
+      }
+    }
+    if (valStr.isNotEmpty && rangeStr.isNotEmpty) {
+      final valNum = double.tryParse(valStr);
+      if (valNum != null) {
+        final bandMatch = RegExp(
+          r'(-?\d+(?:\.\d+)?)\s*[-–to]+\s*(-?\d+(?:\.\d+)?)',
+          caseSensitive: false,
+        ).firstMatch(rangeStr);
+        if (bandMatch != null) {
+          final low = double.tryParse(bandMatch.group(1)!);
+          final high = double.tryParse(bandMatch.group(2)!);
+          if (low != null && high != null) {
+            final span = (high - low) > 0 ? (high - low) : 0.0;
+            final critMargin = span > 0 ? span * 0.5 : high.abs() * 0.25;
+            if (valNum <= low - critMargin || valNum >= high + critMargin) {
+              return 'Critical';
+            }
+            if (valNum < low) return 'Low';
+            if (valNum > high) return 'High';
+            return 'Normal';
+          }
+        }
+        final ltMatch = RegExp(
+          r'(?:^|[\s:])(?:(<=?)|up\s*to|below)\s*(-?\d+(?:\.\d+)?)',
+          caseSensitive: false,
+        ).firstMatch(rangeStr);
+        if (ltMatch != null) {
+          final op = ltMatch.group(1);
+          final inclusive = op == '<=' || op == null;
+          final max = double.tryParse(ltMatch.group(2)!);
+          if (max != null) {
+            if (max > 0 && valNum >= max * 1.5) return 'Critical';
+            if (inclusive ? valNum > max : valNum >= max) return 'High';
+            return 'Normal';
+          }
+        }
+        final gtMatch = RegExp(
+          r'(?:^|[\s:])(?:(>=?)|above)\s*(-?\d+(?:\.\d+)?)',
+          caseSensitive: false,
+        ).firstMatch(rangeStr);
+        if (gtMatch != null) {
+          final op = gtMatch.group(1);
+          final inclusive = op == '>=' || op == null;
+          final min = double.tryParse(gtMatch.group(2)!);
+          if (min != null) {
+            if (min > 0 && valNum <= min * 0.5) return 'Critical';
+            if (inclusive ? valNum < min : valNum <= min) return 'Low';
+            return 'Normal';
+          }
+        }
+      } else {
+        final vLower = valStr.toLowerCase();
+        final rLower = rangeStr.toLowerCase();
+        if (vLower.contains('critical') || vLower == 'panic') {
+          return 'Critical';
+        }
+        const normalQuals = {
+          'normal',
+          'negative',
+          'clear',
+          'pale yellow',
+          'non-reactive',
+          'absent',
+          'nil',
+          'within normal limits',
+          'wnl',
+          'no growth',
+          'sterile',
+        };
+        if (normalQuals.contains(rLower)) {
+          return vLower == rLower ? 'Normal' : 'Abnormal';
+        }
+      }
+    }
+    final explicit = (item['status'] ?? item['flag'] ?? item['severity'] ?? '')
+        .toString()
+        .trim();
+    if (explicit.isNotEmpty) {
+      final lower = explicit.toLowerCase();
+      if (lower.contains('critical') || lower == 'panic') return 'Critical';
+      if (lower == 'high') return 'High';
+      if (lower == 'low') return 'Low';
+      if (['abnormal', 'positive', 'reactive'].contains(lower)) {
+        return 'Abnormal';
+      }
+      if (lower == 'normal') return 'Normal';
+    }
+    return valStr.isNotEmpty ? 'Normal' : '';
+  }
+
+  Widget _buildParameterStatusBadge(String status) {
+    if (status.isEmpty) return const SizedBox.shrink();
+    Color color;
+    Color bgColor;
+    switch (status) {
+      case 'Critical':
+        color = Colors.red.shade900;
+        bgColor = Colors.red.shade50;
+        break;
+      case 'High':
+      case 'Low':
+      case 'Abnormal':
+        color = Colors.orange.shade900;
+        bgColor = Colors.orange.shade50;
+        break;
+      default:
+        color = Colors.green.shade900;
+        bgColor = Colors.green.shade50;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  List<Map<String, String>> _withCalculatedStatuses(
+    List<Map<String, String>> fields,
+  ) {
+    return fields.map((f) {
+      final status = _resolveParameterStatus(f);
+      return {
+        ...f,
+        if (status.isNotEmpty) 'status': status,
+      };
+    }).toList();
+  }
+
+  String _calculateOverallReportSeverity(Map<String, dynamic> req) {
+    List<dynamic> list = [];
+    final raw = req['result_details'];
+    if (raw is List) {
+      list = raw;
+    } else if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) list = decoded;
+      } catch (_) {}
+    }
+    if (list.isEmpty) {
+      final stored = (req['report_severity'] ?? '').toString().trim();
+      if (stored == 'Critical' || stored == 'Abnormal' || stored == 'Normal') {
+        return stored;
+      }
+      return 'Normal';
+    }
+
+    bool hasAbnormal = false;
+    for (final item in list) {
+      if (item is! Map) continue;
+      final status = _resolveParameterStatus(item);
+      if (status == 'Critical') return 'Critical';
+      if (status == 'High' || status == 'Low' || status == 'Abnormal') {
+        hasAbnormal = true;
+      }
+    }
+    return hasAbnormal ? 'Abnormal' : 'Normal';
+  }
+
+  Widget _buildReportSeverityBadge(String severity) {
+    Color color;
+    Color bgColor;
+    switch (severity) {
+      case 'Critical':
+        color = Colors.red.shade900;
+        bgColor = Colors.red.shade50;
+        break;
+      case 'Abnormal':
+        color = Colors.orange.shade900;
+        bgColor = Colors.orange.shade50;
+        break;
+      default:
+        color = Colors.green.shade900;
+        bgColor = Colors.green.shade50;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        'Severity: $severity',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
+      ),
+    );
+  }
+
   Widget _buildPriorityBadge(String? priority) {
     final cleanPriority = priority ?? 'Normal';
     Color color;
@@ -5006,6 +5336,120 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
             'reference_range': 'Negative',
           },
         ]);
+      } else if (testName.toString().toLowerCase().contains('metabolic') ||
+          testName.toString().toLowerCase().contains('bmp')) {
+        initialFields.addAll([
+          {
+            'parameter': 'Glucose (Fasting)',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '70 - 100',
+          },
+          {
+            'parameter': 'Blood Urea Nitrogen (BUN)',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '7 - 20',
+          },
+          {
+            'parameter': 'Serum Creatinine',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '0.7 - 1.3',
+          },
+          {
+            'parameter': 'Sodium (Na+)',
+            'value': '',
+            'unit': 'mEq/L',
+            'reference_range': '135 - 145',
+          },
+          {
+            'parameter': 'Potassium (K+)',
+            'value': '',
+            'unit': 'mEq/L',
+            'reference_range': '3.5 - 5.0',
+          },
+          {
+            'parameter': 'Calcium',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '8.5 - 10.2',
+          },
+        ]);
+      } else if (testName.toString().toLowerCase().contains('sugar') ||
+          testName.toString().toLowerCase().contains('glucose') ||
+          testName.toString().toLowerCase().contains('fbs') ||
+          testName.toString().toLowerCase().contains('rbs') ||
+          testName.toString().toLowerCase().contains('ppbs')) {
+        initialFields.addAll([
+          {
+            'parameter': 'Blood Glucose',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '70 - 110',
+          },
+        ]);
+      } else if (testName.toString().toLowerCase().contains('liver') ||
+          testName.toString().toLowerCase().contains('lft')) {
+        initialFields.addAll([
+          {
+            'parameter': 'Total Bilirubin',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '0.1 - 1.2',
+          },
+          {
+            'parameter': 'SGOT (AST)',
+            'value': '',
+            'unit': 'U/L',
+            'reference_range': '10 - 40',
+          },
+          {
+            'parameter': 'SGPT (ALT)',
+            'value': '',
+            'unit': 'U/L',
+            'reference_range': '7 - 56',
+          },
+          {
+            'parameter': 'Alkaline Phosphatase (ALP)',
+            'value': '',
+            'unit': 'U/L',
+            'reference_range': '44 - 147',
+          },
+        ]);
+      } else if (testName.toString().toLowerCase().contains('renal') ||
+          testName.toString().toLowerCase().contains('kidney') ||
+          testName.toString().toLowerCase().contains('rft') ||
+          testName.toString().toLowerCase().contains('kft')) {
+        initialFields.addAll([
+          {
+            'parameter': 'Blood Urea',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '15 - 40',
+          },
+          {
+            'parameter': 'Serum Creatinine',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '0.7 - 1.3',
+          },
+          {
+            'parameter': 'Uric Acid',
+            'value': '',
+            'unit': 'mg/dL',
+            'reference_range': '3.5 - 7.2',
+          },
+        ]);
+      } else if (testName.toString().toLowerCase().contains('culture')) {
+        initialFields.addAll([
+          {
+            'parameter': 'Organism Isolated',
+            'value': '',
+            'unit': 'CFU/mL',
+            'reference_range': 'Negative',
+          },
+        ]);
       } else if (testName.toString().toLowerCase().contains('x-ray') ||
           testName.toString().toLowerCase().contains('xray') ||
           testName.toString().toLowerCase().contains('ultrasound') ||
@@ -5028,12 +5472,14 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
           },
         ]);
       } else {
-        // Default dynamic single field
+        // Default dynamic single field (leave reference_range blank so status labels are not pre-filled)
         initialFields.add({
-          'parameter': 'Observation',
+          'parameter': testName.toString().trim().isNotEmpty
+              ? testName.toString().trim()
+              : 'Parameter',
           'value': '',
           'unit': '',
-          'reference_range': 'Normal',
+          'reference_range': '',
         });
       }
     }
@@ -5152,13 +5598,31 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text(
-                                'TEST VALUES',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.primaryColor,
-                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    'TEST VALUES',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                  if (initialFields.any(
+                                    (f) => (f['value'] ?? '')
+                                        .toString()
+                                        .trim()
+                                        .isNotEmpty,
+                                  )) ...[
+                                    const SizedBox(width: 8),
+                                    _buildReportSeverityBadge(
+                                      _calculateOverallReportSeverity({
+                                        'result_details': initialFields,
+                                      }),
+                                    ),
+                                  ],
+                                ],
                               ),
                               if (isMachineFetching)
                                 Row(
@@ -5313,8 +5777,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                                 'obs_m_${fIdx}_$machineFetchCount',
                                               ),
                                               initialValue: field['value'],
-                                              onChanged: (v) =>
-                                                  field['value'] = v,
+                                              onChanged: (v) {
+                                                field['value'] = v;
+                                                setDialogState(() {});
+                                              },
                                               maxLength: _getMaxLength(
                                                 field['parameter'] ?? '',
                                               ),
@@ -5402,8 +5868,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                       const SizedBox(height: 8),
                                       TextFormField(
                                         initialValue: field['reference_range'],
-                                        onChanged: (v) =>
-                                            field['reference_range'] = v,
+                                        onChanged: (v) {
+                                          field['reference_range'] = v;
+                                          setDialogState(() {});
+                                        },
                                         maxLength: 50,
                                         autovalidateMode:
                                             AutovalidateMode.onUserInteraction,
@@ -5421,6 +5889,26 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           counterText: '',
                                         ),
                                       ),
+                                      if (_resolveParameterStatus(
+                                        field,
+                                      ).isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            const Text(
+                                              'Status: ',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color:
+                                                    AppTheme.textSecondaryColor,
+                                              ),
+                                            ),
+                                            _buildParameterStatusBadge(
+                                              _resolveParameterStatus(field),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 );
@@ -5472,7 +5960,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                           'obs_d_${fIdx}_$machineFetchCount',
                                         ),
                                         initialValue: field['value'],
-                                        onChanged: (v) => field['value'] = v,
+                                        onChanged: (v) {
+                                          field['value'] = v;
+                                          setDialogState(() {});
+                                        },
                                         maxLength: _getMaxLength(
                                           field['parameter'] ?? '',
                                         ),
@@ -5555,8 +6046,10 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                       flex: 2,
                                       child: TextFormField(
                                         initialValue: field['reference_range'],
-                                        onChanged: (v) =>
-                                            field['reference_range'] = v,
+                                        onChanged: (v) {
+                                          field['reference_range'] = v;
+                                          setDialogState(() {});
+                                        },
                                         maxLength: 50,
                                         autovalidateMode:
                                             AutovalidateMode.onUserInteraction,
@@ -5575,6 +6068,14 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                                         ),
                                       ),
                                     ),
+                                    if (_resolveParameterStatus(
+                                      field,
+                                    ).isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      _buildParameterStatusBadge(
+                                        _resolveParameterStatus(field),
+                                      ),
+                                    ],
                                     IconButton(
                                       icon: const Icon(
                                         Icons.delete_outline,
@@ -6130,7 +6631,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               await _labController.updateLabRequest(
                                 id: req['id'],
                                 status: 'Pending Verification',
-                                resultDetails: initialFields,
+                                resultDetails: _withCalculatedStatuses(
+                                  initialFields,
+                                ),
                                 remarks: remarksController.text.trim(),
                                 attachmentUrl: finalAttachmentUrl,
                                 processedBy: user?.id,
@@ -6208,7 +6711,9 @@ class _LabDashboardScreenState extends State<LabDashboardScreen> {
                               await _labController.updateLabRequest(
                                 id: req['id'],
                                 status: 'Completed',
-                                resultDetails: initialFields,
+                                resultDetails: _withCalculatedStatuses(
+                                  initialFields,
+                                ),
                                 remarks: remarksController.text.trim(),
                                 attachmentUrl: finalAttachmentUrl,
                                 processedBy: user?.id,

@@ -742,11 +742,19 @@ class _AppointmentsViewState extends State<AppointmentsView> {
                         ),
                         TextButton.icon(
                           onPressed: () async {
+                            final now = DateTime.now();
+                            final today = DateTime(now.year, now.month, now.day);
+                            final lastDate = today.add(const Duration(days: 60));
+                            final safeInitial = pickedDate.isBefore(today)
+                                ? today
+                                : (pickedDate.isAfter(lastDate)
+                                    ? lastDate
+                                    : pickedDate);
                             final d = await showDatePicker(
                               context: ctx,
-                              initialDate: pickedDate,
-                              firstDate: DateTime.now(),
-                              lastDate: DateTime.now().add(const Duration(days: 60)),
+                              initialDate: safeInitial,
+                              firstDate: today,
+                              lastDate: lastDate,
                             );
                             if (d != null) {
                               setDlgState(() => pickedDate = d);

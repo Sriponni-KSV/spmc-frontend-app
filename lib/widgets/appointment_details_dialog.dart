@@ -1680,11 +1680,19 @@ class _AppointmentDetailsDialogState extends State<AppointmentDetailsDialog> {
                   onPressed: _checkingAvailability
                       ? null
                       : () async {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          final lastDate = today.add(const Duration(days: 60));
+                          final safeInitial = _suggestDate.isBefore(today)
+                              ? today
+                              : (_suggestDate.isAfter(lastDate)
+                                  ? lastDate
+                                  : _suggestDate);
                           final d = await showDatePicker(
                             context: context,
-                            initialDate: _suggestDate,
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(const Duration(days: 60)),
+                            initialDate: safeInitial,
+                            firstDate: today,
+                            lastDate: lastDate,
                           );
                           if (d != null) {
                             setState(() => _suggestDate = d);

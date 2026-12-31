@@ -1,6 +1,7 @@
 // ignore: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:html' as html;
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'salary_slip_pdf.dart';
 
@@ -123,29 +124,35 @@ Future<void> printSalarySlipPdf({
   required String paymentStatus,
   required String payrollStatus,
   bool downloadOnly = false,
+  Uint8List? prebuiltPdfBytes,
 }) async {
   if (downloadOnly) {
     try {
-      final bytes = await buildSalarySlipPdfBytes(
-        hospitalName: hospitalName,
-        employeeName: employeeName,
-        employeeId: employeeId,
-        department: department,
-        designation: designation,
-        salaryMonth: salaryMonth,
-        presentDays: presentDays,
-        paidLeave: paidLeave,
-        unpaidLeave: unpaidLeave,
-        approvedOtHours: approvedOtHours,
-        monthlySalary: monthlySalary,
-        otAmount: otAmount,
-        employeePf: employeePf,
-        leaveDeduction: leaveDeduction,
-        netSalary: netSalary,
-        paymentDate: paymentDate,
-        paymentStatus: paymentStatus,
-        payrollStatus: payrollStatus,
-      );
+      final bytes = (prebuiltPdfBytes != null && prebuiltPdfBytes.isNotEmpty)
+          ? prebuiltPdfBytes
+          : await buildSalarySlipPdfBytes(
+              hospitalName: hospitalName,
+              employeeName: employeeName,
+              employeeId: employeeId,
+              department: department,
+              designation: designation,
+              salaryMonth: salaryMonth,
+              presentDays: presentDays,
+              paidLeave: paidLeave,
+              unpaidLeave: unpaidLeave,
+              approvedOtHours: approvedOtHours,
+              monthlySalary: monthlySalary,
+              otAmount: otAmount,
+              employeePf: employeePf,
+              leaveDeduction: leaveDeduction,
+              netSalary: netSalary,
+              paymentDate: paymentDate,
+              paymentStatus: paymentStatus,
+              payrollStatus: payrollStatus,
+            );
+      if (bytes.isEmpty) {
+        throw Exception('Generated salary slip PDF is empty.');
+      }
       final fileName = salarySlipFileName(employeeName, salaryMonth);
       final blob = html.Blob([bytes], 'application/pdf');
       final url = html.Url.createObjectUrlFromBlob(blob);
@@ -154,8 +161,18 @@ Future<void> printSalarySlipPdf({
         ..style.display = 'none';
       html.document.body?.append(anchor);
       anchor.click();
-      anchor.remove();
-      html.Url.revokeObjectUrl(url);
+      Future.delayed(const Duration(seconds: 3), () {
+        anchor.remove();
+        html.Url.revokeObjectUrl(url);
+      });
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Downloading $fileName'),
+            backgroundColor: const Color(0xFF16A34A),
+          ),
+        );
+      }
       return;
     } catch (e) {
       if (context.mounted) {
