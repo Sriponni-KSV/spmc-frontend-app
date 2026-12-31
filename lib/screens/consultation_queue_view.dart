@@ -817,6 +817,16 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                   ],
                 ),
               ),
+              if (role != 'Doctor' && !isAdmin)
+                ElevatedButton.icon(
+                  onPressed: _showCheckInDialog,
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                  label: const Text('Check In'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
             ],
           ),
         ),
