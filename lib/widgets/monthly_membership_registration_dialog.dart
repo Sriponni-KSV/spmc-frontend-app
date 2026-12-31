@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../controllers/loyalty_coins_controller.dart';
 
@@ -38,6 +39,7 @@ class _MonthlyMembershipRegistrationDialogState
   Map<String, dynamic>? _membership;
   Map<String, dynamic>? _completedMembership;
   String? _error;
+  String? _mobileError;
   bool _isLookingUp = false;
   bool _isSubmitting = false;
   bool _optedIn = false;
@@ -75,15 +77,39 @@ class _MonthlyMembershipRegistrationDialogState
     super.dispose();
   }
 
+  String? _validateMobile(String value, {bool required = true}) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return required ? 'Enter a 10-digit mobile number.' : null;
+    }
+    if (!RegExp(r'^\d+$').hasMatch(trimmed)) {
+      return 'Mobile number must contain digits only.';
+    }
+    if (trimmed.length != 10) {
+      return 'Mobile number must be exactly 10 digits.';
+    }
+    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(trimmed)) {
+      return 'Enter a valid 10-digit mobile number starting with 6-9.';
+    }
+    return null;
+  }
+
   Future<void> _lookupPatient() async {
     final mobile = _patientMobileController.text.trim();
-    if (mobile.replaceAll(RegExp(r'\D'), '').length < 10) {
-      setState(() => _error = 'Enter a valid existing Patient mobile number.');
+    final validationError = _validateMobile(mobile);
+    if (validationError != null) {
+      setState(() {
+        _mobileError = validationError;
+        _error = null;
+        _patient = null;
+        _membership = null;
+      });
       return;
     }
 
     setState(() {
       _isLookingUp = true;
+      _mobileError = null;
       _error = null;
       _patient = null;
       _membership = null;
@@ -264,36 +290,88 @@ class _MonthlyMembershipRegistrationDialogState
         if (!widget.hideMobileLookup) ...[
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: TextField(
                   controller: _patientMobileController,
                   enabled: !_isLookingUp && !_isSubmitting,
-                  decoration: const InputDecoration(
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                  onChanged: (value) {
+                    final nextErr = value.trim().isEmpty
+                        ? null
+                        : _validateMobile(value, required: false);
+                    if (nextErr != _mobileError) {
+                      setState(() => _mobileError = nextErr);
+                    }
+                  },
+                  decoration: InputDecoration(
                     labelText: 'Existing Patient mobile number',
-                    hintText: 'Enter the mobile number on the patient record',
-                    border: OutlineInputBorder(),
+                    hintText: 'Enter 10-digit mobile number',
+                    border: const OutlineInputBorder(),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(
+                        color: _mobileError != null
+                            ? Colors.red.shade700
+                            : Colors.grey.shade500,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(
+                        color: _mobileError != null
+                            ? Colors.red.shade700
+                            : Theme.of(context).colorScheme.primary,
+                        width: 1.5,
+                      ),
+                    ),
                     isDense: true,
                   ),
                   onSubmitted: (_) => _lookupPatient(),
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filled(
-                onPressed: _isLookingUp || _isSubmitting
-                    ? null
-                    : _lookupPatient,
-                tooltip: 'Search patient',
-                icon: _isLookingUp
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.search),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: IconButton.filled(
+                  onPressed: _isLookingUp || _isSubmitting
+                      ? null
+                      : _lookupPatient,
+                  tooltip: 'Search patient',
+                  icon: _isLookingUp
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.search),
+                ),
               ),
             ],
           ),
+          if (_mobileError != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.error_outline, size: 15, color: Colors.red.shade700),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    _mobileError!,
+                    style: TextStyle(
+                      color: Colors.red.shade700,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ] else if (_isLookingUp && _patient == null) ...[
           const SizedBox(height: 12),
           const LinearProgressIndicator(),

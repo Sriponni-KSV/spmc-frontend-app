@@ -6641,157 +6641,407 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab> {
         ? widget.patientDisplayId
         : 'PAT-${widget.patientId}';
 
+    final txnSummary =
+        (_hospitalRedemptionInfo['transaction_summary'] as Map?) ?? {};
+    final reversedCoins =
+        int.tryParse((txnSummary['reversed'] ?? 0).toString()) ?? 0;
+    final expiredCoins =
+        int.tryParse((txnSummary['expired'] ?? 0).toString()) ?? 0;
+    final earnedInt = int.tryParse(totalEarned.toString()) ?? 0;
+    final redeemedInt = int.tryParse(totalRedeemed.toString()) ?? 0;
+    final coinsInt = int.tryParse(coins.toString()) ?? 0;
+    final promoTitle = (_hospitalRedemptionInfo['promo_offer_title'] ?? '')
+        .toString()
+        .trim();
+    final discountHistory =
+        (_hospitalRedemptionInfo['membership_discount_history'] as List?) ?? [];
+    final redemptionHistory =
+        (_hospitalRedemptionInfo['redemption_history'] as List?) ?? [];
+    final ledgerTxns =
+        (_hospitalRedemptionInfo['transactions'] as List?) ?? [];
+
+    Widget buildStatTile({
+      required String label,
+      required String value,
+      required IconData icon,
+      required Color color,
+      required double width,
+    }) {
+      return SizedBox(
+        width: width,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: Color(0xFF64748B),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: const TextStyle(
+                        color: Color(0xFF0F172A),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget buildSectionHeader({
+      required String title,
+      required IconData icon,
+      required Color color,
+      int? count,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, size: 16, color: color),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+            ),
+            if (count != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildSectionCard(List<Widget> children) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            for (int i = 0; i < children.length; i++) ...[
+              children[i],
+              if (i != children.length - 1)
+                const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFF1F5F9)),
+            ],
+          ],
+        ),
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView(
         padding: EdgeInsets.all(widget.isMobile ? 16 : 24),
         children: [
+          // Hero Wallet Card
           Container(
-                      padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF0A4D68),
+                  Color(0xFF086E8C),
+                  Color(0xFF0F766E),
+                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0A4D68).withValues(alpha: 0.25),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -35,
+                    top: -35,
+                    child: Container(
+                      width: 140,
+                      height: 140,
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF0A4D68), Color(0xFF065A82)],
-                        ),
-                        borderRadius: BorderRadius.circular(16),
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.07),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: double.infinity,
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              runSpacing: 8,
+                    ),
+                  ),
+                  Positioned(
+                    left: -25,
+                    bottom: -45,
+                    child: Container(
+                      width: 130,
+                      height: 130,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.05),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.all(widget.isMobile ? 18 : 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            const Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text(
-                                  'PATIENT REWARDS WALLET',
+                                Icon(
+                                  Icons.account_balance_wallet_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'MY REWARDS WALLET',
                                   style: TextStyle(
                                     color: Colors.white70,
                                     fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.8,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.0,
                                   ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (hasActiveMembership)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 9,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.14,
-                                          ),
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                        ),
-                                        child: const Text(
-                                          'Active',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color.fromARGB(
-                                              255,
-                                              251,
-                                              251,
-                                              251,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      InkWell(
-                                        onTap: _activateMembershipAsPatient,
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 9,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(14),
-                                          ),
-                                          child: const Text(
-                                            'Register',
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: Color(0xFF0A4D68),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(width: 6),
-                                    const Icon(
-                                      Icons.account_balance_wallet_outlined,
-                                      color: Colors.white70,
-                                      size: 20,
-                                    ),
-                                  ],
                                 ),
                               ],
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            '${numFmt.format(int.tryParse(coins.toString()) ?? 0)} Coins',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
+                            if (hasActiveMembership)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF22C55E).withValues(alpha: 0.22),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: const Color(0xFF86EFAC).withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.verified_rounded,
+                                      size: 13,
+                                      color: Color(0xFFDCFCE7),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Active Member',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              InkWell(
+                                onTap: _activateMembershipAsPatient,
+                                borderRadius: BorderRadius.circular(20),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.card_membership_rounded,
+                                        size: 14,
+                                        color: Color(0xFF0A4D68),
+                                      ),
+                                      SizedBox(width: 5),
+                                      Text(
+                                        'Register Membership',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF0A4D68),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            Text(
+                              '${numFmt.format(coinsInt)} Coins',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: widget.isMobile ? 28 : 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${currencyFmt.format(rupeeVal)}  •  $coinsPerRupee Coins = ₹1',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '${currencyFmt.format(rupeeVal)}  •  $coinsPerRupee Coins = ₹1',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
                           ),
-                          const Divider(color: Colors.white24, height: 28),
-                          Row(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Patient',
-                                    style: TextStyle(
-                                      color: Colors.white60,
-                                      fontSize: 11.5,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'ACCOUNT HOLDER',
+                                      style: TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.6,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    patientName,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.bold,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      patientName,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 12),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   const Text(
-                                    'Patient ID',
+                                    'PATIENT ID',
                                     style: TextStyle(
                                       color: Colors.white60,
-                                      fontSize: 11.5,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.6,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
@@ -6799,436 +7049,377 @@ class _PatientMyWalletTabState extends State<_PatientMyWalletTab> {
                                     patientDisplayId,
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ],
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Earned',
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  numFmt.format(
-                                    int.tryParse(totalEarned.toString()) ?? 0,
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Redeemed',
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  numFmt.format(
-                                    int.tryParse(totalRedeemed.toString()) ?? 0,
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Reserved',
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  numFmt.format(reservedCoins),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Reversed',
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  numFmt.format(
-                                    int.tryParse(
-                                          ((_hospitalRedemptionInfo['transaction_summary']
-                                                      as Map?)?['reversed'] ??
-                                                  0)
-                                              .toString(),
-                                        ) ??
-                                        0,
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Expired',
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  numFmt.format(
-                                    int.tryParse(
-                                          ((_hospitalRedemptionInfo['transaction_summary']
-                                                      as Map?)?['expired'] ??
-                                                  0)
-                                              .toString(),
-                                        ) ??
-                                        0,
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    if ((_hospitalRedemptionInfo['promo_offer_title'] ?? '')
-                        .toString()
-                        .trim()
-                        .isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.shade50,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.amber.shade300),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.local_offer_outlined,
-                              color: Colors.amber.shade800,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Summary KPI Tiles
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const spacing = 10.0;
+              final maxW = constraints.maxWidth;
+              final int cols = maxW >= 820 ? 5 : (maxW >= 520 ? 3 : 2);
+              final tileW = (maxW - spacing * (cols - 1)) / cols;
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  buildStatTile(
+                    label: 'Earned',
+                    value: numFmt.format(earnedInt),
+                    icon: Icons.trending_up_rounded,
+                    color: const Color(0xFF16A34A),
+                    width: tileW,
+                  ),
+                  buildStatTile(
+                    label: 'Redeemed',
+                    value: numFmt.format(redeemedInt),
+                    icon: Icons.redeem_rounded,
+                    color: const Color(0xFFEA580C),
+                    width: tileW,
+                  ),
+                  buildStatTile(
+                    label: 'Reserved',
+                    value: numFmt.format(reservedCoins),
+                    icon: Icons.lock_clock_rounded,
+                    color: const Color(0xFF6366F1),
+                    width: tileW,
+                  ),
+                  buildStatTile(
+                    label: 'Reversed',
+                    value: numFmt.format(reversedCoins),
+                    icon: Icons.undo_rounded,
+                    color: const Color(0xFF0284C7),
+                    width: tileW,
+                  ),
+                  buildStatTile(
+                    label: 'Expired',
+                    value: numFmt.format(expiredCoins),
+                    icon: Icons.timer_off_rounded,
+                    color: const Color(0xFFDC2626),
+                    width: tileW,
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+
+          // Promo Offer Banner
+          if (promoTitle.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.amber.shade50, Colors.orange.shade50],
+                ),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.amber.shade300),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade100,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      Icons.local_offer_rounded,
+                      color: Colors.amber.shade900,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      promoTitle,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: Colors.amber.shade900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Membership Discount History
+          if (discountHistory.isNotEmpty) ...[
+            buildSectionHeader(
+              title: 'Membership Discount History',
+              icon: Icons.card_membership_rounded,
+              color: const Color(0xFF0F766E),
+              count: discountHistory.length,
+            ),
+            buildSectionCard(
+              discountHistory.map((md) {
+                final isRev =
+                    (md['status'] ?? '').toString().toUpperCase() == 'REVERSED';
+                final col = isRev ? Colors.grey : const Color(0xFF0F766E);
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: col.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.card_membership_rounded, color: col, size: 18),
+                  ),
+                  title: Text(
+                    '${md['department']} • ${md['invoice_number'] ?? 'Bill #${md['invoice_id']}'}',
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                  ),
+                  subtitle: Text(
+                    'Original: ₹${md['original_amount']} • ${md['discount_pct']}% off • ${md['status']}',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  trailing: Text(
+                    '-₹${md['discount_amount']}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: col,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+          ],
+
+          // Reward Redemption History
+          if (redemptionHistory.isNotEmpty) ...[
+            buildSectionHeader(
+              title: 'Reward Redemption History',
+              icon: Icons.redeem_rounded,
+              color: const Color(0xFFEA580C),
+              count: redemptionHistory.length,
+            ),
+            buildSectionCard(
+              redemptionHistory.map((rh) {
+                final isRev =
+                    (rh['status'] ?? '').toString().toUpperCase() == 'REVERSED';
+                final col = isRev ? const Color(0xFF0284C7) : const Color(0xFFEA580C);
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: col.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      isRev ? Icons.undo_rounded : Icons.redeem_rounded,
+                      color: col,
+                      size: 18,
+                    ),
+                  ),
+                  title: Text(
+                    '${rh['department'] ?? 'Pharmacy'} • ${rh['invoice_number'] ?? 'Bill #${rh['pharmacy_bill_id'] ?? '—'}'}',
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                  ),
+                  subtitle: Text(
+                    '${rh['service_name'] ?? 'Hospital Service'} • ${rh['status'] ?? 'COMPLETED'}',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  trailing: Text(
+                    '${isRev ? '+' : '-'}${rh['coins_redeemed']} Coins\n(₹${rh['discount_rupees']})',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: col,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+          ],
+
+          // Reward Coin Ledger
+          if (ledgerTxns.isNotEmpty) ...[
+            buildSectionHeader(
+              title: 'Reward Coin Ledger',
+              icon: Icons.receipt_long_rounded,
+              color: const Color(0xFF0A4D68),
+              count: ledgerTxns.length,
+            ),
+            buildSectionCard(
+              ledgerTxns.take(20).map((tx) {
+                final tType =
+                    (tx['transaction_type'] ?? '').toString().toUpperCase();
+                final color = tType == 'EARNED'
+                    ? const Color(0xFF16A34A)
+                    : (tType == 'REDEEMED'
+                        ? const Color(0xFFEA580C)
+                        : (tType == 'REVERSED'
+                            ? const Color(0xFF0284C7)
+                            : const Color(0xFFDC2626)));
+                final sign =
+                    (tType == 'EARNED' || tType == 'REVERSED') ? '+' : '-';
+                final dt = DateTime.tryParse(
+                  (tx['created_at'] ?? '').toString(),
+                )?.toLocal();
+                final dtStr = dt != null
+                    ? DateFormat('dd MMM yyyy, hh:mm a').format(dt)
+                    : '';
+                final billNo = (tx['bill_number'] ?? '').toString();
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      tType == 'EARNED'
+                          ? Icons.add_circle_outline_rounded
+                          : (tType == 'REDEEMED'
+                              ? Icons.remove_circle_outline_rounded
+                              : (tType == 'REVERSED'
+                                  ? Icons.undo_rounded
+                                  : Icons.timer_off_outlined)),
+                      color: color,
+                      size: 18,
+                    ),
+                  ),
+                  title: Text(
+                    '$tType • ${tx['department'] ?? 'Pharmacy'}${billNo.isNotEmpty ? ' • $billNo' : ''}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: color,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${tx['notes'] ?? ''}${dtStr.isNotEmpty ? '\n$dtStr' : ''}',
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                  ),
+                  trailing: Text(
+                    '$sign${tx['coins']} Coins\n(₹${tx['rupee_value'] ?? 0})',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                      color: color,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+          ],
+
+          // Free Doctor Consultation Booking & Redemptions
+          Builder(
+            builder: (_) {
+              final mem =
+                  _membershipSummary['membership'] as Map<String, dynamic>?;
+              final consultRedemptions =
+                  (_membershipSummary['consultation_redemptions'] as List?) ??
+                  [];
+              final isActive =
+                  (mem?['live_status'] ?? 'Expired') == 'Active';
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isActive) ...[
+                    _buildRewardConsultationBookingCard(coins, rupeeVal),
+                    const SizedBox(height: 18),
+                  ],
+                  if (consultRedemptions.isNotEmpty) ...[
+                    buildSectionHeader(
+                      title: 'Free Doctor Consultation Redemptions',
+                      icon: Icons.medical_services_rounded,
+                      color: const Color(0xFF16A34A),
+                      count: consultRedemptions.length,
+                    ),
+                    buildSectionCard(
+                      consultRedemptions.map((cr) {
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 4,
+                          ),
+                          leading: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF16A34A).withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.medical_services_outlined,
+                              color: Color(0xFF16A34A),
                               size: 18,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _hospitalRedemptionInfo['promo_offer_title']
-                                    .toString(),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.amber.shade900,
-                                ),
-                              ),
+                          ),
+                          title: Text(
+                            '${cr['consultation_type'] ?? 'OPD'} • ${cr['doctor_name'] ?? 'Doctor'}',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                          ),
+                          subtitle: Text(
+                            'Appointment #${cr['appointment_id'] ?? '—'} • '
+                            '${cr['appointment_date'] ?? 'Date pending'} '
+                            '${cr['appointment_time'] ?? ''} • '
+                            '${cr['appointment_status'] ?? cr['status'] ?? 'Booked'}',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                          ),
+                          trailing: Text(
+                            '-${cr['coins_redeemed']} Coins',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFFEA580C),
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (((_hospitalRedemptionInfo['membership_discount_history']
-                                as List?) ??
-                            [])
-                        .isNotEmpty) ...[
-                      const Text(
-                        'Membership Discount History (Pharmacy & Lab)',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ...((_hospitalRedemptionInfo['membership_discount_history']
-                                  as List?) ??
-                              [])
-                          .map((md) {
-                            final isRev =
-                                (md['status'] ?? '').toString().toUpperCase() ==
-                                'REVERSED';
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 6),
-                              child: ListTile(
-                                dense: true,
-                                leading: Icon(
-                                  Icons.card_membership_rounded,
-                                  color: isRev ? Colors.grey : Colors.teal,
-                                ),
-                                title: Text(
-                                  '${md['department']} • ${md['invoice_number'] ?? 'Bill #${md['invoice_id']}'}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  'Original: ₹${md['original_amount']} • ${md['discount_pct']}% off • ${md['status']}',
-                                ),
-                                trailing: Text(
-                                  '-₹${md['discount_amount']}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: isRev ? Colors.grey : Colors.teal,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }),
-                      const SizedBox(height: 14),
-                    ],
-                    if (((_hospitalRedemptionInfo['redemption_history']
-                                as List?) ??
-                            [])
-                        .isNotEmpty) ...[
-                      const Text(
-                        'Reward Redemption History',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ...((_hospitalRedemptionInfo['redemption_history']
-                                  as List?) ??
-                              [])
-                          .map((rh) {
-                            final isRev =
-                                (rh['status'] ?? '').toString().toUpperCase() ==
-                                'REVERSED';
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 6),
-                              child: ListTile(
-                                dense: true,
-                                leading: Icon(
-                                  isRev
-                                      ? Icons.undo_rounded
-                                      : Icons.redeem_rounded,
-                                  color: isRev ? Colors.blue : Colors.orange,
-                                ),
-                                title: Text(
-                                  '${rh['department'] ?? 'Pharmacy'} • ${rh['invoice_number'] ?? 'Bill #${rh['pharmacy_bill_id'] ?? '—'}'}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${rh['service_name'] ?? 'Hospital Service'} • ${rh['status'] ?? 'COMPLETED'}',
-                                ),
-                                trailing: Text(
-                                  '${isRev ? '+' : '-'}${rh['coins_redeemed']} Coins (₹${rh['discount_rupees']})',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: isRev ? Colors.blue : Colors.orange,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }),
-                      const SizedBox(height: 12),
-                    ],
-                    if (((_hospitalRedemptionInfo['transactions'] as List?) ??
-                            [])
-                        .isNotEmpty) ...[
-                      const Text(
-                        'Reward Coin Ledger',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ...((_hospitalRedemptionInfo['transactions'] as List?) ??
-                              [])
-                          .take(20)
-                          .map((tx) {
-                            final tType = (tx['transaction_type'] ?? '')
-                                .toString()
-                                .toUpperCase();
-                            final color = tType == 'EARNED'
-                                ? Colors.green
-                                : (tType == 'REDEEMED'
-                                      ? Colors.orange
-                                      : (tType == 'REVERSED'
-                                            ? Colors.blue
-                                            : Colors.red));
-                            final sign = (tType == 'EARNED' || tType == 'REVERSED')
-                                ? '+'
-                                : '-';
-                            final dt = DateTime.tryParse(
-                              (tx['created_at'] ?? '').toString(),
-                            )?.toLocal();
-                            final dtStr = dt != null
-                                ? DateFormat('dd MMM yyyy, hh:mm a').format(dt)
-                                : '';
-                            final billNo = (tx['bill_number'] ?? '').toString();
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 6),
-                              child: ListTile(
-                                dense: true,
-                                leading: Icon(
-                                  tType == 'EARNED'
-                                      ? Icons.add_circle_outline
-                                      : (tType == 'REDEEMED'
-                                            ? Icons.remove_circle_outline
-                                            : (tType == 'REVERSED'
-                                                  ? Icons.undo_rounded
-                                                  : Icons.timer_off_outlined)),
-                                  color: color,
-                                ),
-                                title: Text(
-                                  '$tType • ${tx['department'] ?? 'Pharmacy'}${billNo.isNotEmpty ? ' • $billNo' : ''}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: color,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${tx['notes'] ?? ''}${dtStr.isNotEmpty ? '\n$dtStr' : ''}',
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                                trailing: Text(
-                                  '$sign${tx['coins']} Coins\n(₹${tx['rupee_value'] ?? 0})',
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: color,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }),
-                      const SizedBox(height: 12),
-                    ],
-                    Builder(
-                      builder: (_) {
-                        final mem =
-                            _membershipSummary['membership']
-                                as Map<String, dynamic>?;
-                        final consultRedemptions =
-                            (_membershipSummary['consultation_redemptions']
-                                as List?) ??
-                            [];
-                        final isActive =
-                            (mem?['live_status'] ?? 'Expired') == 'Active';
-
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (isActive) ...[
-                              const SizedBox(height: 10),
-                              _buildRewardConsultationBookingCard(
-                                coins,
-                                rupeeVal,
-                              ),
-                            ],
-                            if (consultRedemptions.isNotEmpty) ...[
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Free Doctor Consultation Redemptions',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              ...consultRedemptions.map(
-                                (cr) => Card(
-                                  margin: const EdgeInsets.only(bottom: 6),
-                                  child: ListTile(
-                                    dense: true,
-                                    leading: const Icon(
-                                      Icons.medical_services_outlined,
-                                      color: Colors.green,
-                                    ),
-                                    title: Text(
-                                      '${cr['consultation_type'] ?? 'OPD'} • ${cr['doctor_name'] ?? 'Doctor'}',
-                                    ),
-                                    subtitle: Text(
-                                      'Appointment #${cr['appointment_id'] ?? '—'} • '
-                                      '${cr['appointment_date'] ?? 'Date pending'} '
-                                      '${cr['appointment_time'] ?? ''} • '
-                                      '${cr['appointment_status'] ?? cr['status'] ?? 'Booked'}',
-                                    ),
-                                    trailing: Text(
-                                      '-${cr['coins_redeemed']} Coins',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.orange,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
+                          ),
                         );
-                      },
+                      }).toList(),
                     ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Pharmacy Purchases',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ..._buildPharmacyPurchasesList(currencyFmt),
+                    const SizedBox(height: 18),
+                  ],
+                ],
+              );
+            },
+          ),
+
+          // Pharmacy Purchases
+          buildSectionHeader(
+            title: 'Pharmacy Purchases',
+            icon: Icons.local_pharmacy_rounded,
+            color: const Color(0xFF0369A1),
+            count: _purchases.length,
+          ),
+          ..._buildPharmacyPurchasesList(currencyFmt),
         ],
       ),
     );
