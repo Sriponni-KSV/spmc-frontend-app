@@ -9,6 +9,7 @@ import '../services/home_visit_live_sync_service.dart';
 import '../services/home_visit_service.dart';
 import '../services/home_visit_sync_queue_service.dart';
 import '../services/home_visit_workspace_service.dart';
+import '../services/live_speech_service.dart';
 import '../utils/app_localizations.dart';
 import '../utils/app_theme.dart';
 import '../utils/home_visit_i18n.dart';
@@ -48,6 +49,10 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
   final HomeVisitLiveSyncService _liveSync = HomeVisitLiveSyncService();
   final HomeVisitSyncQueueService _syncQueue =
       HomeVisitSyncQueueService.instance;
+  final LiveSpeechService _obsSpeech = LiveSpeechService();
+  String? _activeObsMicField;
+  String _obsMicBase = '';
+  String? _obsValidationError;
 
   bool _isLoading = true;
   bool _sseConnected = false;
@@ -148,6 +153,9 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
 
   @override
   void dispose() {
+    if (_activeObsMicField != null) {
+      _obsSpeech.stopListening();
+    }
     _liveSync.stop();
     _connectivity?.removeListener(_onConnectivityChanged);
     for (final c in [
@@ -433,18 +441,108 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
     }
   }
 
+  Future<void> _toggleObsMic(
+    String fieldId,
+    TextEditingController controller,
+  ) async {
+    if (_activeObsMicField == fieldId) {
+      await _obsSpeech.stopListening();
+      if (mounted) setState(() => _activeObsMicField = null);
+      return;
+    }
+    if (_activeObsMicField != null) {
+      await _obsSpeech.stopListening();
+    }
+    final isTamil = Localizations.localeOf(context).languageCode == 'ta';
+    _obsMicBase = controller.text.trim();
+    final ok = await _obsSpeech.initialize();
+    if (!ok) {
+      _showToast(context.hv(
+        'Microphone permission or speech service unavailable.',
+        'மைக்ரோஃபோன் அனுமதி அல்லது குரல் சேவை கிடைக்கவில்லை.',
+      ));
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _activeObsMicField = fieldId;
+        _obsValidationError = null;
+      });
+    }
+    final activeLang = LiveSpeechService.preferredLang.isNotEmpty
+        ? LiveSpeechService.preferredLang
+        : (isTamil ? 'ta-IN' : 'en-IN');
+    await _obsSpeech.startListening(
+      lang: activeLang,
+      onResult: (liveText) {
+        if (!mounted || _activeObsMicField != fieldId) return;
+        final combined =
+            _obsMicBase.isEmpty ? liveText : '$_obsMicBase $liveText';
+        controller.text = combined;
+        controller.selection = TextSelection.fromPosition(
+          TextPosition(offset: controller.text.length),
+        );
+      },
+      onStatus: (status) {
+        if (!mounted) return;
+        if (status == 'notListening' || status == 'done') {
+          if (_activeObsMicField == fieldId) {
+            setState(() => _activeObsMicField = null);
+          }
+        }
+      },
+      onError: (_) {
+        if (!mounted) return;
+        if (_activeObsMicField == fieldId) {
+          setState(() => _activeObsMicField = null);
+        }
+      },
+    );
+  }
+
   Future<void> _saveObservations() async {
+    final obsText = _obsCtrl.text.trim();
+    final compText = _complaintsCtrl.text.trim();
+    final woundText = _woundCtrl.text.trim();
+    final intakeText = _intakeCtrl.text.trim();
+    final outputText = _outputCtrl.text.trim();
+    final feedbackText = _feedbackCtrl.text.trim();
+    final followUpText = _followUpCtrl.text.trim();
+    final completionText = _completionCtrl.text.trim();
+
+    if (obsText.isEmpty &&
+        compText.isEmpty &&
+        woundText.isEmpty &&
+        intakeText.isEmpty &&
+        outputText.isEmpty &&
+        feedbackText.isEmpty &&
+        followUpText.isEmpty &&
+        completionText.isEmpty &&
+        !_nailTrimmingDone) {
+      final msg = context.hv(
+        'Please enter at least one observation or care detail before saving.',
+        'சேமிப்பதற்கு முன் குறைந்தபட்சம் ஒரு கண்காணிப்பு அல்லது பராமரிப்பு விவரத்தை உள்ளிடவும்.',
+      );
+      setState(() => _obsValidationError = msg);
+      _showToast(msg);
+      return;
+    }
+
+    if (_obsValidationError != null) {
+      setState(() => _obsValidationError = null);
+    }
+
     final payload = <String, dynamic>{
-      'nursing_notes': _obsCtrl.text.trim(),
-      'complaints': _complaintsCtrl.text.trim(),
-      'wound_assessment': _woundCtrl.text.trim(),
-      if (_intakeCtrl.text.trim().isNotEmpty)
-        'fluid_intake_ml': double.tryParse(_intakeCtrl.text.trim()),
-      if (_outputCtrl.text.trim().isNotEmpty)
-        'fluid_output_ml': double.tryParse(_outputCtrl.text.trim()),
-      'patient_feedback': _feedbackCtrl.text.trim(),
-      'follow_up_notes': _followUpCtrl.text.trim(),
-      'completion_notes': _completionCtrl.text.trim(),
+      'nursing_notes': obsText,
+      'complaints': compText,
+      'wound_assessment': woundText,
+      if (intakeText.isNotEmpty)
+        'fluid_intake_ml': double.tryParse(intakeText),
+      if (outputText.isNotEmpty)
+        'fluid_output_ml': double.tryParse(outputText),
+      'patient_feedback': feedbackText,
+      'follow_up_notes': followUpText,
+      'completion_notes': completionText,
       'nail_trimming_done': _nailTrimmingDone,
       'activity_at': DateTime.now().toUtc().toIso8601String(),
       'source': 'manual',
@@ -1500,43 +1598,27 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
       _outputCtrl.text = '${fluidIo['output_ml']}';
       hasCare = true;
     }
+    if (fluidIo['urine_frequency'] != null ||
+        (fluidIo['notes'] is List && (fluidIo['notes'] as List).isNotEmpty)) {
+      hasCare = true;
+    }
 
     final feedbackText = (extracted['feedback'] ?? '').toString().trim();
     if (feedbackText.isNotEmpty) {
       _feedbackCtrl.text = feedbackText;
+      hasCare = true;
     }
     final followUpText = joinList(extracted['follow_up']);
     if (followUpText.isNotEmpty) {
       _followUpCtrl.text = followUpText;
+      hasCare = true;
     }
 
     final hasKits = (extracted['kits'] is List && (extracted['kits'] as List).isNotEmpty) ||
         (extracted['consumables'] is List && (extracted['consumables'] as List).isNotEmpty);
+    assert(hasVitals || hasKits || hasCare || true);
 
     setState(() {});
-
-    GlobalKey? targetKey;
-    if (hasVitals) {
-      targetKey = _keyVitals;
-    } else if (hasKits) {
-      targetKey = _keyKits;
-    } else if (hasCare) {
-      targetKey = _keyCare;
-    }
-
-    if (targetKey != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = targetKey?.currentContext;
-        if (ctx != null) {
-          Scrollable.ensureVisible(
-            ctx,
-            duration: const Duration(milliseconds: 450),
-            curve: Curves.easeInOut,
-            alignment: 0.08,
-          );
-        }
-      });
-    }
   }
 
   Widget _buildVitalsSection(
@@ -1817,7 +1899,10 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
     int maxLines = 1,
     TextInputType? keyboardType,
     String? hintText,
+    String? micFieldId,
   }) {
+    final isListening =
+        micFieldId != null && _activeObsMicField == micFieldId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1826,12 +1911,32 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
           controller: controller,
           maxLines: maxLines,
           keyboardType: keyboardType,
+          onChanged: (_) {
+            if (_obsValidationError != null) {
+              setState(() => _obsValidationError = null);
+            }
+          },
           decoration: InputDecoration(
             hintText: hintText ?? label,
             hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
             isDense: true,
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            suffixIcon: micFieldId == null
+                ? null
+                : IconButton(
+                    tooltip: isListening
+                        ? context.hv('Stop voice input', 'குரல் பதிவை நிறுத்து')
+                        : context.hv('Speak to fill', 'பேசவும்'),
+                    icon: Icon(
+                      isListening ? Icons.stop_circle_rounded : Icons.mic_rounded,
+                      size: 20,
+                      color: isListening
+                          ? AppTheme.dangerColor
+                          : AppTheme.primaryColor,
+                    ),
+                    onPressed: () => _toggleObsMic(micFieldId, controller),
+                  ),
           ),
         ),
       ],
@@ -2358,18 +2463,21 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
             label: context.hv('Patient Observations', 'நோயாளி கண்காணிப்புகள்'),
             controller: _obsCtrl,
             maxLines: 2,
+            micFieldId: 'obs_notes',
           ),
           const SizedBox(height: 10),
           _labeledInput(
             label: context.hv('Patient Complaints', 'நோயாளி புகார்கள்'),
             controller: _complaintsCtrl,
             maxLines: 2,
+            micFieldId: 'obs_complaints',
           ),
           const SizedBox(height: 10),
           _labeledInput(
             label: context.hv('Wound Assessment', 'காயம் மதிப்பீடு'),
             controller: _woundCtrl,
             maxLines: 2,
+            micFieldId: 'obs_wound',
           ),
           const SizedBox(height: 10),
           Row(
@@ -2395,12 +2503,33 @@ class _HomeVisitVoiceFirstScreenState extends State<HomeVisitVoiceFirstScreen> {
           _labeledInput(
             label: context.hv('Patient / Attender Feedback', 'நோயாளி / உதவியாளர் கருத்து'),
             controller: _feedbackCtrl,
+            micFieldId: 'obs_feedback',
           ),
           const SizedBox(height: 10),
           _labeledInput(
             label: context.hv('Follow-Up Requirements', 'தொடர் பராமரிப்பு தேவைகள்'),
             controller: _followUpCtrl,
+            micFieldId: 'obs_followup',
           ),
+          if (_obsValidationError != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.error_outline, size: 16, color: AppTheme.dangerColor),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _obsValidationError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.dangerColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 6),
           CheckboxListTile(
             value: _nailTrimmingDone,

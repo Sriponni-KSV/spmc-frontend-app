@@ -323,6 +323,19 @@ class _HomeVisitInlinePhotosSectionState
     }
   }
 
+  Color _categoryColor(String cat) {
+    switch (cat.trim().toLowerCase()) {
+      case 'pre-dressing':
+        return const Color(0xFFB45309);
+      case 'post-dressing':
+        return const Color(0xFF15803D);
+      case 'procedure':
+        return const Color(0xFF1D4ED8);
+      default:
+        return const Color(0xFF7E22CE);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -357,7 +370,19 @@ class _HomeVisitInlinePhotosSectionState
               );
             }).toList(),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
+          Text(
+            context.hv(
+              'Selected Category for Next Upload: ${context.hvPhotoCategory(_selectedCategory)}',
+              'அடுத்த பதிவேற்றத்திற்கான வகை: ${context.hvPhotoCategory(_selectedCategory)}',
+            ),
+            style: TextStyle(
+              fontSize: 11,
+              color: _categoryColor(_selectedCategory),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
           Text(
             context.hv(
               'Uploaded ${widget.photos.length}/$_maxPhotosPerVisit photos • JPG, PNG, WEBP only • Max 5 MB per photo',
@@ -605,7 +630,9 @@ class _HomeVisitInlinePhotosSectionState
             children: widget.photos.map((p) {
               final id = p['id'] is int ? p['id'] as int : 0;
               final url = _resolveUrl((p['photo_url'] ?? '').toString());
-              final cat = (p['category'] ?? 'General').toString();
+              final rawCat = (p['category'] ?? '').toString().trim();
+              final cat = rawCat.isNotEmpty ? rawCat : 'General';
+              final catColor = _categoryColor(cat);
               final caption = (p['caption'] ?? '').toString();
               final time = _formatTime(p['captured_at'] ?? p['created_at']);
               return Container(
@@ -643,7 +670,7 @@ class _HomeVisitInlinePhotosSectionState
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.black54,
+                              color: catColor.withValues(alpha: 0.9),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -651,7 +678,7 @@ class _HomeVisitInlinePhotosSectionState
                               style: const TextStyle(
                                 fontSize: 9.5,
                                 color: Colors.white,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
@@ -695,6 +722,16 @@ class _HomeVisitInlinePhotosSectionState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Text(
+                            context.hvPhotoCategory(cat),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: catColor,
+                            ),
+                          ),
                           if (caption.isNotEmpty)
                             Text(
                               caption,

@@ -16,17 +16,26 @@ class HomeVisitController with ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   // Load visits
-  Future<void> fetchVisits({int? nurseId, String? status}) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+  Future<void> fetchVisits({int? nurseId, String? status, bool silent = false}) async {
+    if (!silent) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
       _visits = await _service.getHomeVisits(nurseId: nurseId, status: status);
+      if (silent) {
+        _errorMessage = null;
+      }
     } catch (e) {
-      _errorMessage = e.toString().replaceAll("Exception: ", "");
+      if (!silent) {
+        _errorMessage = e.toString().replaceAll("Exception: ", "");
+      }
     } finally {
-      _isLoading = false;
+      if (!silent) {
+        _isLoading = false;
+      }
       notifyListeners();
     }
   }

@@ -395,12 +395,28 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
       }
 
       // Care Notes Controllers
-      if (care['dressing_notes'] != null && care['dressing_notes'].toString().trim().isNotEmpty) {
-        _dressingCtrl.text = care['dressing_notes'].toString().trim();
+      final rawDressing = care['dressing_notes']?.toString().trim();
+      final woundList = data['wound_assessment'];
+      final fallbackDressing = woundList is List
+          ? woundList.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).join(', ')
+          : (woundList?.toString().trim() ?? '');
+      final dressingText = (rawDressing != null && rawDressing.isNotEmpty)
+          ? rawDressing
+          : fallbackDressing;
+      if (dressingText.isNotEmpty) {
+        _dressingCtrl.text = dressingText;
       }
-      if (care['general_observations'] != null && care['general_observations'].toString().trim().isNotEmpty) {
-        _notesCtrl.text = care['general_observations'].toString().trim();
+
+      final rawObs = care['general_observations']?.toString().trim();
+      final obsList = data['observations'];
+      final fallbackObs = obsList is List
+          ? obsList.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).join(', ')
+          : (obsList?.toString().trim() ?? '');
+      final notesText = (rawObs != null && rawObs.isNotEmpty) ? rawObs : fallbackObs;
+      if (notesText.isNotEmpty) {
+        _notesCtrl.text = notesText;
       }
+
       if (care['catheter_care'] != null && care['catheter_care'].toString().trim().isNotEmpty) {
         _otherCareCtrl.text = care['catheter_care'].toString().trim();
       }
@@ -457,18 +473,34 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
     }
 
     // 3. Persist Care Activities to Database so they appear in Care History Table
-    final dressing = care['dressing_notes']?.toString().trim();
-    final notes = care['general_observations']?.toString().trim();
+    final rawDressingSave = care['dressing_notes']?.toString().trim();
+    final woundListSave = data['wound_assessment'];
+    final fallbackDressingSave = woundListSave is List
+        ? woundListSave.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).join(', ')
+        : (woundListSave?.toString().trim() ?? '');
+    final dressing = (rawDressingSave != null && rawDressingSave.isNotEmpty)
+        ? rawDressingSave
+        : fallbackDressingSave;
+
+    final rawObsSave = care['general_observations']?.toString().trim();
+    final obsListSave = data['observations'];
+    final fallbackObsSave = obsListSave is List
+        ? obsListSave.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).join(', ')
+        : (obsListSave?.toString().trim() ?? '');
+    final notes = (rawObsSave != null && rawObsSave.isNotEmpty)
+        ? rawObsSave
+        : fallbackObsSave;
+
     final other = care['catheter_care']?.toString().trim();
-    final bool hasCare = (dressing != null && dressing.isNotEmpty) ||
-        (notes != null && notes.isNotEmpty) ||
+    final bool hasCare = dressing.isNotEmpty ||
+        notes.isNotEmpty ||
         (other != null && other.isNotEmpty);
 
     if (hasCare) {
       final careSuccess = await controller.submitCareActivities(activeVisit.id, {
-        'nursing_notes': (notes != null && notes.isNotEmpty) ? notes : null,
-        'dressing_procedures': (dressing != null && dressing.isNotEmpty) ? dressing : null,
-        'nail_trimming_done': false,
+        'nursing_notes': notes.isNotEmpty ? notes : null,
+        'dressing_procedures': dressing.isNotEmpty ? dressing : null,
+        'nail_trimming_done': data['nail_trimming_done'] == true,
         'other_care_activities': (other != null && other.isNotEmpty) ? other : null,
       });
       if (careSuccess) savedItemsCount++;
@@ -15204,21 +15236,25 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                               color: Colors.grey.shade600,
                             ),
                             const SizedBox(width: 4),
-                            Builder(
-                              builder: (ctx) {
-                                final isTamil = Provider.of<LanguageProvider>(ctx).isTamil;
-                                final attenderFormatted = v.attenderName != null && v.attenderName!.isNotEmpty
-                                    ? TamilTransliterationHelper.formatName(v.attenderName!, isTamil: isTamil, showBoth: true)
-                                    : 'N/A';
-                                final relation = v.attenderRelation ?? ctx.tr('attender_relation_label', fallback: 'Attender');
-                                return Text(
-                                  '${ctx.tr('verified_attender_label', fallback: 'Attender')}: $attenderFormatted ${v.attenderName != null && v.attenderName!.isNotEmpty ? "($relation)" : ""}',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: Colors.black87,
-                                  ),
-                                );
-                              },
+                            Flexible(
+                              child: Builder(
+                                builder: (ctx) {
+                                  final isTamil = Provider.of<LanguageProvider>(ctx).isTamil;
+                                  final attenderFormatted = v.attenderName != null && v.attenderName!.isNotEmpty
+                                      ? TamilTransliterationHelper.formatName(v.attenderName!, isTamil: isTamil, showBoth: true)
+                                      : 'N/A';
+                                  final relation = v.attenderRelation ?? ctx.tr('attender_relation_label', fallback: 'Attender');
+                                  return Text(
+                                    '${ctx.tr('verified_attender_label', fallback: 'Attender')}: $attenderFormatted ${v.attenderName != null && v.attenderName!.isNotEmpty ? "($relation)" : ""}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: Colors.black87,
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ],
                         ),
@@ -15367,6 +15403,14 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
       return false;
     }
     try {
+      final dt1 = DateTime.tryParse(d1.trim());
+      final dt2 = DateTime.tryParse(d2.trim());
+      if (dt1 != null && dt2 != null) {
+        final l1 = dt1.isUtc ? dt1.toLocal() : dt1;
+        final l2 = dt2.isUtc ? dt2.toLocal() : dt2;
+        return l1.year == l2.year && l1.month == l2.month && l1.day == l2.day;
+      }
+
       final clean1 = d1.trim().split('T')[0].split(' ')[0].replaceAll('/', '-');
       final clean2 = d2.trim().split('T')[0].split(' ')[0].replaceAll('/', '-');
 
@@ -15441,21 +15485,30 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
   ) {
     final dayNumber = _calculateVisitDayNumber(visit, controller);
 
-    final sessionVitals = visit.vitalsHistory
+    final dayVitals = visit.vitalsHistory
         .where((v) => _isSameDay(v.recordedAt, visit.scheduledDate))
         .toList();
-    final sessionCareHistory = visit.careActivitiesHistory
+    final sessionVitals =
+        dayVitals.isNotEmpty ? dayVitals : visit.vitalsHistory;
+    final dayCareHistory = visit.careActivitiesHistory
         .where((c) => _isSameDay(c.createdAt, visit.scheduledDate))
         .toList();
-    final sessionMedicines = visit.medicines
+    final sessionCareHistory =
+        dayCareHistory.isNotEmpty ? dayCareHistory : visit.careActivitiesHistory;
+    final dayMedicines = visit.medicines
         .where((m) => _isSameDay(m.administeredAt, visit.scheduledDate))
         .toList();
-    final sessionConsumables = visit.consumables
+    final sessionMedicines =
+        dayMedicines.isNotEmpty ? dayMedicines : visit.medicines;
+    final dayConsumables = visit.consumables
         .where((c) => _isSameDay(c.createdAt, visit.scheduledDate))
         .toList();
-    final sessionPhotos = visit.photos
+    final sessionConsumables =
+        dayConsumables.isNotEmpty ? dayConsumables : visit.consumables;
+    final dayPhotos = visit.photos
         .where((p) => _isSameDay(p.capturedAt, visit.scheduledDate))
         .toList();
+    final sessionPhotos = dayPhotos.isNotEmpty ? dayPhotos : visit.photos;
 
     final invoice = visit.invoice ?? {};
     final double netAmount = (invoice['net_amount'] != null)
@@ -16231,12 +16284,7 @@ class _HomeVisitExecutionScreenState extends State<HomeVisitExecutionScreen>
                       Icons.edit_note_outlined,
                     ),
                     const SizedBox(height: 16),
-                    if (sessionCareHistory.isEmpty &&
-                        (visit.careActivities == null ||
-                            !_isSameDay(
-                              visit.careActivities!.createdAt,
-                              visit.scheduledDate,
-                            )))
+                    if (sessionCareHistory.isEmpty && visit.careActivities == null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8.0),
                         child: Text(

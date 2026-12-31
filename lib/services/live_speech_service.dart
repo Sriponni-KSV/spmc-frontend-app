@@ -8,6 +8,10 @@ class LiveSpeechService {
   factory LiveSpeechService() => _instance;
   LiveSpeechService._internal();
 
+  /// Shared voice recognition language synced from Central Voice Assistant
+  /// ('en-IN' for Mixed EN/TA & Indian English, 'ta-IN' for Tamil).
+  static String preferredLang = 'en-IN';
+
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _isSpeechInitialized = false;
   bool _isListening = false;
@@ -18,6 +22,7 @@ class LiveSpeechService {
   DateTime? _lastResultAt;
   Timer? _restartTimer;
   Timer? _webSoundSimulationTimer;
+  int _sessionGeneration = 0;
 
   void Function(String liveText)? _onResult;
   void Function(String status)? _onStatus;
@@ -410,11 +415,14 @@ class LiveSpeechService {
         onSoundLevel?.call(level);
       });
 
+      final gen = ++_sessionGeneration;
       final started = startWebSpeechRecognition(
         onResult: (text) {
+          if (gen != _sessionGeneration || !_userWantsListening) return;
           onResult(normalizeSpokenNumbers(text));
         },
         onStatus: (status) {
+          if (gen != _sessionGeneration) return;
           if (status == 'notListening' || status == 'done') {
             _isListening = false;
             _userWantsListening = false;
@@ -425,6 +433,7 @@ class LiveSpeechService {
           onStatus?.call(status);
         },
         onError: (err) {
+          if (gen != _sessionGeneration) return;
           _isListening = false;
           _userWantsListening = false;
           _webSoundSimulationTimer?.cancel();
@@ -457,7 +466,75 @@ class LiveSpeechService {
     return _userWantsListening;
   }
 
+  Future<void> clearTranscript() async {
+    _accumulatedFinal = '';
+    _sessionText = '';
+    _lastResultAt = null;
+
+    if (!_userWantsListening || _onResult == null) {
+      return;
+    }
+
+    final savedOnResult = _onResult!;
+    final savedOnStatus = _onStatus;
+    final savedOnError = _onError;
+    final savedOnSoundLevel = _onSoundLevel;
+    final savedLang = _activeLang;
+
+    if (kIsWeb) {
+      // Advance generation so callbacks from the stopped recognizer are ignored
+      final gen = ++_sessionGeneration;
+      _isListening = true;
+      stopWebSpeechRecognition();
+      await Future.delayed(const Duration(milliseconds: 80));
+      if (gen != _sessionGeneration || !_userWantsListening) return;
+
+      startWebSpeechRecognition(
+        onResult: (text) {
+          if (gen != _sessionGeneration || !_userWantsListening) return;
+          savedOnResult(normalizeSpokenNumbers(text));
+        },
+        onStatus: (status) {
+          if (gen != _sessionGeneration || !_userWantsListening) return;
+          if (status == 'notListening' || status == 'done') {
+            _isListening = false;
+            _userWantsListening = false;
+            _webSoundSimulationTimer?.cancel();
+          } else if (status == 'listening') {
+            _isListening = true;
+          }
+          savedOnStatus?.call(status);
+        },
+        onError: (err) {
+          if (gen != _sessionGeneration || !_userWantsListening) return;
+          _isListening = false;
+          _userWantsListening = false;
+          _webSoundSimulationTimer?.cancel();
+          abort();
+          savedOnError?.call(err);
+        },
+        lang: savedLang,
+      );
+      _onSoundLevel = savedOnSoundLevel;
+      return;
+    }
+
+    // Native: cancel current utterance buffer and restart immediately while keeping listening active
+    try {
+      await _speech.cancel();
+    } catch (_) {}
+    _accumulatedFinal = '';
+    _sessionText = '';
+    if (_userWantsListening) {
+      await Future.delayed(const Duration(milliseconds: 80));
+      if (_userWantsListening) {
+        await _startNativeListenSession();
+      }
+    }
+  }
+
   Future<void> stopListening() async {
+    _sessionGeneration++;
     _userWantsListening = false;
     _isListening = false;
     _restartTimer?.cancel();

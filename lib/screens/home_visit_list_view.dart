@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../config/api_config.dart';
@@ -18,6 +19,7 @@ import '../utils/app_localizations.dart';
 import '../utils/home_visit_i18n.dart';
 import '../utils/tamil_transliteration_helper.dart';
 import '../providers/language_provider.dart';
+import 'home_visit_report_screen.dart';
 import 'home_visit_invoice_dialog.dart';
 import '../services/home_visit_service.dart';
 
@@ -51,6 +53,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
   int _itemsPerPage = 10;
   List<PatientModel> _patientsList = [];
   bool _isLoadingPatients = false;
+  Timer? _autoSyncTimer;
 
   @override
   void initState() {
@@ -59,10 +62,18 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
       Provider.of<HomeVisitController>(context, listen: false).fetchVisits();
       _fetchPatients();
     });
+    _autoSyncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted) return;
+      Provider.of<HomeVisitController>(
+        context,
+        listen: false,
+      ).fetchVisits(silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _autoSyncTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -166,18 +177,16 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
   Widget _buildSummaryCards(List<HomeVisitModel> allVisits) {
     final totalCount = allVisits.length;
     final scheduledCount = allVisits
-        .where((v) => v.status.toLowerCase() == 'scheduled')
+        .where((v) => v.status.trim().toLowerCase() == 'scheduled')
         .length;
-    final inProgressCount = allVisits
-        .where((v) => v.status.toLowerCase() == 'in-progress')
-        .length;
-    final completedCount = allVisits
-        .where(
-          (v) =>
-              v.status.toLowerCase() == 'completed' ||
-              v.status.toLowerCase() == 'verified',
-        )
-        .length;
+    final inProgressCount = allVisits.where((v) {
+      final s = v.status.trim().toLowerCase();
+      return s == 'in-progress' || s == 'in progress';
+    }).length;
+    final completedCount = allVisits.where((v) {
+      final s = v.status.trim().toLowerCase();
+      return s == 'completed' || s == 'verified' || s == 'done';
+    }).length;
 
     Widget buildStatCard(String title, int count, IconData icon, Color color) {
       return Expanded(
@@ -344,7 +353,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                     context.tr('completed_status', fallback: 'Completed'),
                     completedCount,
                     Icons.check_circle_outline,
-                    AppTheme.secondaryColor,
+                    const Color(0xFF16A34A),
                   ),
                 ],
               ),
@@ -378,7 +387,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
               context.tr('completed_status', fallback: 'Completed'),
               completedCount,
               Icons.check_circle_outline,
-              AppTheme.secondaryColor,
+              const Color(0xFF16A34A),
             ),
           ],
         );
@@ -714,25 +723,29 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                     ),
                   ],
                 )
-              : Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.showingEntries(
-                  start: startIndex + 1,
-                  end: endIndex,
-                  total: totalVisits,
-                  itemType: 'visits',
+              : SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Text(
+                  context.showingEntries(
+                    start: startIndex + 1,
+                    end: endIndex,
+                    total: totalVisits,
+                    itemType: 'visits',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondaryColor,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.textSecondaryColor,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.zero,
-                child: Row(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       context.tr('rows_per_page', fallback: 'Rows per page: '),
@@ -761,7 +774,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                         }
                       },
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 12),
                     IconButton(
                       icon: const Icon(Icons.chevron_left),
                       tooltip: context.tr('previous', fallback: 'Previous'),
@@ -785,8 +798,8 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -973,6 +986,33 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                                 const SizedBox(width: 8),
                                 SizedBox(
                                   height: 36,
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(
+                                      Icons.assessment_outlined,
+                                      size: 16,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                    label: const Text(
+                                      'Reports',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: AppTheme.primaryColor,
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const HomeVisitReportScreen(),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  height: 36,
                                   child: ElevatedButton.icon(
                                     style: AppTheme.dangerButton,
                                     icon: const Icon(
@@ -1040,6 +1080,33 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                               },
                             ),
                             if (widget.showScheduleButton) ...[
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                height: 36,
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(
+                                    Icons.assessment_outlined,
+                                    size: 16,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                  label: const Text(
+                                    'Reports',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: AppTheme.primaryColor,
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            const HomeVisitReportScreen(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
                               const SizedBox(width: 8),
                               SizedBox(
                                 height: 36,
@@ -1355,9 +1422,11 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
   }
 
   Widget _buildVisitCard(BuildContext context, HomeVisitModel visit) {
+    final String lowStatus = visit.status.trim().toLowerCase();
     final bool isCompleted =
-        visit.status.toLowerCase() == 'completed' ||
-        visit.status.toLowerCase() == 'verified';
+        lowStatus == 'completed' ||
+        lowStatus == 'verified' ||
+        lowStatus == 'done';
 
     final String effectiveStatus = isCompleted ? 'Completed' : visit.status;
     final String displayDate = visit.formattedScheduledDate;
@@ -1535,7 +1604,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                   },
                 ),
               ),
-              if (visit.invoice != null) ...[
+              if (visit.invoice != null || isCompleted) ...[
                 const SizedBox(width: 8),
                 SizedBox(
                   height: 36,
@@ -1552,35 +1621,12 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                     ),
                     icon: const Icon(Icons.receipt_long, size: 16),
                     label: Text(
-                      context.tr('view_invoice', fallback: 'Bill & Invoice'),
+                      context.tr('view_invoice', fallback: 'View Invoice'),
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                     ),
-                    onPressed: () => _openInvoiceDialog(visit),
-                  ),
-                ),
-              ] else if (isCompleted) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                  height: 36,
-                  child: OutlinedButton.icon(
-                    style: AppTheme.outlinedButton.copyWith(
-                      foregroundColor: WidgetStateProperty.all(AppTheme.secondaryColor),
-                      side: WidgetStateProperty.all(const BorderSide(color: AppTheme.secondaryColor)),
-                      padding: WidgetStateProperty.all(
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                      ),
-                      shape: WidgetStateProperty.all(
-                        RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.receipt_long, size: 16),
-                    label: Text(
-                      context.tr('generate_bill', fallback: 'Generate Bill'),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                    onPressed: () => _generateAndOpenInvoiceDialog(visit),
+                    onPressed: () => visit.invoice != null
+                        ? _openInvoiceDialog(visit)
+                        : _generateAndOpenInvoiceDialog(visit),
                   ),
                 ),
               ],
@@ -1903,7 +1949,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
               },
             );
 
-            final Widget? invoiceBtn = visit.invoice != null
+            final Widget? invoiceBtn = (visit.invoice != null || isCompleted)
                 ? OutlinedButton.icon(
                     style: AppTheme.outlinedButton.copyWith(
                       minimumSize: WidgetStateProperty.all(const Size(0, 40)),
@@ -1921,37 +1967,11 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: () => _openInvoiceDialog(visit),
+                    onPressed: () => visit.invoice != null
+                        ? _openInvoiceDialog(visit)
+                        : _generateAndOpenInvoiceDialog(visit),
                   )
-                : (isCompleted
-                    ? OutlinedButton.icon(
-                        style: AppTheme.outlinedButton.copyWith(
-                          foregroundColor: WidgetStateProperty.all(
-                            AppTheme.secondaryColor,
-                          ),
-                          side: WidgetStateProperty.all(
-                            const BorderSide(color: AppTheme.secondaryColor),
-                          ),
-                          minimumSize: WidgetStateProperty.all(
-                            const Size(0, 40),
-                          ),
-                          padding: WidgetStateProperty.all(
-                            const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                        ),
-                        icon: const Icon(Icons.receipt_long, size: 15),
-                        label: Text(
-                          context.tr('generate_bill', fallback: 'Generate Bill'),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onPressed: () => _generateAndOpenInvoiceDialog(visit),
-                      )
-                    : null);
+                : null;
 
             final Widget? execBtn = showExec
                 ? Builder(
@@ -2432,7 +2452,19 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
               'evening_8': isTamil
                   ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
                   : 'Evening / Night Shift (08:00 PM - 08:00 AM)',
-              'custom': context.tr('shift_custom', fallback: 'Custom Time'),
+              'custom': () {
+                final baseLabel = context.tr('shift_custom', fallback: 'Custom Time');
+                if (selectedShiftKey == 'custom' && timeCtrl.text.trim().isNotEmpty) {
+                  try {
+                    final startDt = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                    final endDt = startDt.add(const Duration(hours: 12));
+                    return '$baseLabel (${DateFormat('hh:mm a').format(startDt)} - ${DateFormat('hh:mm a').format(endDt)})';
+                  } catch (_) {
+                    return '$baseLabel (${timeCtrl.text.trim()})';
+                  }
+                }
+                return baseLabel;
+              }(),
             };
 
             return AlertDialog(
@@ -2643,9 +2675,18 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                         if (val == null) return;
                         setDialogState(() => selectedShiftKey = val);
                         if (val == 'custom') {
+                          final TimeOfDay initial = () {
+                            try {
+                              if (timeCtrl.text.trim().isNotEmpty) {
+                                final parsed = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                                return TimeOfDay(hour: parsed.hour, minute: parsed.minute);
+                              }
+                            } catch (_) {}
+                            return TimeOfDay.now();
+                          }();
                           final TimeOfDay? customPicked = await showTimePicker(
-                            context: context,
-                            initialTime: const TimeOfDay(hour: 7, minute: 0),
+                            context: dialogCtx,
+                            initialTime: initial,
                             helpText: context.tr('select_custom_scheduled_time', fallback: 'Select Custom Scheduled Time'),
                           );
                           if (customPicked != null) {
@@ -2670,6 +2711,94 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       fillColor: AppTheme.backgroundColor,
                       popupBgColor: Colors.white,
                     ),
+                    if (selectedShiftKey == 'custom') ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        context.tr('custom_visit_time_label', fallback: 'Custom Visit Time:'),
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: timeCtrl,
+                        readOnly: true,
+                        decoration: InputDecoration(
+                          hintText: context.tr('select_custom_scheduled_time', fallback: 'Select Custom Scheduled Time'),
+                          suffixIcon: const Icon(Icons.access_time_rounded, size: 18, color: AppTheme.primaryColor),
+                          filled: true,
+                          fillColor: AppTheme.backgroundColor,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                        onTap: () async {
+                          TimeOfDay initial = TimeOfDay.now();
+                          try {
+                            if (timeCtrl.text.trim().isNotEmpty) {
+                              final parsed = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                              initial = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
+                            }
+                          } catch (_) {}
+                          final TimeOfDay? customPicked = await showTimePicker(
+                            context: dialogCtx,
+                            initialTime: initial,
+                            helpText: context.tr('select_custom_scheduled_time', fallback: 'Select Custom Scheduled Time'),
+                          );
+                          if (customPicked != null) {
+                            final dt = DateTime(2026, 1, 1, customPicked.hour, customPicked.minute);
+                            setDialogState(() {
+                              timeCtrl.text = DateFormat('hh:mm a').format(dt);
+                            });
+                          }
+                        },
+                      ),
+                      if (timeCtrl.text.trim().isNotEmpty)
+                        Builder(
+                          builder: (_) {
+                            try {
+                              final startDt = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                              final endDt = startDt.add(const Duration(hours: 12));
+                              final startLabel = DateFormat('hh:mm a').format(startDt);
+                              final endLabel = DateFormat('hh:mm a').format(endDt);
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.schedule_rounded, size: 14, color: AppTheme.primaryColor),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '$startLabel - $endLabel (12 hrs)',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.primaryColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            } catch (_) {
+                              return const SizedBox.shrink();
+                            }
+                          },
+                        ),
+                    ],
                   ],
                 ),
               ),
@@ -2740,19 +2869,35 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       );
                       return;
                     }
+                    final String? resolvedShiftName = () {
+                      if (selectedShiftKey == 'morning_7') {
+                        return 'Morning Shift (7AM-7PM)';
+                      }
+                      if (selectedShiftKey == 'morning_8') {
+                        return 'Morning Shift (8AM-8PM)';
+                      }
+                      if (selectedShiftKey == 'evening_7') {
+                        return 'Evening / Night Shift (7PM-7AM)';
+                      }
+                      if (selectedShiftKey == 'evening_8') {
+                        return 'Evening / Night Shift (8PM-8AM)';
+                      }
+                      if (selectedShiftKey == 'custom' && targetTime.trim().isNotEmpty) {
+                        try {
+                          final startDt = DateFormat('hh:mm a').parse(targetTime.trim());
+                          final endDt = startDt.add(const Duration(hours: 12));
+                          return 'Custom Shift (${DateFormat('hh:mm a').format(startDt)} - ${DateFormat('hh:mm a').format(endDt)})';
+                        } catch (_) {
+                          return 'Custom Shift ($targetTime)';
+                        }
+                      }
+                      return null;
+                    }();
                     final newVisit = await homeVisitCtrl.createVisit({
                       'patient_id': targetPatient.id,
                       'scheduled_date': apiDateStr,
                       'scheduled_time': targetTime,
-                      'shift_name': selectedShiftKey == 'morning_7'
-                          ? 'Morning Shift (7AM-7PM)'
-                          : selectedShiftKey == 'morning_8'
-                              ? 'Morning Shift (8AM-8PM)'
-                              : selectedShiftKey == 'evening_7'
-                                  ? 'Evening / Night Shift (7PM-7AM)'
-                                  : selectedShiftKey == 'evening_8'
-                                      ? 'Evening / Night Shift (8PM-8AM)'
-                                      : null,
+                      'shift_name': resolvedShiftName,
                       'visit_address': addressCtrl.text,
                       'carried_items': [],
                     });
@@ -2810,33 +2955,38 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
         .firstMatch(raw);
     if (m == null) return raw;
     int hour = int.tryParse(m.group(1) ?? '7') ?? 7;
+    final int minute = int.tryParse(m.group(2) ?? '0') ?? 0;
     final mer = (m.group(3) ?? '').toUpperCase();
     if (mer == 'PM' && hour < 12) hour += 12;
     if (mer == 'AM' && hour == 12) hour = 0;
 
-    if (hour == 7) {
+    if (hour == 7 && minute == 0) {
       return isTamil
           ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM)'
           : 'Morning Shift (07:00 AM - 07:00 PM)';
     }
-    if (hour == 8) {
+    if (hour == 8 && minute == 0) {
       return isTamil
           ? 'காலை ஷிப்ட் (08:00 AM - 08:00 PM)'
           : 'Morning Shift (08:00 AM - 08:00 PM)';
     }
-    if (hour == 19) {
+    if (hour == 19 && minute == 0) {
       return isTamil
           ? 'மாலை / இரவு ஷிப்ட் (07:00 PM - 07:00 AM)'
           : 'Evening / Night Shift (07:00 PM - 07:00 AM)';
     }
-    if (hour >= 20 || hour < 7) {
+    if (hour == 20 && minute == 0) {
       return isTamil
           ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
           : 'Evening / Night Shift (08:00 PM - 08:00 AM)';
     }
+    final startDt = DateTime(2026, 1, 1, hour, minute);
+    final endDt = startDt.add(const Duration(hours: 12));
+    final startLabel = DateFormat('hh:mm a').format(startDt);
+    final endLabel = DateFormat('hh:mm a').format(endDt);
     return isTamil
-        ? 'காலை ஷிப்ட் (07:00 AM - 07:00 PM) • $raw'
-        : 'Morning Shift (07:00 AM - 07:00 PM) • $raw';
+        ? 'தனிப்பயன் ஷிப்ட் ($startLabel - $endLabel)'
+        : 'Custom Shift ($startLabel - $endLabel)';
   }
 
   bool _isPastScheduledDate(HomeVisitModel visit) {
@@ -2875,14 +3025,46 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
     );
   }
 
-  void _onExecuteVisitPressed(BuildContext context, HomeVisitModel visit) {
+  Future<void> _onExecuteVisitPressed(
+    BuildContext itemContext,
+    HomeVisitModel visit,
+  ) async {
     final controller = Provider.of<HomeVisitController>(context, listen: false);
     final authUser = Provider.of<AuthProvider>(context, listen: false).user;
 
-    // Check if nurse already has an active in-progress visit (excluding the current one)
+    // Always sync latest visits silently so the card/dialog context stays mounted
+    await controller.fetchVisits(silent: true);
+    if (!mounted) return;
+
+    HomeVisitModel latestVisit = visit;
+    for (final v in controller.visits) {
+      if (v.id == visit.id) {
+        latestVisit = v;
+        break;
+      }
+    }
+
+    final latestStatus = latestVisit.status.trim().toLowerCase();
+    if (latestStatus == 'cancelled' || latestStatus == 'stopped') {
+      AppNotification.showError(
+        context,
+        'This home visit has been cancelled and cannot be executed.',
+      );
+      return;
+    }
+
+    // Check if nurse already has an active in-progress visit for the same date (excluding the current one)
+    final String todayKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final String targetDateKey = latestVisit.scheduledDate.isNotEmpty
+        ? latestVisit.scheduledDate.split('T')[0]
+        : todayKey;
     HomeVisitModel? activeVisit;
     for (final v in controller.visits) {
-      if (v.id != visit.id && v.status.toLowerCase() == 'in-progress') {
+      final s = v.status.trim().toLowerCase();
+      final vDateKey = v.scheduledDate.split('T')[0];
+      if (v.id != latestVisit.id &&
+          (s == 'in-progress' || s == 'in progress') &&
+          (vDateKey == targetDateKey || vDateKey == todayKey)) {
         final bool isNurseMatch =
             (authUser != null &&
                 v.nurseId != null &&
@@ -2901,14 +3083,14 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                     authUser.fullname.trim().toLowerCase());
 
         final bool isVisitNurseMatch =
-            (visit.nurseId != null &&
+            (latestVisit.nurseId != null &&
                 v.nurseId != null &&
-                visit.nurseId == v.nurseId) ||
-            (visit.nurseName != null &&
-                visit.nurseName!.trim().isNotEmpty &&
+                latestVisit.nurseId == v.nurseId) ||
+            (latestVisit.nurseName != null &&
+                latestVisit.nurseName!.trim().isNotEmpty &&
                 v.nurseName != null &&
                 v.nurseName!.trim().isNotEmpty &&
-                visit.nurseName!.trim().toLowerCase() ==
+                latestVisit.nurseName!.trim().toLowerCase() ==
                     v.nurseName!.trim().toLowerCase());
 
         final bool isSameNurse =
@@ -2925,15 +3107,17 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
       }
     }
 
-    if (activeVisit != null && visit.status.toLowerCase() != 'in-progress') {
+    if (activeVisit != null &&
+        latestStatus != 'in-progress' &&
+        latestStatus != 'in progress') {
       _showActiveVisitRestrictionDialog(context, activeVisit);
       return;
     }
 
-    if (visit.hasStartedToday) {
-      _navigateToExecuteScreen(context, visit.id);
+    if (latestVisit.hasStartedToday) {
+      _navigateToExecuteScreen(context, latestVisit.id);
     } else {
-      _showStartHomeVisitDialog(context, visit);
+      _showStartHomeVisitDialog(context, latestVisit);
     }
   }
 
@@ -3107,9 +3291,37 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
           const SizedBox(width: 8),
           ElevatedButton(
             style: AppTheme.primaryButton,
-            onPressed: () {
+            onPressed: () async {
+              final controller = Provider.of<HomeVisitController>(
+                context,
+                listen: false,
+              );
+              await controller.fetchVisits(silent: true);
+              if (!mounted) return;
+              HomeVisitModel? refreshed;
+              for (final v in controller.visits) {
+                if (v.id == activeVisit.id) {
+                  refreshed = v;
+                  break;
+                }
+              }
+              final refreshedStatus =
+                  (refreshed?.status ?? '').trim().toLowerCase();
               ModalHistoryHelper.skipNextHistoryBack();
-              Navigator.of(dialogCtx).pop();
+              if (dialogCtx.mounted) {
+                Navigator.of(dialogCtx).pop();
+              }
+              if (refreshed == null ||
+                  refreshedStatus == 'cancelled' ||
+                  refreshedStatus == 'stopped') {
+                if (mounted) {
+                  AppNotification.showError(
+                    context,
+                    'This home visit has been cancelled and can no longer be resumed.',
+                  );
+                }
+                return;
+              }
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) {
                   _navigateToExecuteScreen(context, activeVisit.id);
@@ -3349,7 +3561,7 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       ),
                       const SizedBox(height: 16),
 
-                      // ONLY EDITABLE FIELD: Visit Start Time
+                      // READ-ONLY FIELD: Visit Start Time (auto-fetched from system time)
                       _buildLabel(
                         isInProgress
                             ? context.tr('visit_resume_time', fallback: 'Visit Resume Time')
@@ -3358,40 +3570,21 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                       TextFormField(
                         controller: timeCtrl,
                         readOnly: true,
-                        onTap: () async {
-                          TimeOfDay initialPickerTime = TimeOfDay.now();
-                          try {
-                            if (timeCtrl.text.trim().isNotEmpty) {
-                              final parsed = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
-                              initialPickerTime = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
-                            }
-                          } catch (_) {}
-                          final TimeOfDay? picked = await showTimePicker(
-                            context: context,
-                            initialTime: initialPickerTime,
-                            helpText: context.tr('select_visit_start_time', fallback: 'Select Visit Start Time'),
-                          );
-                          if (picked != null) {
-                            final now = DateTime.now();
-                            final dt = DateTime(
-                              now.year,
-                              now.month,
-                              now.day,
-                              picked.hour,
-                              picked.minute,
-                            );
-                            setDialogState(() {
-                              timeCtrl.text = DateFormat('hh:mm a').format(dt);
-                            });
-                          }
-                        },
+                        enableInteractiveSelection: false,
                         decoration: AppTheme.standardInputDecoration(
-                          hintText: context.tr('select_start_time_hint', fallback: 'Select Start Time'),
-                          prefixIcon: Icons.access_time,
-                          suffixIcon: const Icon(
-                            Icons.arrow_drop_down,
-                            color: AppTheme.primaryColor,
+                          hintText: context.tr(
+                            'auto_fetched_start_time_hint',
+                            fallback: 'Auto-fetched system time',
                           ),
+                          prefixIcon: Icons.access_time,
+                          suffixIcon: Icon(
+                            Icons.lock_outline,
+                            size: 18,
+                            color: AppTheme.primaryColor.withValues(alpha: 0.7),
+                          ),
+                        ).copyWith(
+                          fillColor: const Color(0xFFF1F5F9),
+                          filled: true,
                         ),
                         validator: (val) {
                           if (val == null || val.trim().isEmpty) {
@@ -3412,9 +3605,9 @@ class _HomeVisitListViewState extends State<HomeVisitListView> {
                           Expanded(
                             child: Text(
                               context.tr(
-                                'tap_adjust_start_time_hint',
+                                'auto_fetched_start_time_info',
                                 fallback:
-                                    'Tap to adjust session start time if needed.',
+                                    'Automatically fetched from system time and locked for accurate attendance tracking.',
                               ),
                               style: const TextStyle(
                                 fontSize: 11,

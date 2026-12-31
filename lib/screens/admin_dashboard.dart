@@ -6,6 +6,7 @@ import 'attendance_management_view.dart';
 import 'payroll_management_view.dart';
 import 'pharmacy_rewards_unified_view.dart';
 import 'consultation_queue_view.dart';
+import 'home_visit_report_screen.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12266,30 +12267,64 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 44,
-                              child: ElevatedButton.icon(
-                                style: AppTheme.dangerButton,
-                                icon: const Icon(
-                                  Icons.add,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  context.tr(
-                                    'schedule_home_visit',
-                                    fallback: 'Schedule Home Visit',
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 44,
+                                    child: OutlinedButton.icon(
+                                      icon: const Icon(
+                                        Icons.assessment_outlined,
+                                        color: AppTheme.primaryColor,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        'Reports',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: AppTheme.primaryColor,
+                                        ),
+                                      ),
+                                      onPressed: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const HomeVisitReportScreen(),
+                                          ),
+                                        );
+                                      },
+                                    ),
                                   ),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Colors.white,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 44,
+                                    child: ElevatedButton.icon(
+                                      style: AppTheme.dangerButton,
+                                      icon: const Icon(
+                                        Icons.add,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        context.tr(
+                                          'schedule_home_visit',
+                                          fallback: 'Schedule Home Visit',
+                                        ),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          _showAdminScheduleVisitDialog(context),
+                                    ),
                                   ),
                                 ),
-                                onPressed: () =>
-                                    _showAdminScheduleVisitDialog(context),
-                              ),
+                              ],
                             ),
                           ],
                         )
@@ -12344,29 +12379,61 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            SizedBox(
-                              height: 42,
-                              child: ElevatedButton.icon(
-                                style: AppTheme.dangerButton,
-                                icon: const Icon(
-                                  Icons.add,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  context.tr(
-                                    'schedule_home_visit',
-                                    fallback: 'Schedule Home Visit',
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  height: 42,
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(
+                                      Icons.assessment_outlined,
+                                      color: AppTheme.primaryColor,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Reports',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: AppTheme.primaryColor,
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const HomeVisitReportScreen(),
+                                        ),
+                                      );
+                                    },
                                   ),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Colors.white,
+                                ),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  height: 42,
+                                  child: ElevatedButton.icon(
+                                    style: AppTheme.dangerButton,
+                                    icon: const Icon(
+                                      Icons.add,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      context.tr(
+                                        'schedule_home_visit',
+                                        fallback: 'Schedule Home Visit',
+                                      ),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    onPressed: () =>
+                                        _showAdminScheduleVisitDialog(context),
                                   ),
                                 ),
-                                onPressed: () =>
-                                    _showAdminScheduleVisitDialog(context),
-                              ),
+                              ],
                             ),
                           ],
                         ),
@@ -12494,7 +12561,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 'evening_8': isTamil
                     ? 'மாலை / இரவு ஷிப்ட் (08:00 PM - 08:00 AM)'
                     : 'Evening / Night Shift (08:00 PM - 08:00 AM)',
-                'custom': context.tr('shift_custom', fallback: 'Custom Time'),
+                'custom': () {
+                  final baseLabel = context.tr('shift_custom', fallback: 'Custom Time');
+                  if (selectedShiftKey == 'custom' && timeCtrl.text.trim().isNotEmpty) {
+                    try {
+                      final startDt = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                      final endDt = startDt.add(const Duration(hours: 12));
+                      return '$baseLabel (${DateFormat('hh:mm a').format(startDt)} - ${DateFormat('hh:mm a').format(endDt)})';
+                    } catch (_) {
+                      return '$baseLabel (${timeCtrl.text.trim()})';
+                    }
+                  }
+                  return baseLabel;
+                }(),
               };
 
               return AlertDialog(
@@ -12790,13 +12869,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             if (val == null) return;
                             setDialogState(() => selectedShiftKey = val);
                             if (val == 'custom') {
+                              TimeOfDay initial = const TimeOfDay(hour: 9, minute: 0);
+                              try {
+                                if (timeCtrl.text.trim().isNotEmpty) {
+                                  final parsed = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                                  initial = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
+                                }
+                              } catch (_) {}
                               final TimeOfDay? customPicked =
                                   await showTimePicker(
-                                    context: context,
-                                    initialTime: const TimeOfDay(
-                                      hour: 9,
-                                      minute: 0,
-                                    ),
+                                    context: dialogCtx,
+                                    initialTime: initial,
                                     helpText: context.tr(
                                       'select_custom_scheduled_time',
                                       fallback: 'Select Custom Scheduled Time',
@@ -12840,6 +12923,126 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           fillColor: AppTheme.backgroundColor,
                           popupBgColor: Colors.white,
                         ),
+                        if (selectedShiftKey == 'custom') ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            context.tr(
+                              'custom_visit_time_label',
+                              fallback: 'Custom Visit Time:',
+                            ),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: timeCtrl,
+                            readOnly: true,
+                            decoration: InputDecoration(
+                              hintText: context.tr(
+                                'select_custom_scheduled_time',
+                                fallback: 'Select Custom Scheduled Time',
+                              ),
+                              suffixIcon: const Icon(
+                                Icons.access_time_rounded,
+                                size: 18,
+                                color: AppTheme.primaryColor,
+                              ),
+                              filled: true,
+                              fillColor: AppTheme.backgroundColor,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                            ),
+                            onTap: () async {
+                              TimeOfDay initial = TimeOfDay.now();
+                              try {
+                                if (timeCtrl.text.trim().isNotEmpty) {
+                                  final parsed = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                                  initial = TimeOfDay(hour: parsed.hour, minute: parsed.minute);
+                                }
+                              } catch (_) {}
+                              final TimeOfDay? customPicked =
+                                  await showTimePicker(
+                                    context: dialogCtx,
+                                    initialTime: initial,
+                                    helpText: context.tr(
+                                      'select_custom_scheduled_time',
+                                      fallback: 'Select Custom Scheduled Time',
+                                    ),
+                                  );
+                              if (customPicked != null) {
+                                final dt = DateTime(
+                                  2026,
+                                  1,
+                                  1,
+                                  customPicked.hour,
+                                  customPicked.minute,
+                                );
+                                setDialogState(() {
+                                  timeCtrl.text = DateFormat(
+                                    'hh:mm a',
+                                  ).format(dt);
+                                });
+                              }
+                            },
+                          ),
+                          if (timeCtrl.text.trim().isNotEmpty)
+                            Builder(
+                              builder: (_) {
+                                try {
+                                  final startDt = DateFormat('hh:mm a').parse(timeCtrl.text.trim());
+                                  final endDt = startDt.add(const Duration(hours: 12));
+                                  final startLabel = DateFormat('hh:mm a').format(startDt);
+                                  final endLabel = DateFormat('hh:mm a').format(endDt);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.schedule_rounded, size: 14, color: AppTheme.primaryColor),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '$startLabel - $endLabel (12 hrs)',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppTheme.primaryColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                } catch (_) {
+                                  return const SizedBox.shrink();
+                                }
+                              },
+                            ),
+                        ],
 
                         // Validation Warning Box
                         if (isDuplicateNursePatient) ...[
@@ -12969,11 +13172,38 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   listen: false,
                                 );
 
+                            final targetTimeStr = timeCtrl.text.trim();
+                            final String? resolvedShiftName = () {
+                              if (selectedShiftKey == 'morning_7') {
+                                return 'Morning Shift (7AM-7PM)';
+                              }
+                              if (selectedShiftKey == 'morning_8') {
+                                return 'Morning Shift (8AM-8PM)';
+                              }
+                              if (selectedShiftKey == 'evening_7') {
+                                return 'Evening / Night Shift (7PM-7AM)';
+                              }
+                              if (selectedShiftKey == 'evening_8') {
+                                return 'Evening / Night Shift (8PM-8AM)';
+                              }
+                              if (selectedShiftKey == 'custom' && targetTimeStr.isNotEmpty) {
+                                try {
+                                  final startDt = DateFormat('hh:mm a').parse(targetTimeStr);
+                                  final endDt = startDt.add(const Duration(hours: 12));
+                                  return 'Custom Shift (${DateFormat('hh:mm a').format(startDt)} - ${DateFormat('hh:mm a').format(endDt)})';
+                                } catch (_) {
+                                  return 'Custom Shift ($targetTimeStr)';
+                                }
+                              }
+                              return null;
+                            }();
+
                             final newVisit = await homeVisitCtrl.createVisit({
                               'nurse_id': selectedNurse!.id,
                               'patient_id': selectedPatient!.id,
                               'scheduled_date': apiDateStr,
-                              'scheduled_time': timeCtrl.text.trim(),
+                              'scheduled_time': targetTimeStr,
+                              'shift_name': resolvedShiftName,
                               'visit_address': addressCtrl.text,
                               'carried_items': [],
                             });

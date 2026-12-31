@@ -111,6 +111,7 @@ class _HomeVisitVoiceAssistantPanelState
         _selectedLang = 'en-IN';
         _modeLabel = 'Mixed (EN/TA)';
       }
+      LiveSpeechService.preferredLang = _selectedLang;
       if (!_isListening && !_isParsing && _extracted == null) {
         _statusText = null;
       }
@@ -346,8 +347,16 @@ class _HomeVisitVoiceAssistantPanelState
       _baseTranscript = '';
       _transcriptCtrl.clear();
       _errorText = null;
-      _statusText = context.hv('Draft cleared', 'வரைவு அழிக்கப்பட்டது');
+      _statusText = _isListening
+          ? context.hv(
+              'Draft cleared — listening for new speech...',
+              'வரைவு அழிக்கப்பட்டது — புதிய பேச்சைக் கேட்கிறது...',
+            )
+          : context.hv('Draft cleared', 'வரைவு அழிக்கப்பட்டது');
     });
+    if (_isListening) {
+      _speech.clearTranscript();
+    }
   }
 
   @override
@@ -632,6 +641,7 @@ class _HomeVisitVoiceAssistantPanelState
       onSelected: (_) => setState(() {
         _modeLabel = label;
         _selectedLang = langCode;
+        LiveSpeechService.preferredLang = langCode;
       }),
     );
   }
@@ -733,7 +743,7 @@ class _HomeVisitVoiceAssistantPanelState
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Alert: ${f['message']}',
+                              '${context.hv('Alert', 'எச்சரிக்கை')}: ${_localizeAlertMessage(context, (f['message'] ?? '').toString())}',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
@@ -750,7 +760,7 @@ class _HomeVisitVoiceAssistantPanelState
                     Padding(
                       padding: const EdgeInsets.only(bottom: 3),
                       child: Text(
-                        '⚠ ${(a is Map ? a['message'] : a).toString()}',
+                        '⚠ ${_localizeAlertMessage(context, (a is Map ? a['message'] : a).toString())}',
                         style: const TextStyle(
                             fontSize: 11.5, color: Color(0xFF92400E)),
                       ),
@@ -768,21 +778,23 @@ class _HomeVisitVoiceAssistantPanelState
               runSpacing: 6,
               children: [
                 if (vitals['systolic_bp'] != null || vitals['diastolic_bp'] != null)
-                  _dataChip('BP: ${vitals['systolic_bp'] ?? '-'}/${vitals['diastolic_bp'] ?? '-'} mmHg'),
+                  _dataChip('${context.hv('BP', 'இரத்த அழுத்தம்')}: ${vitals['systolic_bp'] ?? '-'}/${vitals['diastolic_bp'] ?? '-'} mmHg'),
                 if (vitals['temperature'] != null)
-                  _dataChip('Temp: ${vitals['temperature']} ${vitals['temperature_unit'] ?? '°F'}'),
+                  _dataChip('${context.hv('Temp', 'வெப்பநிலை')}: ${vitals['temperature']} ${vitals['temperature_unit'] ?? '°F'}'),
                 if (vitals['pulse'] != null)
-                  _dataChip('Pulse: ${vitals['pulse']} bpm'),
+                  _dataChip('${context.hv('Pulse', 'நாடித் துடிப்பு')}: ${vitals['pulse']} bpm'),
                 if (vitals['spo2'] != null)
-                  _dataChip('SpO2: ${vitals['spo2']}%'),
+                  _dataChip('${context.hv('SpO2', 'ஆக்சிஜன்')}: ${vitals['spo2']}%'),
                 if (vitals['respiratory_rate'] != null)
-                  _dataChip('RR: ${vitals['respiratory_rate']} /min'),
+                  _dataChip('${context.hv('RR', 'சுவாச விகிதம்')}: ${vitals['respiratory_rate']} /min'),
                 if (vitals['blood_sugar'] != null)
-                  _dataChip('Sugar: ${vitals['blood_sugar']} mg/dL'),
+                  _dataChip('${context.hv('Sugar', 'சர்க்கரை')}: ${vitals['blood_sugar']} mg/dL'),
                 if (vitals['weight'] != null)
-                  _dataChip('Weight: ${vitals['weight']} kg'),
+                  _dataChip('${context.hv('Weight', 'எடை')}: ${vitals['weight']} kg'),
+                if (vitals['height'] != null)
+                  _dataChip('${context.hv('Height', 'உயரம்')}: ${vitals['height']} cm'),
                 if (vitals['pain_score'] != null)
-                  _dataChip('Pain: ${vitals['pain_score']}/10'),
+                  _dataChip('${context.hv('Pain', 'வலி')}: ${vitals['pain_score']}/10'),
               ],
             ),
           ],
@@ -837,18 +849,37 @@ class _HomeVisitVoiceAssistantPanelState
           ..._buildNotePreview(context.hv('8. Wound Assessment', '8. காயம் மதிப்பீடு'), data['wound_assessment']),
           if (data['fluid_io'] is Map &&
               (data['fluid_io']['intake_ml'] != null ||
-                  data['fluid_io']['output_ml'] != null)) ...[
+                  data['fluid_io']['output_ml'] != null ||
+                  data['fluid_io']['urine_frequency'] != null ||
+                  (data['fluid_io']['notes'] is List &&
+                      (data['fluid_io']['notes'] as List).isNotEmpty))) ...[
             const SizedBox(height: 10),
             _reviewSectionTitle(context.hv('9. Fluid Intake / Output', '9. திரவ உள்ளீடு / வெளியேற்றம்'), Icons.water_drop_outlined),
             Wrap(
               spacing: 8,
+              runSpacing: 6,
               children: [
                 if (data['fluid_io']['intake_ml'] != null)
                   _dataChip('${context.hv('Intake', 'உள்ளீடு')}: ${data['fluid_io']['intake_ml']} mL'),
                 if (data['fluid_io']['output_ml'] != null)
                   _dataChip('${context.hv('Output', 'வெளியேற்றம்')}: ${data['fluid_io']['output_ml']} mL'),
+                if (data['fluid_io']['urine_frequency'] != null)
+                  _dataChip(
+                    '${context.hv('Urine Output Frequency', 'சிறுநீர் தடவைகள்')}: ${data['fluid_io']['urine_frequency']} ${context.hv('times', 'முறை')}',
+                  ),
               ],
             ),
+            if (data['fluid_io']['notes'] is List &&
+                (data['fluid_io']['notes'] as List).isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                (data['fluid_io']['notes'] as List)
+                    .map((e) => e.toString())
+                    .where((e) => e.trim().isNotEmpty)
+                    .join(' • '),
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              ),
+            ],
           ],
           if ((data['feedback'] ?? '').toString().trim().isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -1234,16 +1265,72 @@ class _HomeVisitVoiceAssistantPanelState
     );
   }
 
+  String _localizeAlertMessage(BuildContext context, String msg) {
+    final lower = msg.toLowerCase();
+    final sysOnly = RegExp(r'only systolic bp \((\d+)\)', caseSensitive: false).firstMatch(msg);
+    if (sysOnly != null) {
+      return context.hv(
+        msg,
+        'மேல் இரத்த அழுத்தம் (${sysOnly.group(1)}) மட்டும் சொல்லப்பட்டது — முழுமையாக்க கீழ் இரத்த அழுத்தத்தை (Diastolic BP) உள்ளிடவும்.',
+      );
+    }
+    if (lower.startsWith('low spo2')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Low SpO2', caseSensitive: false), 'குறைந்த ஆக்சிஜன் (SpO2)'));
+    }
+    if (lower.startsWith('low systolic bp')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Low systolic BP', caseSensitive: false), 'குறைந்த மேல் இரத்த அழுத்தம்'));
+    }
+    if (lower.startsWith('severely elevated systolic bp')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Severely elevated systolic BP', caseSensitive: false), 'மிக அதிக மேல் இரத்த அழுத்தம்'));
+    }
+    if (lower.startsWith('elevated systolic bp')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Elevated systolic BP', caseSensitive: false), 'அதிக மேல் இரத்த அழுத்தம்'));
+    }
+    if (lower.startsWith('low diastolic bp')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Low diastolic BP', caseSensitive: false), 'குறைந்த கீழ் இரத்த அழுத்தம்'));
+    }
+    if (lower.startsWith('severely elevated diastolic bp')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Severely elevated diastolic BP', caseSensitive: false), 'மிக அதிக கீழ் இரத்த அழுத்தம்'));
+    }
+    if (lower.startsWith('elevated diastolic bp')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Elevated diastolic BP', caseSensitive: false), 'அதிக கீழ் இரத்த அழுத்தம்'));
+    }
+    if (lower.startsWith('high temperature') || lower.startsWith('elevated temperature') || lower.startsWith('fever')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^(High temperature|Elevated temperature|Fever)', caseSensitive: false), 'அதிக வெப்பநிலை'));
+    }
+    if (lower.startsWith('low temperature')) {
+      return context.hv(msg, msg.replaceFirst(RegExp(r'^Low temperature', caseSensitive: false), 'குறைந்த வெப்பநிலை'));
+    }
+    return msg;
+  }
+
+  String _localizeUnit(BuildContext context, String unit) {
+    switch (unit.trim().toLowerCase()) {
+      case 'kit':
+        return context.hv('kit', 'கிட்');
+      case 'units':
+      case 'unit':
+        return context.hv(unit, 'எண்ணிக்கை');
+      case 'pairs':
+      case 'pair':
+        return context.hv(unit, 'ஜோடி');
+      default:
+        return unit;
+    }
+  }
+
   Widget _buildQtyRow(List items, int idx, {required String unitDefault}) {
     final item = items[idx] as Map<String, dynamic>;
     final qty = item['quantity'] is int ? item['quantity'] as int : 1;
+    final displayName = context.hvKit('${item['item_name'] ?? ''}');
+    final displayUnit = _localizeUnit(context, '${item['unit'] ?? unitDefault}');
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              '${item['item_name']} (${item['unit'] ?? unitDefault})',
+              '$displayName ($displayUnit)',
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
           ),
