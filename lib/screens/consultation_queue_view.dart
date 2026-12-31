@@ -444,6 +444,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                   CustomDropdownSearch(
                     label: 'Patient',
                     hint: 'Select patient',
+                    fillColor: Colors.white,
+                    popupBgColor: Colors.white,
                     dropdownItems: patientLabels,
                     value: selectedPatientLabel,
                     requiredMark: true,
@@ -453,6 +455,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                   CustomDropdownSearch(
                     label: 'Consulting Doctor',
                     hint: 'Select doctor',
+                    fillColor: Colors.white,
+                    popupBgColor: Colors.white,
                     dropdownItems: doctorNames,
                     value: selectedDoctorName,
                     requiredMark: true,
@@ -463,6 +467,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                     controller: tokenCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Token Number (Optional)',
+                      filled: true,
+                      fillColor: Colors.white,
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -471,6 +477,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                   CustomDropdownSearch(
                     label: 'Preferred SMS Language',
                     hint: 'Select language',
+                    fillColor: Colors.white,
+                    popupBgColor: Colors.white,
                     dropdownItems: const ['Tamil', 'English', 'Both'],
                     value: prefLang,
                     onChanged: (v) {
@@ -481,6 +489,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                   CustomDropdownSearch(
                     label: 'Voice Call Language',
                     hint: 'Select voice language',
+                    fillColor: Colors.white,
+                    popupBgColor: Colors.white,
                     dropdownItems: const ['Tamil', 'English', 'Bilingual'],
                     value: voiceLang,
                     onChanged: (v) {
@@ -574,6 +584,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Estimated Wait (Minutes)',
+                  filled: true,
+                  fillColor: Colors.white,
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -584,6 +596,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                 decoration: const InputDecoration(
                   labelText: 'Audit Reason (Required)',
                   hintText: 'e.g., Doctor in emergency / Patient request',
+                  filled: true,
+                  fillColor: Colors.white,
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -924,6 +938,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                   decoration: InputDecoration(
                     hintText: 'Search patient, ID, doctor, token...',
                     prefixIcon: const Icon(Icons.search, size: 18),
+                    filled: true,
+                    fillColor: Colors.white,
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
@@ -1173,6 +1189,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                 child: CustomDropdownSearch(
                   label: 'Channel',
                   height: 44,
+                  fillColor: Colors.white,
+                  popupBgColor: Colors.white,
                   dropdownMap: const {
                     'All': 'All Channels',
                     'SMS': 'SMS',
@@ -1193,6 +1211,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                 child: CustomDropdownSearch(
                   label: 'Status',
                   height: 44,
+                  fillColor: Colors.white,
+                  popupBgColor: Colors.white,
                   dropdownMap: const {
                     'All': 'All Statuses',
                     'Accepted': 'SMS Submitted',
@@ -1581,6 +1601,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
             labelText:
                 'Consultation Delay Tamil Audio URL (Public HTTPS MP3/WAV)',
             hintText: 'https://your-host/audio/tamil-consultation-delay.mp3',
+            filled: true,
+            fillColor: Colors.white,
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -1593,6 +1615,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
             labelText:
                 'Consultation Delay English Audio URL (Public HTTPS MP3/WAV)',
             hintText: 'https://your-host/audio/english-consultation-delay.mp3',
+            filled: true,
+            fillColor: Colors.white,
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -1604,6 +1628,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
           decoration: const InputDecoration(
             labelText: 'Doctor Ready Tamil Audio URL (Public HTTPS MP3/WAV)',
             hintText: 'https://your-host/audio/tamil-doctor-ready.mp3',
+            filled: true,
+            fillColor: Colors.white,
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -1616,6 +1642,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
           decoration: const InputDecoration(
             labelText: 'Doctor Ready English Audio URL (Public HTTPS MP3/WAV)',
             hintText: 'https://your-host/audio/english-doctor-ready.mp3',
+            filled: true,
+            fillColor: Colors.white,
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -1678,6 +1706,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                         decoration: const InputDecoration(
                           labelText: 'Mobile Number (+91)',
                           hintText: '9342193932',
+                          filled: true,
+                          fillColor: Colors.white,
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1689,6 +1719,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                         value: _testChannel,
                         decoration: const InputDecoration(
                           labelText: 'Channel',
+                          filled: true,
+                          fillColor: Colors.white,
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1710,6 +1742,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                         value: _testSmsLang,
                         decoration: const InputDecoration(
                           labelText: 'Language',
+                          filled: true,
+                          fillColor: Colors.white,
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1734,6 +1768,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                         controller: _testSmsMsgCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Test Message (Optional)',
+                          filled: true,
+                          fillColor: Colors.white,
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1857,6 +1893,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                     maxLines: 2,
                     decoration: const InputDecoration(
                       labelText: 'English SMS Template',
+                      filled: true,
+                      fillColor: Colors.white,
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -1868,6 +1906,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                     maxLines: 2,
                     decoration: const InputDecoration(
                       labelText: 'Tamil SMS Template',
+                      filled: true,
+                      fillColor: Colors.white,
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -1879,6 +1919,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                     maxLines: 2,
                     decoration: const InputDecoration(
                       labelText: 'English Voice Call Script',
+                      filled: true,
+                      fillColor: Colors.white,
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -1890,6 +1932,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
                     maxLines: 2,
                     decoration: const InputDecoration(
                       labelText: 'Tamil Voice Call Script',
+                      filled: true,
+                      fillColor: Colors.white,
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -1942,6 +1986,8 @@ class _ConsultationQueueViewState extends State<ConsultationQueueView>
             _settings[key] = int.tryParse(v.trim()) ?? _settings[key],
         decoration: InputDecoration(
           labelText: label,
+          filled: true,
+          fillColor: Colors.white,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
